@@ -2,7 +2,7 @@
 
 OpenSkydive is a continuation of the author's [DSH Spacedive](https://github.com/aninstein/dsh-spacedive) work. The combined distribution uses the [GPL v3](LICENSE). The original [Spacedive notice](docs/Spacedive-LICENSE) and third-party notices are retained.
 
-The [dsh-pet core](src/pet) is vendored unmodified from [ysyyhhh/dsh-pet a17346b](https://github.com/ysyyhhh/dsh-pet/tree/a17346b9c41efb4220f387216008928bba652e0e/src/core), copyright 2026 sereinmono and dsh-pet contributors, under the [MIT license](src/pet/LICENSE). The React panel feeds task transitions into this state machine and renders an original paper plane indicator. No sprite packs or desktop companion processes from that project are bundled.
+The [dsh-pet core](src/pet) is vendored unmodified from [ysyyhhh/dsh-pet a17346b](https://github.com/ysyyhhh/dsh-pet/tree/a17346b9c41efb4220f387216008928bba652e0e/src/core), copyright 2026 sereinmono and dsh-pet contributors, under the [MIT license](src/pet/LICENSE). The React panel feeds task transitions into this state machine and renders an original canopy indicator. No sprite packs or desktop companion processes from that project are bundled.
 
 [Skydive](https://openai.com/index/meet-skydive/) is an interaction reference. [dsh-skydive](https://github.com/howtomakeaname/dsh-skydive) informed the use of batch operations and streaming. [nafisfaysal/OpenSkydive](https://github.com/nafisfaysal/OpenSkydive) provided a comparison point for desktop interaction. These projects are not bundled. There is no affiliation with or endorsement by OpenAI.
 

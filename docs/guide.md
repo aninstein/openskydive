@@ -6,21 +6,21 @@
 
 需要 macOS 14 或更新版本、已初始化的 DeepSeek Harness。推荐 Apple Silicon。发行包内含 arm64 和 x86_64 通用程序，已在 Apple Silicon 测试。OpenSkydive 0.3.1 已在独立测试配置中验证 Desktop 0.3.0-rc.3、Web 0.3.0-rc.3 和 Web 0.1.1-rc.2 的内嵌入口和模型列表。只在需要本机规划时下载 Ollama 和模型。
 
-在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-1.0.0.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
+在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-1.0.1.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
 
 ```sh
 # Desktop，使用应用自带的 CLI
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-1.0.0.tgz"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。
 
 ## 把任务交给当前 DSH 会话
 
-打开纸飞机后默认选择 **DSH 协同**。任务会进入你正在使用的会话，保留聊天输入框里的草稿。发送前检查面板显示的接收模型。回复、文件操作和已有插件的调用都由 DSH 处理，沿用当前会话的权限和额度。
+打开降落伞后默认选择 **DSH 协同**。任务会进入你正在使用的会话，保留聊天输入框里的草稿。发送前检查面板显示的接收模型。回复、文件操作和已有插件的调用都由 DSH 处理，沿用当前会话的权限和额度。
 
 | 选择 | 适合的任务 | 当前对话能看到什么 |
 | --- | --- | --- |
@@ -52,16 +52,16 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.0.tgz"
 
 运行 `npm run test:vision`。练习窗口每轮随机生成一个英文目标和三个乱序按钮。目标只出现在图片里，模型根据截图选择同名单词，真实的 AppKit 按钮处理点击。三轮都正确且出现新回执才通过。这个测试在离屏视图中进行，不操作个人桌面。
 
-**亲自试一次**　在仓库运行 `npm run practice` 打开本机练习窗口。回到 DSH 的纸飞机面板，先选「纯本地」，输入「逐轮看屏幕，点击与 Select 后面英文单词同名的按钮，完成三轮」，预期回执填 `Round complete`。选择「允许操作」，点击「直接执行」，在倒计时内切回练习窗口。这里会移动真实鼠标。练习窗口只负责出题和核对按钮，不产生点击。关闭窗口后再次运行可重新出题。
+**亲自试一次**　在仓库运行 `npm run practice` 打开本机练习窗口。回到 DSH 的降落伞面板，先选「纯本地」，输入「逐轮看屏幕，点击与 Select 后面英文单词同名的按钮，完成三轮」，预期回执填 `Round complete`。选择「允许操作」，点击「直接执行」，在倒计时内切回练习窗口。这里会移动真实鼠标。练习窗口只负责出题和核对按钮，不产生点击。关闭窗口后再次运行可重新出题。
 
 [查看跨应用实测回放](https://github.com/aninstein/myskydive/raw/refs/heads/main/docs/media/visual-practice.mp4)　这次通过 DSH Web 面板提交任务，使用本机 Qwen3-VL 4B。模型从另一个测试窗口切到已启动的 LiveWord 测试应用，完成三轮后匹配到回执。视频把练习窗口和进度小窗的定时截图并排展示，已裁去无关区域。
 
 ## 第一次授权
 
-点纸飞机 → **权限检查**。检查只读取权限状态，不会录音、截屏或移动鼠标。
+点降落伞 → **权限检查**。检查只读取权限状态，不会录音、截屏或移动鼠标。
 
 - **只标位置**　选「仅指引」。辅助功能可以读取控件，屏幕录制可以识别图像和文字，按需授权。
-- **代点或打字**　选「允许操作」。如果 DSH 拦截，点「打开 DSH 设置」，向下找「偏好设置」里的「允许请求使用系统鼠标和键盘」。没有跳转按钮时，从 DSH 左栏「插件 → 自动电脑操作」进入。回到原会话点纸飞机，检查 Mac 的「辅助功能」。
+- **代点或打字**　选「允许操作」。如果 DSH 拦截，点「打开 DSH 设置」，向下找「偏好设置」里的「允许请求使用系统鼠标和键盘」。没有跳转按钮时，从 DSH 左栏「插件 → 自动电脑操作」进入。回到原会话点降落伞，检查 Mac 的「辅助功能」。
 - **说话下任务**　只在使用语音时需要麦克风和语音识别。只打字可以跳过这两项。
 
 ![在 DSH 偏好设置中找到键鼠开关](media/permissions.gif)
@@ -70,7 +70,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.0.tgz"
 
 ## 先试一句话
 
-1. 在 DSH 会话输入栏点 **纸飞机**，或直接输入 `/sky` 并回车。面板直接显示在当前 DSH 窗口中。按 Esc 或点 × 关闭，聊天草稿保留。
+1. 在 DSH 会话输入栏点 **降落伞**，或直接输入 `/sky` 并回车。面板直接显示在当前 DSH 窗口中。按 Esc 或点 × 关闭，聊天草稿保留。
 2. 选 **纯本地** 和 **仅指引**，点 **语音**，允许麦克风和语音识别，说 **「标出保存按钮」**。普通话转写会实时显示，停顿约 1.6 秒后提交。再点一次取消。若已有草稿或回执，语音会补进草稿，核对后点 **直接执行**。
 3. 提交前核对数据去向，提交后在 3 秒内切到目标窗口。若只需标注，请选 **仅指引**。按两下 Esc 可以停止。
 
@@ -107,7 +107,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.0.tgz"
 | `start`、`act`、`observe`、`watch`、`flow` | 当前 DSH 模型使用辅助功能和中英文 OCR。流式规划 `flow` 会额外调用当前模型，按完整 JSON 行逐批处理。 | 屏幕文字、控件和面板纠正内容进入 DSH 会话，可能发送给模型并留在日志。仅当 start 选择 image 且模型支持时才附加主屏截图，截图由 DSH 附件服务保存。 |
 | 面板语音 | 通过本机 Apple Speech 转写普通话，点声波按钮开始，再点可取消。 | 临时转写经 DSH 插件回到发起收音的面板，语音任务按所选模型执行。音频不保存。DSH 自带的听写按钮独立运行。 |
 
-插件按需截取**整个主显示器**，其他应用也可能可见。控件读取限于前台窗口，部分应用不提供辅助功能信息。密码框检测依赖系统标记，无法保证屏幕敏感内容被遮挡。避免在未受信任的远程 DSH 会话中启用。付款、发送、删除、授权和敏感输入请自行接管。助手会移动真实鼠标，无法后台隔离操作。纸飞机面板的普通视觉任务默认连续执行，请全程看护。
+插件按需截取**整个主显示器**，其他应用也可能可见。控件读取限于前台窗口，部分应用不提供辅助功能信息。密码框检测依赖系统标记，无法保证屏幕敏感内容被遮挡。避免在未受信任的远程 DSH 会话中启用。付款、发送、删除、授权和敏感输入请自行接管。助手会移动真实鼠标，无法后台隔离操作。降落伞面板的普通视觉任务默认连续执行，请全程看护。
 
 本地模型与 Ollama 存在 `~/Library/Caches/dsh-openskydive`，若机器已安装同版 Spacedive 运行时，则复用 `~/Library/Caches/dsh-spacedive`，请勿在其他插件仍需要该目录时删除它。初次准备占用约 3.7 GiB。程序包按 SHA-256 校验，模型由 Ollama 拉取和校验。无需另装 Freefall、Ollama App 或常驻服务。卸载插件后缓存保留，可在退出助手后通过 Finder 移除该目录。
 
@@ -145,7 +145,7 @@ npm pack
 
 也可在仓库直接运行 `npm run local` 打开指引面板，或运行 `npm run local -- --control` 打开控制面板。此入口直接调用本机程序，不经过 DSH。
 
-测试覆盖工具注册、权限和会话隔离、流式分批、取消、纸飞机入口和语音取消、本机面板状态、OCR 与坐标转换。真模型测试脚本使用合成控件和合成画面，检查控件定位、应用启动计划和纯图片定位，不对用户应用派发输入。前身 Spacedive 已用 0.1.1-rc.2、桌面内置 0.2.1-rc.5、0.3.0-rc.3 的 CLI 在隔离 Web profile 安装并读取工具状态。已用构造的请求和回复验证在线协议。未验证付费 API 实际调用、真实麦克风、任意应用的完整键鼠任务和速度对比。当前实现不提供连续语音边说边做、独立系统光标或多屏控制。
+测试覆盖工具注册、权限和会话隔离、流式分批、取消、降落伞入口和语音取消、本机面板状态、OCR 与坐标转换。真模型测试脚本使用合成控件和合成画面，检查控件定位、应用启动计划和纯图片定位，不对用户应用派发输入。前身 Spacedive 已用 0.1.1-rc.2、桌面内置 0.2.1-rc.5、0.3.0-rc.3 的 CLI 在隔离 Web profile 安装并读取工具状态。已用构造的请求和回复验证在线协议。未验证付费 API 实际调用、真实麦克风、任意应用的完整键鼠任务和速度对比。当前实现不提供连续语音边说边做、独立系统光标或多屏控制。
 
 ## 来源
 
@@ -154,11 +154,11 @@ npm pack
 - [OpenAI Skydive](https://openai.com/index/meet-skydive/) 提供交互参考。本项目独立实现，不包含 OpenAI 模型和服务。
 - [dsh-skydive](https://github.com/howtomakeaname/dsh-skydive) 提供批处理与流式操作的设计参考。本仓库没有复制其受非商业限制的源码。
 - [Freefall 本地模型选择](https://github.com/walidboulanouar/freefall/blob/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a/src/freefall/first_model.py) 提供模型选型参考。已嵌入 [Freefall 本机语音识别源码](../native/Freefall/OnDeviceSpeech.swift)，保留 [MIT 许可](../native/Freefall/LICENSE)。运行时使用 [Ollama](https://github.com/ollama/ollama/releases/tag/v0.40.23) 与 [Qwen3-VL](https://ollama.com/library/qwen3-vl:4b-instruct)，它们适用各自的许可。
-- [ysyyhhh/dsh-pet](https://github.com/ysyyhhh/dsh-pet/tree/a17346b9c41efb4220f387216008928bba652e0e/src/core) 的状态机、优先级、事件分类及类型定义直接嵌入 [src/pet](../src/pet)。入口为自绘纸飞机图标，保留 [MIT 许可](../src/pet/LICENSE)。
+- [ysyyhhh/dsh-pet](https://github.com/ysyyhhh/dsh-pet/tree/a17346b9c41efb4220f387216008928bba652e0e/src/core) 的状态机、优先级、事件分类及类型定义直接嵌入 [src/pet](../src/pet)。入口为自绘降落伞图标，保留 [MIT 许可](../src/pet/LICENSE)。
 
 ## 桌面助手和任务记录
 
-点纸飞机或输入 `/sky` 打开 DSH 内嵌面板。`op=assistant` 会通知对应会话打开面板。页面和插件通过 DSH 的同源接口交换任务和进度，插件不会额外监听端口。使用本机 Web 时请选择 localhost 或 127.0.0.1。所有桌面动作、收音和授权都发生在运行插件的 Mac 上。只在你信任的本机 DSH 中使用。
+点降落伞或输入 `/sky` 打开 DSH 内嵌面板。`op=assistant` 会通知对应会话打开面板。页面和插件通过 DSH 的同源接口交换任务和进度，插件不会额外监听端口。使用本机 Web 时请选择 localhost 或 127.0.0.1。所有桌面动作、收音和授权都发生在运行插件的 Mac 上。只在你信任的本机 DSH 中使用。
 
 看板按待执行、执行中、待处理、已完成分列。点卡片查看阶段、耗时和重试记录。新任务先进先出，每次最多执行 24 步、15 分钟。时间从出队开始计算，包括等待授权和模型加载。单独使用工具的 `local` 和 `flow` 遵循各自的步数限制。
 

@@ -1,7 +1,19 @@
 import React from 'react'
+import { artboard, palettes, shape } from '../brand/canopy.mjs'
+
+const canopy = shape()
+function Canopy({size}) {
+  const fill = i => 'var(--sky-' + i + ', ' + palettes.light[i] + ')'
+  return <svg className="os-canopy" width={size} height={size} viewBox={artboard} stroke="none" aria-hidden="true"
+    style={Object.fromEntries(palettes.dark.map((color,i) => ['--sky-dark-'+i,color]))}>
+    <g transform={'rotate(' + canopy.angle + ' 50 50)'}>
+      {canopy.d.map((d,i) => <path key={i} d={d} fill={fill(i)} />)}
+    </g>
+    <circle {...canopy.dot} fill={fill(3)}/>
+  </svg>
+}
 
 const paths = {
-  paperPlane:'M20.4 2.8 3.15 9.45a.95.95 0 0 0-.04 1.76l7 3.02 3.02 7a.95.95 0 0 0 1.76-.04L21.5 3.95a.89.89 0 0 0-1.1-1.15ZM10.1 14.23 21 3.35',
   wave:'M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4',
   close:'m6 6 12 12M6 18 18 6',
   plus:'M12 5v14M5 12h14',
@@ -17,6 +29,7 @@ const paths = {
   back:'M20 12H4m7-7-7 7 7 7'
 }
 export function Icon({name,size=17}) {
+  if(name==='canopy')return <Canopy size={size}/>
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>
 }

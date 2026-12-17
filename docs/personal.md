@@ -1,6 +1,6 @@
 # MySkydive 使用指南
 
-打开 MySkydive.app。关闭主窗口后，可用菜单栏纸飞机或 **Control + Option + 空格** 重新打开。绿色窗口按钮和 **Control + Command + F** 可切换全屏。窗口变窄时侧栏折叠为图标。
+打开 MySkydive.app。关闭主窗口后，可用菜单栏降落伞或 **Control + Option + 空格** 重新打开。绿色窗口按钮和 **Control + Command + F** 可切换全屏。窗口变窄时侧栏折叠为图标。
 
 ## 第一次使用
 

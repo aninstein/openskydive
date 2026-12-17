@@ -84,7 +84,7 @@ export class Cooperation {
     this.prune()
     const j=this.turns.get(agent)
     if(!j || this.records.get(j.id)!==j || j.sessionId!==agent.session?.id ||
-       j.phase!=='thinking'||j.mode==='tools'||j.used)throw Error('本轮没有有效的本机协同授权，请从纸飞机重新提交')
+       j.phase!=='thinking'||j.mode==='tools'||j.used)throw Error('本轮没有有效的本机协同授权，请从降落伞重新提交')
     const route=agent.session.requestHeader?.()?.config??agent.options
     if(route?.model&&j.receiver.includes(' / ')&&j.receiver!==[route.provider,route.model].join(' / ')){
       j.phase='expired'

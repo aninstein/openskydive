@@ -329,12 +329,12 @@ function Launcher({sessionId,navigate,port}) {
   const label='OpenSkydive · '+(states[pet]||'任务管理')
   return <>
     <button type="button" title={label+' (/sky)'} aria-label={label} aria-haspopup="dialog" aria-expanded={visible}
-      className="os-launch" data-status={pet} onClick={open}><Icon name="paperPlane" size={22}/></button>
+      className="os-launch" data-status={pet} onClick={open}><Icon name="canopy" size={22}/></button>
     <dialog ref={dialog} className="os-panel" aria-label="OpenSkydive 任务管理" onCancel={e=>{e.preventDefault();close()}}
       onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}>
       {visible && <div className="os-body">
         <header>
-          {detail?<button aria-label="返回任务管理" onClick={back}><Icon name="back"/></button>:<span className="os-brand"><Icon name="paperPlane" size={23}/></span>}
+          {detail?<button aria-label="返回任务管理" onClick={back}><Icon name="back"/></button>:<span className="os-brand"><Icon name="canopy" size={30}/></span>}
           <h2>{permissions?'权限检查':settings?'在线模型':sharing?'交给当前 DSH 会话':<>OpenSkydive <small className="os-version">v{data.version||clientVersion}</small></>}</h2>
           {!detail && <button className="os-hold" disabled={busy||listening} onClick={()=>run('hold',{held:!data.held})}>
             <Icon name={data.held?'play':'pause'} size={15}/>{data.held?'继续队列':controls.hold}</button>}

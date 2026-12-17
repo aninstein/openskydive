@@ -48,7 +48,7 @@ struct SideMenu: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 10) {
-        Image(systemName: "paperplane.fill").font(.system(size: 19)).foregroundStyle(lime)
+        Logo(size: 26)
         if !model.compact { Text("MySkydive").font(.system(size: 17, weight: .medium)) }
         Spacer()
       }.padding(.leading, 12).padding(.bottom, 20)

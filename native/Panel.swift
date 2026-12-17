@@ -80,7 +80,7 @@ final class Controls: NSObject {
         details.action = #selector(expand)
         details.isBordered = false
         details.isHidden = !submitted || shortcut != nil
-        let logo = NSImageView(image:NSImage(systemSymbolName:"paperplane.fill",accessibilityDescription:"MySkydive")!)
+        let logo = NSImageView(image:Brand.menu)
         logo.contentTintColor = .systemBlue
         let row = NSStackView(views: [logo, submitted ? phase : title, NSView(), details, primary, stop])
         let options = NSStackView(views: [speed, review, NSView(), NSTextField(labelWithString: "双按 Esc 停止")])

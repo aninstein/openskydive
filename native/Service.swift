@@ -105,7 +105,7 @@ final class Service {
         if planning && control { applications = requestedApplications(panel.feedback ?? goal) }
         if control {
             await PrivacyAccess.accessibility.prompt()
-            if !AXIsProcessTrusted() { throw Failure("打开纸飞机 → 权限检查，允许辅助功能后重试。") }
+            if !AXIsProcessTrusted() { throw Failure("打开降落伞 → 权限检查，允许辅助功能后重试。") }
         }
         if images || request.ocr != false || !AXIsProcessTrusted() { await PrivacyAccess.screen.prompt() }
         if !AXIsProcessTrusted() && !CGPreflightScreenCaptureAccess() {

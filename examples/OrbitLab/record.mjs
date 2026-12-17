@@ -9,6 +9,7 @@ import { goal, buildLab, runLab } from './run.mjs'
 const out = resolve(process.argv[2] || 'bin/recording-' + Date.now())
 mkdirSync(out, {recursive:true})
 buildLab()
+execFileSync(process.execPath,['scripts/brand.mjs','bin/ShowcaseBrand','--app'])
 execFileSync('bash',['-ec', 'xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -D SHOWCASE native/*.swift native/Freefall/*.swift examples/OrbitLab/Recorder.swift -o bin/Showcase'], {stdio:'inherit'})
 const signal = AbortSignal.timeout(120000)
 await withModel(signal, async api => {

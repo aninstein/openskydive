@@ -45,7 +45,7 @@ function Walkthrough({openDSH}){
     <p>插件 → 自动电脑操作 → 向下滚动到「偏好设置」→ 打开「允许请求使用系统鼠标和键盘」。</p>
     {playing&&<img src={demo} width="952" height="304" alt="演示：打开自动电脑操作，在偏好设置第二行找到键鼠开关"/>}
     <div className="os-access-line">
-      <small>手动开启后，回到原会话点纸飞机。仅指引可跳过。</small>
+      <small>手动开启后，回到原会话点降落伞。仅指引可跳过。</small>
       <button onClick={()=>play(!playing)}>
         <Icon name={playing?'close':'play'} size={14}/>{playing?'收起演示':'播放演示'}
       </button>

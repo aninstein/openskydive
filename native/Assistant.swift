@@ -63,13 +63,6 @@ struct Snapshot: Decodable {
   var error = ""
 }
 
-private struct Logo: View {
-  var body: some View {
-    Image(systemName: "paperplane").font(.system(size: 23, weight: .medium))
-      .foregroundStyle(lime)
-  }
-}
-
 @MainActor
 final class AssistantModel: ObservableObject {
   @Published var data = Snapshot()
@@ -297,7 +290,7 @@ private struct Companion: View {
   var body: some View {
     HStack(spacing: 9) {
       HStack(spacing: 9) {
-        Logo().scaleEffect(0.8).frame(width: 28)
+        Logo(size: 28, running: model.miniVisible && model.running != nil)
         VStack(alignment: .leading, spacing: 4) {
           Text(model.running?.goal ?? "MySkydive").font(.system(size: 14, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.85)
@@ -354,6 +347,7 @@ private struct Companion: View {
 }
 
 private struct Board: View {
+  @Environment(\.colorScheme) private var scheme
   @ObservedObject var model: AssistantModel
   @FocusState private var composing: Bool
   var sidebar: some View {
@@ -539,6 +533,7 @@ private struct Board: View {
       maxHeight: .infinity
     )
     .background(page).foregroundStyle(.primary).tint(lime)
+    .onChange(of: scheme, initial: true) { Brand.setDockIcon(scheme) }
     .modifier(
       AccountSheets(
         selection: { text in
@@ -577,8 +572,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private func addMenu() {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item = status
-    status.button?.image = NSImage(
-      systemSymbolName: "paperplane", accessibilityDescription: "MySkydive")
+    status.button?.image = Brand.menu
     status.button?.toolTip = "MySkydive"
     let menu = NSMenu()
     if isPersonalApp {
@@ -587,7 +581,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       menu.addItem(
         withTitle: enabled ? "个人助理    ⌃⌥空格" : "个人助理", action: #selector(chat), keyEquivalent: ""
       ).target = self
-      if !enabled { model.notice = "快捷键已被占用，请从菜单栏纸飞机打开助理。" }
+      if !enabled { model.notice = "快捷键已被占用，请从菜单栏降落伞打开助理。" }
       let main = NSMenu()
       let edit = NSMenu(title: "编辑")
       for (title, action, key) in [

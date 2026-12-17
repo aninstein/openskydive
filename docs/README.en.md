@@ -25,13 +25,13 @@ npm run setup:local
 npm run assistant
 ```
 
-The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm run pack:compat` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the paper plane in the composer. The current desktop UI is in Chinese.
+The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm run pack:compat` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the canopy in the composer. The current desktop UI is in Chinese.
 
-Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The paper plane uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. It hides after eight idle seconds away from the pointer. The menu bar can restore it. Desktop, Web and standalone queues have separate histories.
+Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The canopy uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. It hides after eight idle seconds away from the pointer. The menu bar can restore it. Desktop, Web and standalone queues have separate histories.
 
 Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Each profile is saved to the macOS Keychain. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The standalone assistant starts in local mode.
 
-The paper plane defaults to DSH 协同. It submits your request to the selected conversation and reuses its tools, skills and model. The default option requires no local model. For a one-time visual subtask, choose 本机只读提取 (read only) or 本机允许操作 (control). If DSH calls `assist`, the tool returns an unverified extraction or a receipt to that turn. Screenshots stay local. For manual review before sharing, use 纯本地 instead. WeChat stays manual unless you choose a single panel action. Sending is always manual.
+The canopy defaults to DSH 协同. It submits your request to the selected conversation and reuses its tools, skills and model. The default option requires no local model. For a one-time visual subtask, choose 本机只读提取 (read only) or 本机允许操作 (control). If DSH calls `assist`, the tool returns an unverified extraction or a receipt to that turn. Screenshots stay local. For manual review before sharing, use 纯本地 instead. WeChat stays manual unless you choose a single panel action. Sending is always manual.
 
 The board groups desktop tasks by status. Open a card to inspect the timed steps and related retries. New tasks run in submission order with a limit of 24 steps or 15 minutes each. A missing confirmation or an interruption holds the queue for review.
 

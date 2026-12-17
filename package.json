@@ -1,6 +1,6 @@
 {
   "name": "myskydive",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MySkydive · Local-first personal agent for macOS with a skill library, desktop tools and task traces",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -14,6 +14,7 @@
   "files": [
     "cordis.patch.yml",
     "src",
+    "brand",
     "native/*.swift",
     "scripts/*.*",
     "bin/OpenSkydive.app",

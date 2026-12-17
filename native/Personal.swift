@@ -62,7 +62,7 @@ struct PersonalView: View {
       if model.personal.messages.isEmpty {
         Spacer()
         VStack(spacing: 16) {
-          Image(systemName: "paperplane.fill").font(.system(size: 36)).foregroundStyle(lime)
+          Logo(size: 50)
           Text("今天想做点什么？").font(.system(size: 24, weight: .medium))
           Text("可以打字，也可以点声波说话。").foregroundStyle(faded).font(.system(size: 15))
           HStack(spacing: 10) {

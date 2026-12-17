@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/dark.svg">
+  <img src="brand/light.svg" alt="MySkydive" width="80" height="80">
+</picture>
+
 # MySkydive
 
 **面向 macOS 的开源个人助理，提供 ChatGPT Skydive 风格的实时桌面操作与代码交互。** 用文字或普通话交代任务，在看板上查看每一步，再把有效的做法保存为自己的技能。应用可独立运行，无需预装 DSH。

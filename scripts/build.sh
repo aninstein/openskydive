@@ -10,6 +10,8 @@ done
 app=bin/OpenSkydive.app
 mkdir -p "$app/Contents/MacOS"
 cp native/Info.plist "$app/Contents/Info.plist"
+plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
+bash scripts/build-icons.sh "$app/Contents/Resources" "$build"
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/OpenSkydive"
 mv "$build/OpenSkydive" "$app/Contents/MacOS/OpenSkydive"
 /usr/bin/codesign --force --sign - "$app"

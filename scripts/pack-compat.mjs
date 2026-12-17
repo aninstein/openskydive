@@ -11,6 +11,7 @@ try {
   for (const name of [
     'src',
     'native',
+    'brand',
     'docs',
     'dist',
     'ui',
