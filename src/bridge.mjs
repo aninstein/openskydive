@@ -1,0 +1,69 @@
+import { spawn, execFile } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { createInterface } from 'node:readline'
+import { promisify } from 'node:util'
+
+export const executable = fileURLToPath(new URL(import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') ? '../../MacOS/OpenSkydive' : '../bin/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
+
+export async function doctor(signal) {
+  const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })
+  return JSON.parse(stdout)
+}
+
+// A single outstanding request keeps the native process and the model in lockstep.
+export class Bridge {
+  constructor(command = executable, args = command === executable ? ['--service'] : []) {
+    const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+    this.closed = new Promise(resolve => child.once('close', () => {
+      this.ended = true
+      this.pending?.reject(new Error('OpenSkydive 已停止或空闲超时，请勿自行重启。'))
+      resolve()
+    }))
+    const fail = err => {
+      this.pending?.reject(err)
+      this.stop()
+    }
+    child.on('error', fail)
+    child.stdin.on('error', fail)
+    createInterface({ input: child.stdout }).on('line', line => {
+      try {
+        const data = JSON.parse(line)
+        if (typeof data.partial === 'string') return this.pending?.partial?.(data.partial)
+        if (data.error) this.pending?.reject(new Error(data.error))
+        else this.pending?.resolve(data)
+      } catch {
+        fail(new Error('OpenSkydive 原生助手返回了无效数据'))
+      }
+    })
+  }
+
+  async send(request, signal, partial) {
+    signal.throwIfAborted()
+    if (this.ended || this.stopping) throw new Error('请先开始 OpenSkydive 会话')
+    if (this.pending) throw new Error('上一项操作尚未结束')
+    const cancel = () => this.stop()
+    signal.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(cancel, 185000)
+    try {
+      return await new Promise((resolve, reject) => {
+        this.pending = { resolve, reject, partial }
+        this.child.stdin.write(JSON.stringify(request) + '\n')
+      })
+    } finally {
+      this.pending = undefined
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+
+  async stop() {
+    if (!this.ended && !this.stopping) {
+      this.stopping = true
+      this.child.kill('SIGTERM')
+      const timer = setTimeout(() => this.child.kill('SIGKILL'), 1200)
+      await this.closed
+      clearTimeout(timer)
+    }
+    return this.closed
+  }
+}

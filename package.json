@@ -1,0 +1,68 @@
+{
+  "name": "dsh-openskydive",
+  "version": "0.6.1",
+  "description": "OpenSkydive · Realtime desktop automation for DeepSeek Harness on macOS, with local vision and live coding examples.",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "repository": "github:aninstein/dsh-openskydive",
+  "os": [
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "src",
+    "native/*.swift",
+    "scripts/*.*",
+    "bin/OpenSkydive.app",
+    "native/Info.plist",
+    "native/Freefall",
+    "docs/Spacedive-LICENSE",
+    "docs/guide.md",
+    "docs/media/permissions.gif",
+    "docs/media/running-task.png",
+    "NOTICE.md",
+    "ui",
+    "dist/client.js"
+  ],
+  "exports": {
+    ".": "./src/index.mjs",
+    "./package.json": "./package.json",
+    "./client": "./dist/client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "npm run build:client && bash scripts/build.sh",
+    "prepack": "npm run build",
+    "test": "node --test tests/*.test.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "setup:local": "node scripts/setup-local.mjs",
+    "test:vision": "node scripts/test-vision.mjs",
+    "practice": "mkdir -p bin && xcrun swiftc -target $(uname -m)-apple-macosx14.0 scripts/visual-fixture.swift -o bin/LiveWord && bin/LiveWord --practice",
+    "test:model": "node scripts/test-model.mjs",
+    "local": "node scripts/local.mjs",
+    "assistant": "node scripts/assistant.mjs",
+    "demo": "node examples/OrbitLab/run.mjs",
+    "record": "node examples/OrbitLab/record.mjs",
+    "build:client": "node scripts/client.mjs",
+    "pretest": "npm run build:client",
+    "build:personal": "bash scripts/build-personal.sh"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

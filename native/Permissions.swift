@@ -1,0 +1,64 @@
+import AppKit
+import AVFoundation
+import Speech
+
+// Only these four fixed destinations can be opened from the embedded panel.
+enum PrivacyAccess: String, CaseIterable {
+    case accessibility, screen, microphone, speech
+
+    var pane: String {
+        switch self {
+        case .accessibility: return "Accessibility"
+        case .screen: return "ScreenCapture"
+        case .microphone: return "Microphone"
+        case .speech: return "SpeechRecognition"
+        }
+    }
+
+    var state: String {
+        switch self {
+        case .accessibility: return AXIsProcessTrusted() ? "allowed" : "missing"
+        case .screen: return CGPreflightScreenCaptureAccess() ? "allowed" : "missing"
+        case .microphone:
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: return "allowed"
+            case .notDetermined: return "missing"
+            case .restricted: return "restricted"
+            default: return "denied"
+            }
+        case .speech:
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .authorized: return "allowed"
+            case .notDetermined: return "missing"
+            case .restricted: return "restricted"
+            default: return "denied"
+            }
+        }
+    }
+
+    @MainActor func prompt() async {
+        guard state == "missing" else { return }
+        switch self {
+        case .accessibility:
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        case .screen: _ = CGRequestScreenCaptureAccess()
+        case .microphone: _ = await AVCaptureDevice.requestAccess(for: .audio)
+        case .speech: _ = await AppleOnDeviceSpeech().authorize()
+        }
+    }
+
+    @MainActor static func handle(_ request: Request) async throws -> JSON {
+        if request.op != "accessStatus" {
+            guard let access = PrivacyAccess(rawValue: request.permission ?? "") else { throw Failure("未知权限") }
+            switch request.op {
+            case "accessPrompt": await access.prompt()
+            case "accessSettings":
+                guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(access.pane)"),
+                      NSWorkspace.shared.open(url) else { throw Failure("请手动打开系统设置 → 隐私与安全性。") }
+            default: throw Failure("未知权限操作")
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0.state) })
+    }
+}

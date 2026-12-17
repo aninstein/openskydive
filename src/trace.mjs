@@ -1,0 +1,42 @@
+import { verbs } from './vision.mjs'
+import { outcomes } from './intent.mjs'
+
+// Persist a small vocabulary of phases, verified actions and counts only.
+// Never store the planner's prompt, input text, screen labels or an image.
+const phases = {
+  queued:'进入队列', start:'启动执行器', observe:'观察屏幕', plan:'规划下一步',
+  repair:'重新定位', act:'执行动作', verify:'检查结果', cancel:'请求停止',
+  done:'已完成', review:'待核对', cancelled:'已取消', interrupted:'已中断'
+}
+const notes = {
+  queued:'等待调度', start:'准备模型与桌面会话', repair:'重新读取画面',
+  cancel:'等待执行器退出', restarted:'应用重启，未自动重放', timeout:'已超时',
+  interrupted:'执行中断，请核对现场', cancelled:'已取消', 'user-stopped':'用户停止',
+  'stopped-or-failed':'执行器已停止或调用失败', 'online-failed':'在线服务请求失败'
+}
+function count(n) { return Number.isSafeInteger(n) && n>=0 ? Math.min(99999,n) : 0 }
+
+export function record(job,phase,info={}) {
+  if(!Object.hasOwn(phases,phase))return
+  const events=job.trace??=[]
+  const prev=events.at(-1)
+  const at=Math.max(Date.now(),prev?.at??job.created)
+  if(prev && prev.end==null)prev.end=at
+  let detail=notes[phase]??''
+  if(phase==='observe')detail='控件 '+count(info.controls)+' · 文字区域 '+count(info.ocr)+(info.image?' · 有截图':'')
+  if(phase==='plan')detail=info.check?'核对目标是否达到':'根据当前画面选择动作'
+  if(phase==='act')detail=Object.hasOwn(verbs,info.action)?verbs[info.action]:'操作'
+  if(phase==='verify')detail=info.interrupted?'未能确认动作结果':info.switched?'前台应用已切换':
+    '已执行 '+count(info.completed)+' 个动作 · 新增可见标签 '+count(info.changes)
+  if(phase==='repair')detail=info.repeat?'拦截重复动作，重新观察':'目标不唯一，重新观察'
+  if(phase==='start'&&job.routine)detail='准备本机工具'
+  const terminal=['done','cancelled','review','interrupted'].includes(phase)
+  if(terminal) {
+    const result=job.result
+    detail=Object.hasOwn(outcomes,result)?outcomes[result]:Object.hasOwn(notes,result)?notes[result]:
+      /^API \d{3}$/.test(result)?result:'请核对结果'
+    job.ended=at
+  }
+  if(phase==='start')job.started=at
+  events.push({seq:events.length+1,phase,title:phases[phase],detail,step:count(info.step),at,...(terminal&&{end:at})})
+}
