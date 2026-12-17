@@ -8,21 +8,25 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
-import { checkModel, defaultModel, selectedModel } from './models.mjs'
+import { fileURLToPath } from 'node:url'
+import {complete,importModel,removeModel} from './model-store.mjs'
+import { market,checkModel, defaultModel, selectedModel } from './models.mjs'
 
 const version = '0.40.23'
 const digest = 'db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed'
 // Reuse an already installed, matching Spacedive runtime without a second download.
 const previous = join(homedir(), 'Library/Caches/dsh-spacedive')
-const cache = existsSync(join(previous, 'ollama-' + version, 'ollama'))
+const bundled = import.meta.url.endsWith('/Contents/Resources/src/ollama.mjs')
+const resources=fileURLToPath(new URL('../',import.meta.url))
+const cache = bundled ? join(homedir(),'Library/Caches/MySkydive') : existsSync(join(previous, 'ollama-' + version, 'ollama'))
   ? previous : join(homedir(), 'Library/Caches/dsh-openskydive')
-const directory = join(cache, 'ollama-' + version)
+const directory = join(bundled && existsSync(join(resources,'ollama-'+version)) ? resources : cache, 'ollama-' + version)
 const binary = join(directory, 'ollama')
 const modelDir = join(cache, 'models')
 export const model = defaultModel // Reproducible Orbit Lab demo.
 export function ready(id = selectedModel()) {
-  const [family, tag] = checkModel(id).split(':')
-  return existsSync(binary) && existsSync(join(modelDir, 'manifests/registry.ollama.ai/library', family, tag))
+  checkModel(id)
+  return existsSync(binary) && complete(modelDir,id)
 }
 
 async function install(signal) {
@@ -109,7 +113,15 @@ export async function* lines(response) {
 
 export async function prepare(signal, progress = () => {}, model = selectedModel()) {
   checkModel(model)
+  await mkdir(cache,{recursive:true,mode:0o700})
   await install(signal)
+  if(bundled && !ready(model)){
+    for(const source of [join(previous,'models'),join(homedir(),'Library/Caches/dsh-openskydive/models'),join(resources,'seed')]){
+      if(!complete(source,model))continue
+      try {await importModel(source,modelDir,model,signal,status=>progress({status}));break}
+      catch(error){signal.throwIfAborted();if(source===join(resources,'seed'))throw error}
+    }
+  }
   if (!ready(model)) await withModel(signal, async api => {
     const response = await api('pull', { model, stream: true })
     for await (const update of lines(response)) {
@@ -119,4 +131,17 @@ export async function prepare(signal, progress = () => {}, model = selectedModel
   })
   if (!ready(model)) throw new Error('模型未下载完成，请重试')
   return { ready: true, model }
+}
+
+export async function verifyModel(signal,id,notify){
+  await importModel(modelDir,modelDir,id,signal,notify)
+  await withModel(signal,async api=>{
+    const out=await (await api('generate',{model:id,prompt:'Reply OK',stream:false,think:false,options:{num_predict:8}})).json()
+    if(!out.done||!out.response?.trim())throw Error('模型未通过试推理')
+  })
+}
+export async function uninstallModel(id){
+  checkModel(id)
+  if(!bundled)throw Error('仅管理独立应用模型')
+  await removeModel(modelDir,id,market)
 }

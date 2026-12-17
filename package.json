@@ -1,10 +1,10 @@
 {
-  "name": "dsh-openskydive",
-  "version": "0.6.1",
-  "description": "OpenSkydive · Realtime desktop automation for DeepSeek Harness on macOS, with local vision and live coding examples.",
+  "name": "myskydive",
+  "version": "1.0.0",
+  "description": "MySkydive · Local-first personal agent for macOS with a skill library, desktop tools and task traces",
   "type": "module",
   "license": "GPL-3.0-only",
-  "repository": "github:aninstein/dsh-openskydive",
+  "repository": "github:aninstein/myskydive",
   "os": [
     "darwin"
   ],
@@ -47,7 +47,6 @@
   },
   "scripts": {
     "build": "npm run build:client && bash scripts/build.sh",
-    "prepack": "npm run build",
     "test": "node --test tests/*.test.mjs",
     "doctor": "node scripts/doctor.mjs",
     "setup:local": "node scripts/setup-local.mjs",
@@ -60,9 +59,13 @@
     "record": "node examples/OrbitLab/record.mjs",
     "build:client": "node scripts/client.mjs",
     "pretest": "npm run build:client",
-    "build:personal": "bash scripts/build-personal.sh"
+    "build:personal": "bash scripts/build-personal.sh",
+    "pack:compat": "npm run build && node scripts/pack-compat.mjs",
+    "test:app": "node scripts/test-app.mjs",
+    "build:lite": "bash scripts/build-personal.sh --lite"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
-  }
+  },
+  "private": true
 }

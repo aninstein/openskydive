@@ -13,11 +13,12 @@ export const budgets = {
 }
 
 export class TaskQueue {
-  constructor({ file, run, update }) {
+  constructor({ file, run, update, storage }) {
     this.file = file
     this.run = run
     this.update = update
-    this.jobs = file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+    this.storage=storage
+    this.jobs = storage ? storage.load() : file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
     // A crashed click or a pending approval must never be replayed on launch.
     for (const job of this.jobs) {
       job.model ??= defaultModel
@@ -32,6 +33,7 @@ export class TaskQueue {
   }
 
   save() {
+    this.storage?.save(this.jobs)
     if (this.file) {
       mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 })
       const part = this.file + '.' + randomUUID()
@@ -41,7 +43,7 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent) {
+  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent, execution) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','read','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
@@ -49,6 +51,7 @@ export class TaskQueue {
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
     const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
+    if(execution)job.execution=execution
     const plan=direct({...job,shortcut})
     if(shortcut!==undefined){
       if(!plan||plan.routine!==shortcut||!['document','chinext'].includes(shortcut))throw Error('请重新选择快捷工具')
@@ -75,7 +78,7 @@ export class TaskQueue {
     else if (op === 'cancel' && job?.state === 'running') { record(job,'cancel'); this.active?.abort() }
     else if (op === 'cancel' && job?.state === 'queued') { job.state = job.result = 'cancelled'; record(job,'cancelled') }
     else if (op === 'remove' && job && job.state !== 'running') this.jobs.splice(this.jobs.indexOf(job), 1)
-    else if (op === 'retry' && job && !['running','queued'].includes(job.state)) return this.add(job,job)
+    else if (op === 'retry' && job && !job.execution && !['running','queued'].includes(job.state)) return this.add(job,job)
     else return
     this.save()
     this.schedule()
@@ -116,7 +119,7 @@ export class TaskQueue {
         job.result = result.status
         if(result.status==='doc-created')job.url=result.url
         if(result.status==='quote')job.quote=result.quote
-        job.state = ['marked','matched','opened','quote','doc-created'].includes(result.status) ? 'done' : 'review'
+        job.state = ['marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
       } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
         job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'

@@ -49,7 +49,7 @@ final class Controls: NSObject {
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let title = NSTextField(labelWithString: control ? "OpenSkydive   ·   操作桌面" : "OpenSkydive   ·   仅指引")
+        let title = NSTextField(labelWithString: control ? "MySkydive   ·   操作桌面" : "MySkydive   ·   仅指引")
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         let stop = NSButton(title: "停止", target: self, action: #selector(stopNow))
         stop.hasDestructiveAction = true
@@ -80,7 +80,7 @@ final class Controls: NSObject {
         details.action = #selector(expand)
         details.isBordered = false
         details.isHidden = !submitted || shortcut != nil
-        let logo = NSImageView(image:NSImage(systemSymbolName:"paperplane.fill",accessibilityDescription:"OpenSkydive")!)
+        let logo = NSImageView(image:NSImage(systemSymbolName:"paperplane.fill",accessibilityDescription:"MySkydive")!)
         logo.contentTintColor = .systemBlue
         let row = NSStackView(views: [logo, submitted ? phase : title, NSView(), details, primary, stop])
         let options = NSStackView(views: [speed, review, NSView(), NSTextField(labelWithString: "双按 Esc 停止")])
@@ -130,7 +130,7 @@ final class Controls: NSObject {
         for view in [row, headline, task, status, meter, options, edit] as [NSView] {
             view.widthAnchor.constraint(equalToConstant: 360).isActive = true
         }
-        panel.title = "OpenSkydive"
+        panel.title = "MySkydive"
         panel.isReleasedWhenClosed = false
         panel.contentView = stack
         panel.setContentSize(stack.fittingSize)

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, ready, prepare } from './ollama.mjs'
-import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
+import { market,catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false, onAnswer, trace) {
@@ -44,19 +44,20 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
 }
 
 // The panel initiates queue operations. DSH receives no task history or screenshots.
-export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal } = {}) {
+export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace } = {}) {
   const ui = transport ?? spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
-  const dir = join(homedir(),'Library/Application Support',Personal?'OpenSkydive':'dsh-openskydive')
+  const dir = join(homedir(),'Library/Application Support',Personal?'MySkydive':'dsh-openskydive')
   const settings = join(dir,'model.json')
   let personal
   let queue
   let preparing = false
-  let model = demo ? defaultModel : selectedModel(settings)
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
-  const update = (state, error = '') => write({ ...state, error, ready: ready(model), model, models:catalog.map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
+  const workspace=Workspace?new Workspace(dir,write,lifetime.signal):null
+  let model = demo ? defaultModel : selectedModel(settings)
+  const update = (state, error = '') => write({ ...state, error, ready: ready(model), model, models:(workspace?market:catalog).map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
@@ -76,18 +77,23 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       if (command.op === 'existing') return started.resolve('focused')
       if (command.op === 'ready' && !queue) {
         queue = new TaskQueue({
-          file:demo ? null : join(dir,'tasks.json'),
-          run: demo?.run ?? ((job,signal,progress,trace) => runDesktop(job,signal,progress,blocked,!!Personal,
+          storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
+          run: demo?.run ?? ((job,signal,progress,trace) => job.execution ? workspace.execute(job,signal,progress,trace) : runDesktop(job,signal,progress,blocked,!!Personal,
             Personal ? answer=>{job.answer=answer} : undefined,trace)), update
         })
         if(Personal)personal=new Personal(dir,write,()=>queue.jobs)
+        if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
-      } else if(personal && ['ask','clearChat','remember','forget','stopChat'].includes(command.op)) {
+      } else if(workspace && /^(skill|plugin|model|environment|ask)/.test(command.op) && (await workspace.handle(command))!==false) {
+        return
+      } else if(personal && ['ask','clearChat','remember','forget','editMemory','stopChat'].includes(command.op)) {
         await personal.handle({...command,model})
       } else if (command.op === 'select' && !preparing && !demo) {
         model = selectModel(command.id,settings)
         refresh()
+      } else if(workspace && command.op==='prepare'){
+        await workspace.handle({op:'modelInstall',id:model})
       } else if (command.op === 'prepare' && !preparing && !ready(model) && !demo) {
         preparing = true
         refresh()
@@ -95,8 +101,9 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         finally { preparing = false; refresh() }
       } else if (queue && !demo) {
         if (command.op === 'add') {
-          if (!direct(command) && !command.remote && !ready(model)) return refresh('请先下载本地模型')
-          command.model = model
+          const vision=workspace?.vision??model
+          if (!direct(command) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
+          command.model = vision
         }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')
         queue.command(command)

@@ -5,3 +5,11 @@ bin/
 __pycache__/
 *.pyc
 dist/
+.env
+.env.*
+*.sqlite*
+*.key
+*.pem
+*.app/
+*.zip
+*.p12

@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.3",
+    "pnpm": "10.28.2"
+  }
+}

@@ -11,3 +11,9 @@ The [dsh-pet core](src/pet) is vendored unmodified from [ysyyhhh/dsh-pet a17346b
 Optional local inference downloads [Ollama](https://github.com/ollama/ollama/releases/tag/v0.40.23) and [Qwen3-VL](https://ollama.com/library/qwen3-vl:4b-instruct) separately. Their terms apply to those downloads.
 
 The standalone Mac package embeds a Node.js binary with its distribution license in Contents/Resources/Node-LICENSE. The package also includes Freefall-LICENSE and Spacedive-LICENSE. The optional Doubao speech client uses the Volcengine HTTP APIs.
+
+## MySkydive 1.0 desktop packages
+
+MySkydive continues the OpenSkydive history. The optional compatibility build retains its original DSH package identifier. Both desktop editions include Node.js 24.23.0, Ollama 0.40.23, a CPython 3.11.11 runtime with Ansible Core 2.19.15 and E2B 2.68.0, and an independent DeepSeek Harness 0.3.0-rc.3 Web runtime. The Python and npm archives retain package license files and metadata. See [Python requirements](runtime/requirements.txt) and [compatibility lockfile](runtime/compat/package-lock.json). Corresponding upstream code is available from [Ansible](https://github.com/ansible/ansible/tree/v2.19.15), [E2B](https://github.com/e2b-dev/E2B), [CPython](https://github.com/python/cpython/tree/v3.11.11) and [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+
+The full edition additionally carries the unmodified Ollama Qwen3-VL 4B Instruct layers, including the Apache 2.0 license. Other model downloads are optional. Review the license on the model's own page before redistributing its weights. Neither desktop archive nor any weights, personal data or runtime installation are tracked in this repository.

@@ -71,7 +71,7 @@ final class Service {
         lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
         guard lease >= 0, flock(lease,LOCK_EX|LOCK_NB) == 0 else {
             if lease >= 0 { close(lease); lease = -1 }
-            throw Failure("无法独占桌面，请先结束其他 OpenSkydive 任务")
+            throw Failure("无法独占桌面，请先结束其他桌面任务")
         }
         control = shortcut != nil || request.mode == "control"
         images = request.image == true
@@ -267,7 +267,7 @@ struct OpenSkydive {
             return
         }
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(isPersonalApp ? .regular : .accessory)
         if isPersonalApp || CommandLine.arguments.contains("--assistant") {
             let worker: Process?
             do { worker = isPersonalApp ? try startWorker() : nil }

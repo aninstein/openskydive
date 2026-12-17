@@ -8,7 +8,7 @@ enum Doubao {
     static let keys = URL(string:"https://console.volcengine.com/speech/new/setting/apikeys?ResourceID=volc.seedicl.default&projectName=default")!
     private static let query: JSON = [
         kSecClass as String:kSecClassGenericPassword,
-        kSecAttrService as String:"io.github.aninstein.openskydive.personal.voice",
+        kSecAttrService as String:"io.github.aninstein.myskydive.voice",
         kSecAttrAccount as String:"volcengine"
     ]
 
@@ -62,7 +62,7 @@ enum Doubao {
     }
 
     static func recognize(_ wave:Data) async throws -> String {
-        let body:JSON = ["user":["uid":"openskydive"],"audio":["data":wave.base64EncodedString()],
+        let body:JSON = ["user":["uid":"myskydive"],"audio":["data":wave.base64EncodedString()],
                          "request":["model_name":"bigmodel"]]
         let data = try await post("auc/bigmodel/recognize/flash",resource:"volc.bigasr.auc_turbo",payload:body,asr:true)
         guard let res = try? JSONSerialization.jsonObject(with:data) as? JSON,
@@ -76,7 +76,7 @@ enum Doubao {
         let params:JSON = ["text":text,"speaker":voice.isEmpty ? speaker : voice,
                            "audio_params":["format":"mp3","sample_rate":24000] as JSON]
         let data = try await post("tts/unidirectional",resource:"seed-tts-2.0",
-                                  payload:["user":["uid":"openskydive"],"req_params":params],asr:false)
+                                  payload:["user":["uid":"myskydive"],"req_params":params],asr:false)
         return try decodeAudio(data)
     }
 

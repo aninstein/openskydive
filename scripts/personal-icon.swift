@@ -10,7 +10,7 @@ for points in [16,32,128,256,512] {
         transform.scale(by:scale)
         transform.concat()
         let tile=NSBezierPath(roundedRect:NSRect(x:60,y:60,width:904,height:904),xRadius:210,yRadius:210)
-        NSGradient(starting:NSColor(srgbRed:0.16,green:0.21,blue:0.3,alpha:1),ending:NSColor(srgbRed:0.05,green:0.07,blue:0.12,alpha:1))!.draw(in:tile,angle:-70)
+        NSGradient(starting:NSColor(srgbRed:0.25,green:0.58,blue:1,alpha:1),ending:NSColor(srgbRed:0.12,green:0.29,blue:0.88,alpha:1))!.draw(in:tile,angle:-70)
         let plane=NSBezierPath()
         plane.move(to:NSPoint(x:225,y:548))
         for (x,y) in [(802,800),(565,218),(460,443),(705,705),(429,481)] {
@@ -19,7 +19,7 @@ for points in [16,32,128,256,512] {
         plane.close()
         plane.lineJoinStyle = .round
         plane.lineWidth = 31
-        NSColor(srgbRed:0.71,green:0.98,blue:0.46,alpha:1).set()
+        NSColor.white.set()
         plane.fill(); plane.stroke()
         image.unlockFocus()
         let rep=NSBitmapImageRep(data:image.tiffRepresentation!)!

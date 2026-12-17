@@ -1,4 +1,8 @@
-# DSH OpenSkydive
+# MySkydive
+
+A standalone macOS personal agent. Build the full desktop app on Apple Silicon with Xcode CLI Tools, Node.js 24 and uv. Run npm ci and npm run build:personal, then open bin/MySkydive.app. See the [desktop guide](personal.md) for setup and limitations.
+
+## Optional OpenSkydive compatibility mode
 
 An open-source alternative to ChatGPT Skydive for macOS. OpenSkydive connects DeepSeek Harness to a floating desktop assistant, a local vision model and a realtime coding playground.
 
@@ -13,15 +17,15 @@ The GIF plays at twice the recorded speed. The video shows the actual queue and 
 Use macOS 14+, Node.js 22.19+ and Xcode Command Line Tools. The demo and recorder require macOS 15+. Apple silicon and Node 24 are recommended.
 
 ```sh
-git clone https://github.com/aninstein/dsh-openskydive.git
-cd dsh-openskydive
+git clone https://github.com/aninstein/myskydive.git
+cd myskydive
 npm ci
 npm run build
 npm run setup:local
 npm run assistant
 ```
 
-The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm pack` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the paper plane in the composer. The current desktop UI is in Chinese.
+The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm run pack:compat` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the paper plane in the composer. The current desktop UI is in Chinese.
 
 Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The paper plane uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. It hides after eight idle seconds away from the pointer. The menu bar can restore it. Desktop, Web and standalone queues have separate histories.
 
