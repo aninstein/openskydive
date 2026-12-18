@@ -7,6 +7,7 @@ let personalFolder = "OpenSkydive/Desktop"
 let personalBundle = "io.github.aninstein.openskydive.personal"
 let personalFolder = "OpenSkydive/Personal"
 #endif
+let appDisplayName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "OpenSkydive"
 let isPersonalApp = Bundle.main.bundleIdentifier == personalBundle
     && !CommandLine.arguments.contains("--service")
 

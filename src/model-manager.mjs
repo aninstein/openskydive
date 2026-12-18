@@ -1,7 +1,8 @@
 import { selectedModel, selectModel } from './models.mjs'
 import { ready, prepare, verifyModel } from './ollama.mjs'
 import { weightInfo, installed, weightPath, downloadWeights, verifyWeights } from './weights.mjs'
-import { listings, catalogWarning, defaultModel, rememberDownload } from './model-catalog.mjs'
+import { storeModel } from './ollama-store.mjs'
+import { registerStoreTag, listings, catalogWarning, defaultModel, rememberDownload } from './model-catalog.mjs'
 
 export function choices(desktop = false) {
   const result = []
@@ -14,7 +15,14 @@ export function choices(desktop = false) {
 }
 
 export async function manageModel(action, id, signal, notify = () => {}, desktop = false) {
-  const entry = choices(desktop).find((m) => m.id === id)
+  let entry = choices(desktop).find((m) => m.id === id)
+  if (!entry && action === 'pull') {
+    const tag = storeModel(id)
+    if (tag) {
+      registerStoreTag(tag)
+      entry = { ...tag, ready: ready(id) }
+    }
+  }
   if (!entry) throw Error('请选择列表中的模型')
   if (action === 'use') {
     if (!entry.ready || !entry.vision || entry.weightsOnly) throw Error('请先安装可运行的视觉模型')

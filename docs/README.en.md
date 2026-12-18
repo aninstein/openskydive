@@ -1,6 +1,31 @@
 # OpenSkydive
 
-A standalone macOS personal agent. Build the full desktop app on Apple Silicon with Xcode CLI Tools, Node.js 24 and uv. Run npm ci and npm run build:personal, then open `bin/OpenSkydive.app`. Before upgrading, quit the previous app and back up your data. The first launch copies existing records. Re-enter passwords and API keys in the new app. See the [desktop guide](personal.md) for setup and limitations.
+Give Codex, Claude Code, OpenCode or DSH a set of macOS desktop tools over the CLI or MCP. Your agent supplies task context and project skills. OpenSkydive locates controls, guides or performs actions and returns observations. Use the floating window to pause or take over.
+
+For a standalone app with conversations, memory and skills, see [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop).
+
+[![OpenSkydive model browser, GitHub refresh and general settings](media/catalog-tour.gif)](media/catalog-tour.mp4)
+
+[Watch the recording](media/catalog-tour.mp4) · [中文](../README.md) · [CLI and MCP guide](cli.md)
+
+## Build and install
+
+Use an Apple Silicon Mac with macOS 14 or later, Xcode Command Line Tools, Node.js 22.19+ and npm.
+
+```sh
+git clone https://github.com/aninstein/openskydive.git
+cd openskydive
+npm ci
+npm run build
+npm pack --ignore-scripts
+npm install -g ./openskydive-1.0.1.tgz
+openskydive install
+openskydive config
+```
+
+Only Qwen3-VL 4B is downloaded by default. Run `openskydive settings` for the floating window, screen edge lighting and permissions. In your target project, run `openskydive install --codex` or substitute `--claude`, `--opencode` or `--dsh`. Preview the changes with `--dry-run`.
+
+Run `openskydive models config` to find the editable [recommended list](../src/model-catalog.json). Manual refresh downloads the main branch file and backs up the previous copy. Private repositories require a signed-in GitHub CLI with read access. Offline use keeps the local list. Run `openskydive store` to browse [Ollama local vision models](https://ollama.com/search?c=local&c=vision). The store filters individual tags for image input and excludes cloud versions. The seven benchmark weight downloads require separate inference adapters.
 
 ## Optional DSH compatibility mode
 

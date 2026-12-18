@@ -28,10 +28,28 @@ openskydive models use qwen3-vl:4b-instruct
 
 模型列表以文件为准。已有的其他模型会保留。千问视觉 2B、8B 和纯文本模型均按需安装。纯文本模型不能选作视觉模型。用 `openskydive models pull MODEL_ID` 下载指定条目。
 
-### 本地可安装模型清单
+### 推荐模型与 Ollama 商店
 
-默认清单位于 [src/model-catalog.json](../src/model-catalog.json)。运行 `openskydive models config` 可创建并打印可编辑的用户副本路径。已有同名文件会保留。CLI 和 Desktop 优先读 `~/Library/Application Support/OpenSkydive/model-catalog.json`，移走该文件即可恢复内置清单。当前只读本地文件，不请求网站。窗口空闲时约每 2.5 秒检查一次，正在下载或校验时会延后刷新。文件无效时提示错误并保留上次可用的列表，重新启动时可回退到内置版本。
+在 OpenSkydive 的「本机模型」或 OpenSkydive Desktop 的「模型」中，切换「可安装」下面的两个标签。刷新只更新列表，点「安装」或「下载权重」才会拉取模型。已安装条目按本机文件判断。
 
+- **推荐模型** 使用 [main 分支的源文件](https://github.com/aninstein/openskydive/blob/main/src/model-catalog.json)。「刷新推荐列表」读取[固定的原始文件地址](https://raw.githubusercontent.com/aninstein/openskydive/main/src/model-catalog.json)，校验通过后替换本地副本。若 GitHub 返回 401、403 或 404，会尝试通过已登录的 GitHub CLI 读取同一文件。私有仓库需要当前账号有读取权限。网络、权限或校验失败时保留本地文件，首次使用可读取[内置清单](../src/model-catalog.json)。
+- **Ollama 商店** 按 [Local + Vision](https://ollama.com/search?c=local&c=vision) 分页读取。再逐个检查系列的版本页，仅收录标明支持图片输入、提供本地下载大小的版本，排除云端和纯文本标签。可搜索名称和标签，按版本查看体积、安装或打开详情。点「刷新商店」更新同目录的 `ollama-vision.json`。断网时使用已有缓存或[随包快照](../src/ollama-vision.json)。支持图片输入的模型在具体任务上的定位能力、内存需求和运行时兼容性各异。
+
+```sh
+openskydive store                   # 打开图形商店
+openskydive models config           # 打印本地推荐清单路径与文件时间
+openskydive models refresh          # 从 GitHub 刷新推荐清单
+openskydive models store            # 读取本地视觉目录
+openskydive models store --refresh  # 从 Ollama 更新目录
+```
+
+### 编辑本地推荐清单
+
+点 `model-catalog.json` 菜单中的「复制配置文件路径」或「在 Finder 中显示」。两款应用共用 `~/Library/Application Support/OpenSkydive/model-catalog.json`。首次使用路径菜单或 `models config` 时会按需创建副本。也可移走副本恢复内置清单。
+
+窗口空闲时约每 2.5 秒检查一次文件变化。若本地编辑有误，窗口提示错误并保留上次有效的列表，重启时可回退到内置版本。手动刷新会以 GitHub 文件为准。替换已有内容前，旧版本保存为同目录的 `model-catalog.json.bak`。下载期间发现本地文件已被修改时会放弃替换。
+
+- 顶层 `updatedAt` 为配置文件更新时间，采用含时区的 ISO 8601 字符串。发布新清单时请同步修改，界面按本机时区显示。旧版本地文件缺少该字段时使用文件修改时间。
 - 顶层包含 `version`（当前为 1）和按展示顺序排列的 `models` 数组。调整顺序、修改名称和基准、增删条目都不触发下载。用户清单即使省略 Qwen3-VL 4B，仍会保留默认安装入口。
 - 每行填写唯一的 `id`、名称 `name`、显示大小 `size` 和用途 `kind`。可选字段为说明 `backend`、基准 `bench` 和仅在桌面版提供下载的 `desktopOnly`。Ollama 模型使用 `名称:标签` 格式，视觉模型填 `vision`，纯对话模型填 `chat`。新增模型前需自行核实对应后端是否支持。
 - `weights` 表示仅提供权重。ID 必须对应 [weights.json](../src/weights.json) 中的可信下载源、固定修订、文件列表和摘要。可编辑的展示清单不能改写下载路径、校验值或安装状态。

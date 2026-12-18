@@ -135,7 +135,7 @@ final class Controls: NSObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.title = "OpenSkydive"
+        panel.title = appDisplayName
         panel.isReleasedWhenClosed = false
         let surface = ControlSurface()
         surface.wantsLayer = true
@@ -161,8 +161,8 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         canopy.sizingOptions = []
         surface.addSubview(canopy, positioned:.below, relativeTo:logo)
-        logo.toolTip = "返回 OpenSkydive"
-        logo.setAccessibilityLabel("返回 OpenSkydive")
+        logo.toolTip = "返回 " + appDisplayName
+        logo.setAccessibilityLabel("返回 " + appDisplayName)
         icon(stop,"stop.fill","停止任务",.systemRed)
         stop.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.1).cgColor
         primary.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.12).cgColor
@@ -472,7 +472,7 @@ final class Controls: NSObject, NSWindowDelegate {
             other = "取消任务"
         case .access(let access):
             heading.stringValue = "需要" + access.label + "权限"
-            info = access.explanation + "\n\n请在系统设置中允许 OpenSkydive，然后重新检查。如系统要求，请退出并重新打开应用。"
+            info = access.explanation + "\n\n请在系统设置中允许 \(appDisplayName)，然后重新检查。如系统要求，请退出并重新打开应用。"
             action = "重新检查"
             other = "系统设置 ↗"
         case .lesson:

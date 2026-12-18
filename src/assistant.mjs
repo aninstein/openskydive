@@ -1,4 +1,6 @@
-import { reloadCatalog, catalogWarning } from './model-catalog.mjs'
+import {refreshCatalog} from './catalog-sync.mjs'
+import {store,refreshStore} from './ollama-store.mjs'
+import { reloadCatalog, catalogWarning, catalogUpdatedAt, createCatalog } from './model-catalog.mjs'
 import {choices,manageModel} from './model-manager.mjs'
 import {runSearch} from './web-task.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -90,7 +92,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
     })
   }
   let queue
-  let preparing = false, download
+  let preparing = false, download, syncing = false
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
@@ -102,11 +104,11 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   }
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   let snapshot
-  const signature = (id,items) => JSON.stringify([id,items,catalogWarning])
+  const signature = (id,items) => JSON.stringify([id,items,catalogWarning,catalogUpdatedAt])
   const publishModels = (busy='',message='',items=choices()) => {
     snapshot = signature(model,items)
     write({harness:{
-      models:items,catalogWarning,skills:[],plugins:[],market:[],running:false,canRestore:false,vision:model,busy,message
+      models:items,catalogWarning,catalogUpdatedAt,skills:[],plugins:[],market:[],running:false,canRestore:false,vision:model,busy,message
     }})
   }
   const closed = new Promise(resolve => ui.once('close', async () => {
@@ -177,6 +179,34 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
+      } else if(!demo && command.op==='catalogPath') {
+        try { write({catalogPath:createCatalog(),action:command.id}) }
+        catch { write({catalogMessage:'无法创建本机配置文件。'}) }
+      } else if(!demo && command.op==='storeList') {
+        write({store})
+      } else if(!demo && ['catalogRefresh','storeRefresh'].includes(command.op)) {
+        if(syncing)return
+        syncing=true
+        const progress=catalogProgress=>write({catalogProgress})
+        let message=''
+        try {
+          if(command.op==='storeRefresh') {
+            progress('正在读取 Ollama 视觉模型')
+            await refreshStore(lifetime.signal,progress)
+            write({store})
+            message='已从 Ollama 更新本地视觉模型。'
+          } else {
+            progress('正在读取 GitHub 清单')
+            const result=await refreshCatalog(lifetime.signal)
+            message=result.message
+            if(result.ok) {
+              refresh()
+              if(workspace)workspace.publish()
+              else publishModels()
+            }
+          }
+        } catch { message='未能更新 Ollama 商店，继续使用上次可用的列表。' }
+        finally {syncing=false;write({catalogProgress:'',catalogMessage:message})}
       } else if(personal && command.op==='panel'){
         if(command.action==='preferences'){
           preferences=command.panel

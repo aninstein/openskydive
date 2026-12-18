@@ -19,7 +19,7 @@ struct LibraryState: Decodable {
   var models: [ModelChoice] = []
   var plugins: [Plugin] = []
   var busy = "", message = "", vision = ""
-  var catalogWarning: String?
+  var catalogWarning, catalogUpdatedAt: String?
   var running = false
   var canRestore = false
 }
@@ -53,7 +53,7 @@ struct SideMenu: View {
       HStack(spacing: 6) {
         if !model.compact {
           Logo(size: 26, running:model.taskAnimating)
-          Text("OpenSkydive").font(.system(size: 16, weight: .medium))
+          Text(appDisplayName).font(.system(size: 16, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.85)
           Spacer(minLength: 0)
         }
@@ -100,16 +100,16 @@ struct SideMenu: View {
         } label: {
           HStack(spacing: 11) {
             Image(systemName: "power").frame(width: 19)
-            if !model.compact { Text("退出 OpenSkydive") }
+            if !model.compact { Text("退出") }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
             .foregroundStyle(hoveringQuit ? Color.primary : faded)
             .background(hoveringQuit ? rule : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }.onHover { hoveringQuit = $0 }
-          .help("退出 OpenSkydive  ⌘Q").accessibilityLabel("退出 OpenSkydive")
+          .help("退出 " + appDisplayName + "  ⌘Q").accessibilityLabel("退出 " + appDisplayName)
       }
     }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, 20)
-      .frame(width: model.compact ? 70 : 208).background(rail)
+      .frame(width: model.compact ? 70 : (appDisplayName == "OpenSkydive" ? 208 : 250)).background(rail)
   }
   func nav(_ key: String, _ text: String, _ icon: String) -> some View {
     Button {
@@ -170,6 +170,7 @@ struct HarnessView: View {
       if ["skills", "memory"].contains(model.section) {
         TextField("搜索" + heading, text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 340)
       }
+      if model.section == "models" { CatalogTools(model:model) }
       if model.section == "models", let warning = state.catalogWarning {
         Label(warning, systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
       }
@@ -322,7 +323,7 @@ struct HarnessView: View {
         }
       }.background(rail, in: RoundedRectangle(cornerRadius: 12))
       HStack {
-        Text("OpenSkydive " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
+        Text(appDisplayName + " " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
           .foregroundStyle(faded)
         Spacer()
         Link("项目与更新 ↗", destination: URL(string: "https://github.com/aninstein/openskydive")!)
@@ -372,7 +373,7 @@ struct HarnessView: View {
       Link(destination:URL(string:item.repo.map{"https://huggingface.co/"+$0} ?? "https://ollama.com/library/"+item.id)!) {
         Image(systemName:"arrow.up.right")
       }.help("查看来源与许可")
-    }.disabled(!state.busy.isEmpty)
+    }.disabled(model.catalogBusy)
   }
   var models: some View {
     let filtered=state.models.filter { matches($0.name+" "+$0.id) }
@@ -393,28 +394,35 @@ struct HarnessView: View {
       if installed.isEmpty {Text("暂无匹配的已安装模型").foregroundStyle(faded)}
       ForEach(installed) { m in modelRow(m);Divider() }
       HStack {
-        Text("可安装 · "+String(available.count)).font(.headline)
+        Text("可安装").font(.headline)
+        Picker("模型来源",selection:$model.shop) {
+          Text("推荐模型 · " + String(available.count)).tag(false)
+          Text("Ollama 商店").tag(true)
+        }.pickerStyle(.segmented).labelsHidden().frame(width:255)
         Spacer()
-        if available.contains(where: { $0.bench != nil }) {
+        if !model.shop && available.contains(where: { $0.bench != nil }) {
           Link("查看基准 ↗",destination:URL(string:"https://openskydive.ai/benchmarks/")!).font(.callout)
         }
       }.padding(.top, 8)
-      if available.isEmpty { Text("暂无匹配的可安装模型").foregroundStyle(faded) }
-      if let starter=available.first(where:{$0.id=="qwen3-vl:4b-instruct"}) {
-        HStack {
-          Text("默认使用千问 4B，其他模型按需下载。")
-          Spacer()
-          Button("安装千问 4B"){ model.emit("modelInstall",id:starter.id) }
-            .buttonStyle(.borderedProminent).disabled(!state.busy.isEmpty)
+      if model.shop { ShopModels(model:model,search:search) }
+      else {
+        if available.isEmpty { Text("暂无匹配的可安装模型").foregroundStyle(faded) }
+        if let starter=available.first(where:{$0.id=="qwen3-vl:4b-instruct"}) {
+          HStack {
+            Text("默认使用千问 4B，其他模型按需下载。")
+            Spacer()
+            Button("安装千问 4B"){ model.emit("modelInstall",id:starter.id) }
+              .buttonStyle(.borderedProminent).disabled(model.catalogBusy)
+          }
         }
+        if available.contains(where: { $0.bench != nil }) {
+          Text("静态点击 · 720p · 19 个目标 · RTX PRO 6000").font(.caption).foregroundStyle(faded)
+        }
+        if available.contains(where: { $0.weightsOnly == true }) {
+          Text("标为「下载权重」的模型可校验、导出，暂不能直接驱动桌面。").font(.callout).foregroundStyle(faded)
+        }
+        ForEach(available) { m in modelRow(m);Divider() }
       }
-      if available.contains(where: { $0.bench != nil }) {
-        Text("静态点击 · 720p · 19 个目标 · RTX PRO 6000").font(.caption).foregroundStyle(faded)
-      }
-      if available.contains(where: { $0.weightsOnly == true }) {
-        Text("标为「下载权重」的模型可校验、导出，暂不能直接驱动桌面。").font(.callout).foregroundStyle(faded)
-      }
-      ForEach(available) { m in modelRow(m);Divider() }
     }
   }
   var memories: some View {

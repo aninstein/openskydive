@@ -1,0 +1,3400 @@
+{
+  "updatedAt": "2026-12-18T09:52:53.671Z",
+  "families": [
+    {
+      "name": "qwen4",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b-dflash2-nvfp4",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b-q4_K_M",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b-bf16",
+          "size": "114 GB"
+        },
+        {
+          "tag": "35b-a3b-gguf-bf16",
+          "size": "114 GB"
+        },
+        {
+          "tag": "35b-a3b-mlx-bf16",
+          "size": "114 GB"
+        },
+        {
+          "tag": "35b-a3b-nvfp4",
+          "size": "36 GB"
+        }
+      ]
+    },
+    {
+      "name": "molmoweb2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.4 GB – 4.4 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "2.0 GB – 2.6 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.4 GB – 4.4 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "6.6 GB – 9.8 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "18 GB – 23 GB"
+        },
+        {
+          "tag": "2b-ggml-bf16",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "2.6 GB"
+        },
+        {
+          "tag": "2b-q4_K_M",
+          "size": "2.0 GB"
+        },
+        {
+          "tag": "4b-ggml-bf16",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "4b-mlx-bf16",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "4b-nvfp4",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "4b-q4_K_M",
+          "size": "3.4 GB"
+        },
+        {
+          "tag": "9b-ggml-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-mlx-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-nvfp4",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "9b-q4_K_M",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "27b-ggml-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "23 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "18 GB"
+        }
+      ]
+    },
+    {
+      "name": "inkling-2-mini",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "19 GB – 20 GB"
+        },
+        {
+          "tag": "26b-a5b",
+          "size": "19 GB – 20 GB"
+        },
+        {
+          "tag": "26b-a5b-dflash2-nvfp4",
+          "size": "20 GB"
+        },
+        {
+          "tag": "26b-a5b-nvfp4",
+          "size": "20 GB"
+        },
+        {
+          "tag": "26b-a5b-iq4_NL",
+          "size": "19 GB"
+        }
+      ]
+    },
+    {
+      "name": "molmo3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "7.4 GB"
+        },
+        {
+          "tag": "4b-mlx-bf16",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "4b-nvfp4",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "8b-mlx-bf16",
+          "size": "17 GB"
+        },
+        {
+          "tag": "8b-nvfp4",
+          "size": "7.4 GB"
+        }
+      ]
+    },
+    {
+      "name": "medgemma2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.6 GB – 7.5 GB"
+        },
+        {
+          "tag": "e4b",
+          "size": "6.6 GB – 7.5 GB"
+        },
+        {
+          "tag": "26b",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "e4b-gguf-bf16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "e4b-mlx-bf16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "e4b-mxfp8",
+          "size": "11 GB"
+        },
+        {
+          "tag": "e4b-nvfp4",
+          "size": "7.5 GB"
+        },
+        {
+          "tag": "e4b-q4_K_M",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "e4b-q8_0",
+          "size": "9.0 GB"
+        },
+        {
+          "tag": "e4b-bf16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "26b-a4b",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "26b-gguf-bf16",
+          "size": "52 GB"
+        },
+        {
+          "tag": "26b-mlx-bf16",
+          "size": "52 GB"
+        },
+        {
+          "tag": "26b-mxfp8",
+          "size": "27 GB"
+        },
+        {
+          "tag": "26b-nvfp4",
+          "size": "18 GB"
+        },
+        {
+          "tag": "26b-q4_K_M",
+          "size": "19 GB"
+        },
+        {
+          "tag": "26b-q8_0",
+          "size": "28 GB"
+        },
+        {
+          "tag": "26b-bf16",
+          "size": "52 GB"
+        }
+      ]
+    },
+    {
+      "name": "embeddinggemma-biomed",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "1.3 GB – 1.4 GB"
+        },
+        {
+          "tag": "740m",
+          "size": "1.3 GB – 1.4 GB"
+        },
+        {
+          "tag": "740m-gguf-bf16",
+          "size": "1.5 GB"
+        },
+        {
+          "tag": "740m-mlx-bf16",
+          "size": "1.5 GB"
+        },
+        {
+          "tag": "740m-mxfp8",
+          "size": "1.4 GB"
+        },
+        {
+          "tag": "740m-nvfp4",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "740m-q4_K_M",
+          "size": "1.2 GB"
+        },
+        {
+          "tag": "740m-q8_0",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "740m-bf16",
+          "size": "1.5 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen3.8",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "27b-dflash2-nvfp4",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-mlx",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "27b-mtp-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-mtp-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-mtp-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-bf16",
+          "size": "56 GB"
+        }
+      ]
+    },
+    {
+      "name": "mimo-v2.6",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.6 GB – 8.7 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "6.6 GB – 8.7 GB"
+        },
+        {
+          "tag": "9b-gguf-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-mlx-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-mxfp8",
+          "size": "11 GB"
+        },
+        {
+          "tag": "9b-nvfp4",
+          "size": "8.7 GB"
+        },
+        {
+          "tag": "9b-q4_K_M",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "9b-q8_0",
+          "size": "10 GB"
+        }
+      ]
+    },
+    {
+      "name": "bonsai-2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "911 MB"
+        },
+        {
+          "tag": "4b",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "8.3 GB"
+        },
+        {
+          "tag": "2b-q2_0",
+          "size": "911 MB"
+        },
+        {
+          "tag": "4b-q2_0",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "9b-q2_0",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "27b-q2_0",
+          "size": "8.3 GB"
+        }
+      ]
+    },
+    {
+      "name": "embeddinggemma-2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "440m",
+          "size": "671 MB – 714 MB"
+        },
+        {
+          "tag": "740m",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "440m-bf16-text-vision",
+          "size": "910 MB"
+        },
+        {
+          "tag": "440m-mxfp8-text-vision",
+          "size": "778 MB"
+        },
+        {
+          "tag": "440m-nvfp4-text-vision",
+          "size": "714 MB"
+        },
+        {
+          "tag": "440m-q8_0-text-vision",
+          "size": "671 MB"
+        },
+        {
+          "tag": "740m-mxfp8",
+          "size": "1.4 GB"
+        },
+        {
+          "tag": "740m-nvfp4",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "740m-q8_0",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "740m-bf16",
+          "size": "1.5 GB"
+        }
+      ]
+    },
+    {
+      "name": "ornith-1.5",
+      "variants": [
+        {
+          "tag": "9b",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "35b",
+          "size": "23 GB"
+        },
+        {
+          "tag": "122b",
+          "size": "73 GB – 77 GB"
+        },
+        {
+          "tag": "397b",
+          "size": "242 GB"
+        },
+        {
+          "tag": "122b-nvfp4",
+          "size": "73 GB"
+        },
+        {
+          "tag": "122b-q4_K_M",
+          "size": "77 GB"
+        }
+      ]
+    },
+    {
+      "name": "d3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "5.6 GB – 5.8 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "3.1 GB – 3.2 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "5.6 GB – 5.8 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "10 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "29 GB – 30 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "3.1 GB"
+        },
+        {
+          "tag": "2b-q8_0",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "4b-mxfp8",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "4b-nvfp4",
+          "size": "4.0 GB"
+        },
+        {
+          "tag": "4b-q8_0",
+          "size": "5.8 GB"
+        },
+        {
+          "tag": "9b-mxfp8",
+          "size": "10 GB"
+        },
+        {
+          "tag": "9b-nvfp4",
+          "size": "7.7 GB"
+        },
+        {
+          "tag": "9b-q8_0",
+          "size": "10 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "29 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-q8_0",
+          "size": "30 GB"
+        }
+      ]
+    },
+    {
+      "name": "muse-glimmer",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "18 GB"
+        },
+        {
+          "tag": "30b",
+          "size": "18 GB"
+        },
+        {
+          "tag": "30b-bf16-dflash",
+          "size": "59 GB"
+        },
+        {
+          "tag": "30b-mlx",
+          "size": "19 GB"
+        },
+        {
+          "tag": "30b-mlx-bf16-dflash",
+          "size": "65 GB"
+        },
+        {
+          "tag": "30b-mlx-bf16",
+          "size": "60 GB"
+        },
+        {
+          "tag": "30b-mxfp8",
+          "size": "33 GB"
+        },
+        {
+          "tag": "30b-mxfp8-dflash",
+          "size": "35 GB"
+        },
+        {
+          "tag": "30b-nvfp4",
+          "size": "17 GB"
+        },
+        {
+          "tag": "30b-nvfp4-dflash",
+          "size": "19 GB"
+        },
+        {
+          "tag": "30b-q4_K_M-dflash",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-q8_0-dflash",
+          "size": "33 GB"
+        },
+        {
+          "tag": "30b-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "30b-q8_0",
+          "size": "31 GB"
+        },
+        {
+          "tag": "30b-bf16",
+          "size": "57 GB"
+        }
+      ]
+    },
+    {
+      "name": "autotrust-jev",
+      "variants": [
+        {
+          "tag": "35b",
+          "size": "26 GB"
+        },
+        {
+          "tag": "27b-vl",
+          "size": "21 GB"
+        },
+        {
+          "tag": "27b-vl-mxfp8",
+          "size": "32 GB"
+        },
+        {
+          "tag": "27b-vl-nvfp4",
+          "size": "21 GB"
+        },
+        {
+          "tag": "35b-mxfp8",
+          "size": "39 GB"
+        },
+        {
+          "tag": "35b-nvfp4",
+          "size": "26 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen3.8-flash-next",
+      "variants": [
+        {
+          "tag": "125b-a6b-nvfp4",
+          "size": "105 GB"
+        },
+        {
+          "tag": "125b-a6b-q4_K_M",
+          "size": "120 GB"
+        },
+        {
+          "tag": "125b-a6b-q8_0",
+          "size": "189 GB"
+        },
+        {
+          "tag": "125b-a6b-bf16",
+          "size": "355 GB"
+        },
+        {
+          "tag": "125b-a6b-mlx-bf16",
+          "size": "360 GB"
+        },
+        {
+          "tag": "125b-mlx",
+          "size": "105 GB"
+        }
+      ]
+    },
+    {
+      "name": "lfm3-omni",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "2.0 GB – 2.4 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "2.0 GB – 2.4 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "3.1 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b-q4_K_M",
+          "size": "2.0 GB"
+        },
+        {
+          "tag": "2b-q8_0",
+          "size": "2.8 GB"
+        },
+        {
+          "tag": "2b-bf16",
+          "size": "4.4 GB"
+        }
+      ]
+    },
+    {
+      "name": "d1",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.7 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "3.9 GB"
+        },
+        {
+          "tag": "3b",
+          "size": "3.7 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "3.9 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "3b-q8_0",
+          "size": "3.7 GB"
+        }
+      ]
+    },
+    {
+      "name": "clef",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "18 GB – 20 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "18 GB – 20 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "31 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "20 GB"
+        },
+        {
+          "tag": "27b-q8_0",
+          "size": "30 GB"
+        }
+      ]
+    },
+    {
+      "name": "d1-omni",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "850 MB"
+        },
+        {
+          "tag": "600m",
+          "size": "850 MB"
+        },
+        {
+          "tag": "2b",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "600m-q8_0",
+          "size": "850 MB"
+        },
+        {
+          "tag": "600m-bf16",
+          "size": "1.2 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "2.9 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "2.2 GB"
+        }
+      ]
+    },
+    {
+      "name": "lfm3-vl",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "1.5 GB – 1.7 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "1.5 GB – 1.7 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "3.9 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "2b-qad-q4_0",
+          "size": "1.4 GB"
+        },
+        {
+          "tag": "2b-q4_K_M",
+          "size": "1.5 GB"
+        },
+        {
+          "tag": "2b-q8_0",
+          "size": "2.2 GB"
+        },
+        {
+          "tag": "2b-bf16",
+          "size": "3.8 GB"
+        }
+      ]
+    },
+    {
+      "name": "pplx-decider-flash",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "4b-mlx-bf16",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "4b-mxfp8",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "4b-nvfp4",
+          "size": "4.6 GB"
+        }
+      ]
+    },
+    {
+      "name": "nemotron-3.5-bolt",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "25 GB"
+        },
+        {
+          "tag": "e4b",
+          "size": "7.2 GB – 7.9 GB"
+        },
+        {
+          "tag": "e4b-mlx-bf16",
+          "size": "17 GB"
+        },
+        {
+          "tag": "e4b-mxfp8",
+          "size": "12 GB"
+        },
+        {
+          "tag": "e4b-nvfp4",
+          "size": "7.2 GB"
+        },
+        {
+          "tag": "e4b-q4_K_M",
+          "size": "7.9 GB"
+        },
+        {
+          "tag": "e4b-q8_0",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "e4b-bf16",
+          "size": "17 GB"
+        },
+        {
+          "tag": "74b-a9b",
+          "size": "25 GB"
+        },
+        {
+          "tag": "74b-a9b-iq2",
+          "size": "25 GB"
+        }
+      ]
+    },
+    {
+      "name": "clef-flash",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "11 GB – 12 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "11 GB – 12 GB"
+        },
+        {
+          "tag": "9b-mlx-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-mxfp8",
+          "size": "12 GB"
+        },
+        {
+          "tag": "9b-q8_0",
+          "size": "11 GB"
+        }
+      ]
+    },
+    {
+      "name": "pplx-decider",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "52 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "29 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "17 GB"
+        }
+      ]
+    },
+    {
+      "name": "nemotron-3.5-super",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "80 GB – 90 GB"
+        },
+        {
+          "tag": "120b",
+          "size": "80 GB – 90 GB"
+        },
+        {
+          "tag": "120b-a12b",
+          "size": "80 GB – 90 GB"
+        },
+        {
+          "tag": "120b-a12b-bf16",
+          "size": "249 GB"
+        },
+        {
+          "tag": "120b-a12b-mlx-bf16",
+          "size": "249 GB"
+        },
+        {
+          "tag": "120b-a12b-mxfp8",
+          "size": "130 GB"
+        },
+        {
+          "tag": "120b-a12b-nvfp4",
+          "size": "80 GB"
+        },
+        {
+          "tag": "120b-a12b-q4_K_M",
+          "size": "90 GB"
+        },
+        {
+          "tag": "120b-a12b-q8_0",
+          "size": "133 GB"
+        }
+      ]
+    },
+    {
+      "name": "d3.1-nano",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "2.6 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "2.6 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "2.6 GB"
+        }
+      ]
+    },
+    {
+      "name": "gemma4",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.6 GB – 9.5 GB"
+        },
+        {
+          "tag": "e2b",
+          "size": "4.6 GB – 7.5 GB"
+        },
+        {
+          "tag": "e4b",
+          "size": "6.6 GB – 9.5 GB"
+        },
+        {
+          "tag": "12b",
+          "size": "7.7 GB – 8.0 GB"
+        },
+        {
+          "tag": "26b",
+          "size": "16 GB – 19 GB"
+        },
+        {
+          "tag": "31b",
+          "size": "19 GB – 20 GB"
+        },
+        {
+          "tag": "e2b-it-qat",
+          "size": "4.3 GB"
+        },
+        {
+          "tag": "e2b-it-q4_K_M",
+          "size": "4.6 GB"
+        },
+        {
+          "tag": "e2b-it-q8_0",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "e2b-it-bf16",
+          "size": "10 GB"
+        },
+        {
+          "tag": "e2b-mlx",
+          "size": "7.5 GB"
+        },
+        {
+          "tag": "e2b-mlx-bf16",
+          "size": "10 GB"
+        },
+        {
+          "tag": "e2b-mxfp8",
+          "size": "8.2 GB"
+        },
+        {
+          "tag": "e2b-nvfp4",
+          "size": "7.5 GB"
+        },
+        {
+          "tag": "e4b-it-qat",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "e4b-it-q4_K_M",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "e4b-it-q8_0",
+          "size": "9.0 GB"
+        },
+        {
+          "tag": "e4b-it-bf16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "e4b-mlx",
+          "size": "9.5 GB"
+        },
+        {
+          "tag": "e4b-mlx-bf16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "e4b-mxfp8",
+          "size": "12 GB"
+        },
+        {
+          "tag": "e4b-nvfp4",
+          "size": "9.5 GB"
+        },
+        {
+          "tag": "12b-it-qat",
+          "size": "7.2 GB"
+        },
+        {
+          "tag": "12b-it-q4_K_M",
+          "size": "8.0 GB"
+        },
+        {
+          "tag": "12b-it-q8_0",
+          "size": "13 GB"
+        },
+        {
+          "tag": "12b-it-bf16",
+          "size": "24 GB"
+        },
+        {
+          "tag": "12b-mlx",
+          "size": "7.7 GB"
+        },
+        {
+          "tag": "12b-mlx-bf16",
+          "size": "25 GB"
+        },
+        {
+          "tag": "12b-mxfp8",
+          "size": "13 GB"
+        },
+        {
+          "tag": "12b-nvfp4",
+          "size": "7.7 GB"
+        },
+        {
+          "tag": "26b-a4b",
+          "size": "16 GB – 19 GB"
+        },
+        {
+          "tag": "26b-a4b-it-mtp-q4_K_M",
+          "size": "19 GB"
+        },
+        {
+          "tag": "26b-a4b-it-qat",
+          "size": "16 GB"
+        },
+        {
+          "tag": "26b-a4b-it-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "26b-a4b-it-q8_0",
+          "size": "28 GB"
+        },
+        {
+          "tag": "26b-a4b-it-bf16",
+          "size": "52 GB"
+        },
+        {
+          "tag": "26b-mlx",
+          "size": "18 GB"
+        },
+        {
+          "tag": "26b-mlx-bf16",
+          "size": "53 GB"
+        },
+        {
+          "tag": "26b-mxfp8",
+          "size": "29 GB"
+        },
+        {
+          "tag": "26b-nvfp4",
+          "size": "16 GB"
+        },
+        {
+          "tag": "31b-coding-mtp-bf16",
+          "size": "64 GB"
+        },
+        {
+          "tag": "31b-it-qat",
+          "size": "19 GB"
+        },
+        {
+          "tag": "31b-it-q4_K_M",
+          "size": "20 GB"
+        },
+        {
+          "tag": "31b-it-q8_0",
+          "size": "34 GB"
+        },
+        {
+          "tag": "31b-it-bf16",
+          "size": "63 GB"
+        },
+        {
+          "tag": "31b-mlx",
+          "size": "19 GB"
+        },
+        {
+          "tag": "31b-mlx-bf16",
+          "size": "64 GB"
+        },
+        {
+          "tag": "31b-mxfp8",
+          "size": "34 GB"
+        },
+        {
+          "tag": "31b-nvfp4",
+          "size": "19 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen3.5",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.6 GB – 7.6 GB"
+        },
+        {
+          "tag": "0.8b",
+          "size": "1.2 GB – 1.3 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "2.7 GB – 3.1 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.3 GB – 4.0 GB"
+        },
+        {
+          "tag": "9b",
+          "size": "6.6 GB – 7.6 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "17 GB – 20 GB"
+        },
+        {
+          "tag": "35b",
+          "size": "22 GB"
+        },
+        {
+          "tag": "122b",
+          "size": "81 GB"
+        },
+        {
+          "tag": "0.8b-mlx",
+          "size": "1.2 GB"
+        },
+        {
+          "tag": "0.8b-mlx-bf16",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "0.8b-mtp-q8_0",
+          "size": "1.3 GB"
+        },
+        {
+          "tag": "0.8b-mxfp8",
+          "size": "1.2 GB"
+        },
+        {
+          "tag": "0.8b-nvfp4",
+          "size": "1.0 GB"
+        },
+        {
+          "tag": "0.8b-q8_0",
+          "size": "1.0 GB"
+        },
+        {
+          "tag": "0.8b-bf16",
+          "size": "1.8 GB"
+        },
+        {
+          "tag": "2b-mlx",
+          "size": "3.1 GB"
+        },
+        {
+          "tag": "2b-mlx-bf16",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "2b-mtp-q4_K_M",
+          "size": "2.6 GB"
+        },
+        {
+          "tag": "2b-mtp-q8_0",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "2b-mxfp8",
+          "size": "3.1 GB"
+        },
+        {
+          "tag": "2b-nvfp4",
+          "size": "2.5 GB"
+        },
+        {
+          "tag": "2b-q4_K_M",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "2b-q8_0",
+          "size": "2.7 GB"
+        },
+        {
+          "tag": "2b-bf16",
+          "size": "4.6 GB"
+        },
+        {
+          "tag": "4b-mlx",
+          "size": "4.0 GB"
+        },
+        {
+          "tag": "4b-mlx-bf16",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "4b-mtp-q4_K_M",
+          "size": "4.1 GB"
+        },
+        {
+          "tag": "4b-mtp-q8_0",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "4b-mxfp8",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "4b-nvfp4",
+          "size": "4.0 GB"
+        },
+        {
+          "tag": "4b-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-q8_0",
+          "size": "5.2 GB"
+        },
+        {
+          "tag": "4b-bf16",
+          "size": "9.3 GB"
+        },
+        {
+          "tag": "9b-mlx",
+          "size": "8.9 GB"
+        },
+        {
+          "tag": "9b-mlx-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "9b-mtp-nvfp4",
+          "size": "7.6 GB"
+        },
+        {
+          "tag": "9b-mtp-q4_K_M",
+          "size": "9.0 GB"
+        },
+        {
+          "tag": "9b-mtp-q8_0",
+          "size": "13 GB"
+        },
+        {
+          "tag": "9b-mxfp8",
+          "size": "11 GB"
+        },
+        {
+          "tag": "9b-nvfp4",
+          "size": "7.2 GB"
+        },
+        {
+          "tag": "9b-q4_K_M",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "9b-q8_0",
+          "size": "10 GB"
+        },
+        {
+          "tag": "9b-bf16",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-coding-mxfp8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-coding-nvfp4",
+          "size": "20 GB"
+        },
+        {
+          "tag": "27b-coding-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-int4",
+          "size": "16 GB"
+        },
+        {
+          "tag": "27b-int8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-mlx",
+          "size": "20 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-mtp-q4_K_M",
+          "size": "21 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "20 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "35b-a3b",
+          "size": "22 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-mxfp8",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-nvfp4",
+          "size": "22 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-bf16",
+          "size": "70 GB"
+        },
+        {
+          "tag": "35b-a3b-int4",
+          "size": "20 GB"
+        },
+        {
+          "tag": "35b-a3b-int8",
+          "size": "38 GB"
+        },
+        {
+          "tag": "35b-a3b-mlx-bf16",
+          "size": "70 GB"
+        },
+        {
+          "tag": "35b-a3b-mtp-q4_K_M",
+          "size": "24 GB"
+        },
+        {
+          "tag": "35b-a3b-mxfp8",
+          "size": "37 GB"
+        },
+        {
+          "tag": "35b-a3b-nvfp4",
+          "size": "22 GB"
+        },
+        {
+          "tag": "35b-a3b-q4_K_M",
+          "size": "22 GB"
+        },
+        {
+          "tag": "35b-a3b-q8_0",
+          "size": "39 GB"
+        },
+        {
+          "tag": "35b-a3b-bf16",
+          "size": "72 GB"
+        },
+        {
+          "tag": "35b-mlx",
+          "size": "22 GB"
+        },
+        {
+          "tag": "122b-a10b",
+          "size": "81 GB"
+        },
+        {
+          "tag": "122b-a10b-q4_K_M",
+          "size": "81 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen3.6",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "23 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "35b",
+          "size": "23 GB"
+        },
+        {
+          "tag": "27b-coding",
+          "size": "18 GB – 19 GB"
+        },
+        {
+          "tag": "27b-coding-mtp-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-coding-mxfp8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-coding-nvfp4",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-coding-bf16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-mlx",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-mlx-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "27b-mtp-q4_K_M",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-mtp-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-mtp-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "27b-mxfp8",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-nvfp4",
+          "size": "19 GB"
+        },
+        {
+          "tag": "27b-q4_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-bf16",
+          "size": "56 GB"
+        },
+        {
+          "tag": "35b-a3b",
+          "size": "23 GB"
+        },
+        {
+          "tag": "35b-a3b-coding",
+          "size": "23 GB – 24 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-mtp-q4_K_M",
+          "size": "23 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-mxfp8",
+          "size": "38 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-nvfp4",
+          "size": "24 GB"
+        },
+        {
+          "tag": "35b-a3b-q4_K_M",
+          "size": "24 GB"
+        },
+        {
+          "tag": "35b-a3b-coding-bf16",
+          "size": "70 GB"
+        },
+        {
+          "tag": "35b-a3b-mlx-bf16",
+          "size": "72 GB"
+        },
+        {
+          "tag": "35b-a3b-mtp-q4_K_M",
+          "size": "23 GB"
+        },
+        {
+          "tag": "35b-a3b-mtp-q8_0",
+          "size": "39 GB"
+        },
+        {
+          "tag": "35b-a3b-mtp-bf16",
+          "size": "72 GB"
+        },
+        {
+          "tag": "35b-a3b-mxfp8",
+          "size": "38 GB"
+        },
+        {
+          "tag": "35b-a3b-nvfp4",
+          "size": "23 GB"
+        },
+        {
+          "tag": "35b-a3b-q8_0",
+          "size": "39 GB"
+        },
+        {
+          "tag": "35b-a3b-bf16",
+          "size": "72 GB"
+        },
+        {
+          "tag": "35b-coding",
+          "size": "23 GB – 24 GB"
+        },
+        {
+          "tag": "35b-mlx",
+          "size": "23 GB"
+        }
+      ]
+    },
+    {
+      "name": "glm-ocr",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "2.7 GB"
+        },
+        {
+          "tag": "q8_0",
+          "size": "1.8 GB"
+        },
+        {
+          "tag": "bf16",
+          "size": "2.7 GB"
+        }
+      ]
+    },
+    {
+      "name": "translategemma",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "12b",
+          "size": "8.1 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "17 GB"
+        },
+        {
+          "tag": "4b-it-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-it-q8_0",
+          "size": "4.9 GB"
+        },
+        {
+          "tag": "4b-it-bf16",
+          "size": "8.6 GB"
+        },
+        {
+          "tag": "12b-it-q4_K_M",
+          "size": "8.1 GB"
+        },
+        {
+          "tag": "12b-it-q8_0",
+          "size": "13 GB"
+        },
+        {
+          "tag": "12b-it-bf16",
+          "size": "24 GB"
+        },
+        {
+          "tag": "27b-it-q4_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-it-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-it-bf16",
+          "size": "55 GB"
+        }
+      ]
+    },
+    {
+      "name": "nemotron3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "21 GB – 28 GB"
+        },
+        {
+          "tag": "33b",
+          "size": "21 GB – 28 GB"
+        },
+        {
+          "tag": "33b-mlx",
+          "size": "21 GB"
+        },
+        {
+          "tag": "33b-mlx-bf16",
+          "size": "66 GB"
+        },
+        {
+          "tag": "33b-mxfp8",
+          "size": "35 GB"
+        },
+        {
+          "tag": "33b-nvfp4",
+          "size": "21 GB"
+        },
+        {
+          "tag": "33b-q8",
+          "size": "36 GB"
+        },
+        {
+          "tag": "33b-q4_K_M",
+          "size": "28 GB"
+        },
+        {
+          "tag": "33b-bf16",
+          "size": "66 GB"
+        }
+      ]
+    },
+    {
+      "name": "medgemma",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "17 GB"
+        },
+        {
+          "tag": "4b-it-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-it-q8_0",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "4b-it-bf16",
+          "size": "8.6 GB"
+        },
+        {
+          "tag": "27b-it-q4_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-it-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-it-bf16",
+          "size": "55 GB"
+        }
+      ]
+    },
+    {
+      "name": "mistral-medium-3.5",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "80 GB"
+        },
+        {
+          "tag": "128b",
+          "size": "80 GB"
+        },
+        {
+          "tag": "128b-q4_K_M",
+          "size": "80 GB"
+        },
+        {
+          "tag": "128b-q8_0",
+          "size": "138 GB"
+        },
+        {
+          "tag": "128b-bf16",
+          "size": "255 GB"
+        }
+      ]
+    },
+    {
+      "name": "medgemma1.5",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-it-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-it-q8_0",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "4b-it-bf16",
+          "size": "8.6 GB"
+        }
+      ]
+    },
+    {
+      "name": "minicpm-v4.6",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "1b",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "q4_0",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "q4_1",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "q4_K_S",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "q4_K_M",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "q5_0",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "q5_1",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "q5_K_S",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "q5_K_M",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "q6_K",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "q8_0",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "f16",
+          "size": "2.6 GB"
+        }
+      ]
+    },
+    {
+      "name": "minicpm-v4.5",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "q4_0",
+          "size": "5.9 GB"
+        },
+        {
+          "tag": "q4_1",
+          "size": "6.3 GB"
+        },
+        {
+          "tag": "q4_K_S",
+          "size": "5.9 GB"
+        },
+        {
+          "tag": "q4_K_M",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "q5_0",
+          "size": "6.8 GB"
+        },
+        {
+          "tag": "q5_1",
+          "size": "7.3 GB"
+        },
+        {
+          "tag": "q5_K_S",
+          "size": "6.8 GB"
+        },
+        {
+          "tag": "q5_K_M",
+          "size": "6.9 GB"
+        },
+        {
+          "tag": "q6_K",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "q8_0",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "f16",
+          "size": "17 GB"
+        }
+      ]
+    },
+    {
+      "name": "gemma3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "3.4 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.4 GB"
+        },
+        {
+          "tag": "12b",
+          "size": "8.2 GB"
+        },
+        {
+          "tag": "27b",
+          "size": "17 GB"
+        },
+        {
+          "tag": "4b-it-qat",
+          "size": "4.0 GB"
+        },
+        {
+          "tag": "4b-it-q4_K_M",
+          "size": "3.4 GB"
+        },
+        {
+          "tag": "4b-it-q8_0",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "4b-it-fp16",
+          "size": "8.6 GB"
+        },
+        {
+          "tag": "4b-it-bf16",
+          "size": "8.6 GB"
+        },
+        {
+          "tag": "12b-it-qat",
+          "size": "8.9 GB"
+        },
+        {
+          "tag": "12b-it-q4_K_M",
+          "size": "8.2 GB"
+        },
+        {
+          "tag": "12b-it-q8_0",
+          "size": "13 GB"
+        },
+        {
+          "tag": "12b-it-fp16",
+          "size": "24 GB"
+        },
+        {
+          "tag": "12b-it-bf16",
+          "size": "24 GB"
+        },
+        {
+          "tag": "27b-it-qat",
+          "size": "18 GB"
+        },
+        {
+          "tag": "27b-it-q4_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "27b-it-q8_0",
+          "size": "30 GB"
+        },
+        {
+          "tag": "27b-it-fp16",
+          "size": "55 GB"
+        },
+        {
+          "tag": "27b-it-bf16",
+          "size": "55 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen3-vl",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "4b",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "30b",
+          "size": "20 GB"
+        },
+        {
+          "tag": "32b",
+          "size": "21 GB"
+        },
+        {
+          "tag": "235b",
+          "size": "143 GB"
+        },
+        {
+          "tag": "2b-instruct",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "2b-instruct-q4_K_M",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "2b-instruct-q8_0",
+          "size": "2.7 GB"
+        },
+        {
+          "tag": "2b-instruct-bf16",
+          "size": "4.3 GB"
+        },
+        {
+          "tag": "2b-thinking",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "2b-thinking-q4_K_M",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "2b-thinking-q8_0",
+          "size": "2.6 GB"
+        },
+        {
+          "tag": "2b-thinking-bf16",
+          "size": "4.3 GB"
+        },
+        {
+          "tag": "4b-instruct",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-instruct-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-instruct-q8_0",
+          "size": "5.1 GB"
+        },
+        {
+          "tag": "4b-instruct-bf16",
+          "size": "8.9 GB"
+        },
+        {
+          "tag": "4b-thinking",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-thinking-q4_K_M",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "4b-thinking-q8_0",
+          "size": "5.1 GB"
+        },
+        {
+          "tag": "4b-thinking-bf16",
+          "size": "8.9 GB"
+        },
+        {
+          "tag": "8b-instruct",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "8b-instruct-q4_K_M",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "8b-instruct-q8_0",
+          "size": "9.9 GB"
+        },
+        {
+          "tag": "8b-instruct-bf16",
+          "size": "18 GB"
+        },
+        {
+          "tag": "8b-thinking",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "8b-thinking-q4_K_M",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "8b-thinking-q8_0",
+          "size": "9.9 GB"
+        },
+        {
+          "tag": "8b-thinking-bf16",
+          "size": "18 GB"
+        },
+        {
+          "tag": "30b-a3b",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-a3b-instruct",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-a3b-instruct-q4_K_M",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-a3b-instruct-q8_0",
+          "size": "34 GB"
+        },
+        {
+          "tag": "30b-a3b-instruct-bf16",
+          "size": "62 GB"
+        },
+        {
+          "tag": "30b-a3b-thinking",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-a3b-thinking-q4_K_M",
+          "size": "20 GB"
+        },
+        {
+          "tag": "30b-a3b-thinking-q8_0",
+          "size": "34 GB"
+        },
+        {
+          "tag": "30b-a3b-thinking-bf16",
+          "size": "62 GB"
+        },
+        {
+          "tag": "32b-instruct",
+          "size": "21 GB"
+        },
+        {
+          "tag": "32b-instruct-q4_K_M",
+          "size": "21 GB"
+        },
+        {
+          "tag": "32b-instruct-q8_0",
+          "size": "36 GB"
+        },
+        {
+          "tag": "32b-instruct-bf16",
+          "size": "67 GB"
+        },
+        {
+          "tag": "32b-thinking",
+          "size": "21 GB"
+        },
+        {
+          "tag": "32b-thinking-q4_K_M",
+          "size": "21 GB"
+        },
+        {
+          "tag": "32b-thinking-q8_0",
+          "size": "36 GB"
+        },
+        {
+          "tag": "32b-thinking-bf16",
+          "size": "67 GB"
+        },
+        {
+          "tag": "235b-a22b",
+          "size": "143 GB"
+        },
+        {
+          "tag": "235b-a22b-instruct",
+          "size": "143 GB"
+        },
+        {
+          "tag": "235b-a22b-instruct-q4_K_M",
+          "size": "143 GB"
+        },
+        {
+          "tag": "235b-a22b-instruct-q8_0",
+          "size": "251 GB"
+        },
+        {
+          "tag": "235b-a22b-instruct-bf16",
+          "size": "471 GB"
+        },
+        {
+          "tag": "235b-a22b-thinking",
+          "size": "143 GB"
+        },
+        {
+          "tag": "235b-a22b-thinking-q4_K_M",
+          "size": "143 GB"
+        },
+        {
+          "tag": "235b-a22b-thinking-q8_0",
+          "size": "251 GB"
+        },
+        {
+          "tag": "235b-a22b-thinking-bf16",
+          "size": "471 GB"
+        }
+      ]
+    },
+    {
+      "name": "qwen2.5vl",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "3b",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "7b",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "32b",
+          "size": "21 GB"
+        },
+        {
+          "tag": "72b",
+          "size": "49 GB"
+        },
+        {
+          "tag": "3b-q4_K_M",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "3b-q8_0",
+          "size": "4.6 GB"
+        },
+        {
+          "tag": "3b-fp16",
+          "size": "7.5 GB"
+        },
+        {
+          "tag": "7b-q4_K_M",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "7b-q8_0",
+          "size": "9.4 GB"
+        },
+        {
+          "tag": "7b-fp16",
+          "size": "17 GB"
+        },
+        {
+          "tag": "32b-q4_K_M",
+          "size": "21 GB"
+        },
+        {
+          "tag": "32b-q8_0",
+          "size": "36 GB"
+        },
+        {
+          "tag": "32b-fp16",
+          "size": "67 GB"
+        },
+        {
+          "tag": "72b-q4_K_M",
+          "size": "49 GB"
+        },
+        {
+          "tag": "72b-q8_0",
+          "size": "79 GB"
+        },
+        {
+          "tag": "72b-fp16",
+          "size": "147 GB"
+        }
+      ]
+    },
+    {
+      "name": "devstral-small-2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2512-q4_K_M",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2512-q8_0",
+          "size": "26 GB"
+        },
+        {
+          "tag": "24b-instruct-2512-fp16",
+          "size": "48 GB"
+        }
+      ]
+    },
+    {
+      "name": "llava",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "v1.6",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "13b",
+          "size": "8.0 GB"
+        },
+        {
+          "tag": "34b",
+          "size": "20 GB"
+        },
+        {
+          "tag": "7b-v1.5-q2_K",
+          "size": "3.5 GB"
+        },
+        {
+          "tag": "7b-v1.5-q3_K_S",
+          "size": "3.6 GB"
+        },
+        {
+          "tag": "7b-v1.5-q3_K_M",
+          "size": "3.9 GB"
+        },
+        {
+          "tag": "7b-v1.5-q3_K_L",
+          "size": "4.2 GB"
+        },
+        {
+          "tag": "7b-v1.5-q4_0",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "7b-v1.5-q4_1",
+          "size": "4.9 GB"
+        },
+        {
+          "tag": "7b-v1.5-q4_K_S",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "7b-v1.5-q4_K_M",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1.5-q5_0",
+          "size": "5.3 GB"
+        },
+        {
+          "tag": "7b-v1.5-q5_1",
+          "size": "5.7 GB"
+        },
+        {
+          "tag": "7b-v1.5-q5_K_S",
+          "size": "5.3 GB"
+        },
+        {
+          "tag": "7b-v1.5-q5_K_M",
+          "size": "5.4 GB"
+        },
+        {
+          "tag": "7b-v1.5-q6_K",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "7b-v1.5-q8_0",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "7b-v1.5-fp16",
+          "size": "14 GB"
+        },
+        {
+          "tag": "7b-v1.6",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q2_K",
+          "size": "3.3 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q3_K_S",
+          "size": "3.8 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q3_K_M",
+          "size": "4.1 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q3_K_L",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q4_0",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q4_1",
+          "size": "5.2 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q4_K_S",
+          "size": "4.8 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q4_K_M",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q5_0",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q5_1",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q5_K_S",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q5_K_M",
+          "size": "5.8 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q6_K",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-q8_0",
+          "size": "8.3 GB"
+        },
+        {
+          "tag": "7b-v1.6-mistral-fp16",
+          "size": "15 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q2_K",
+          "size": "3.2 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q3_K_S",
+          "size": "3.6 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q3_K_M",
+          "size": "3.9 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q3_K_L",
+          "size": "4.2 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q4_0",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q4_1",
+          "size": "4.9 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q4_K_S",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q4_K_M",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q5_0",
+          "size": "5.3 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q5_1",
+          "size": "5.7 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q5_K_S",
+          "size": "5.3 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q5_K_M",
+          "size": "5.4 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q6_K",
+          "size": "6.2 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-q8_0",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "7b-v1.6-vicuna-fp16",
+          "size": "14 GB"
+        },
+        {
+          "tag": "13b-v1.5-q2_K",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "13b-v1.5-q3_K_S",
+          "size": "6.3 GB"
+        },
+        {
+          "tag": "13b-v1.5-q3_K_M",
+          "size": "7.0 GB"
+        },
+        {
+          "tag": "13b-v1.5-q3_K_L",
+          "size": "7.6 GB"
+        },
+        {
+          "tag": "13b-v1.5-q4_0",
+          "size": "8.0 GB"
+        },
+        {
+          "tag": "13b-v1.5-q4_1",
+          "size": "8.8 GB"
+        },
+        {
+          "tag": "13b-v1.5-q4_K_S",
+          "size": "8.1 GB"
+        },
+        {
+          "tag": "13b-v1.5-q4_K_M",
+          "size": "8.5 GB"
+        },
+        {
+          "tag": "13b-v1.5-q5_0",
+          "size": "9.6 GB"
+        },
+        {
+          "tag": "13b-v1.5-q5_1",
+          "size": "10 GB"
+        },
+        {
+          "tag": "13b-v1.5-q5_K_S",
+          "size": "9.6 GB"
+        },
+        {
+          "tag": "13b-v1.5-q5_K_M",
+          "size": "9.9 GB"
+        },
+        {
+          "tag": "13b-v1.5-q6_K",
+          "size": "11 GB"
+        },
+        {
+          "tag": "13b-v1.5-q8_0",
+          "size": "14 GB"
+        },
+        {
+          "tag": "13b-v1.5-fp16",
+          "size": "27 GB"
+        },
+        {
+          "tag": "13b-v1.6",
+          "size": "8.0 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q2_K",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q3_K_S",
+          "size": "6.3 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q3_K_M",
+          "size": "7.0 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q3_K_L",
+          "size": "7.6 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q4_0",
+          "size": "8.0 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q4_1",
+          "size": "8.8 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q4_K_S",
+          "size": "8.1 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q4_K_M",
+          "size": "8.5 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q5_0",
+          "size": "9.6 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q5_1",
+          "size": "10 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q5_K_S",
+          "size": "9.6 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q5_K_M",
+          "size": "9.9 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q6_K",
+          "size": "11 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-q8_0",
+          "size": "14 GB"
+        },
+        {
+          "tag": "13b-v1.6-vicuna-fp16",
+          "size": "27 GB"
+        },
+        {
+          "tag": "34b-v1.6",
+          "size": "20 GB"
+        },
+        {
+          "tag": "34b-v1.6-q2_K",
+          "size": "14 GB"
+        },
+        {
+          "tag": "34b-v1.6-q3_K_S",
+          "size": "16 GB"
+        },
+        {
+          "tag": "34b-v1.6-q3_K_M",
+          "size": "17 GB"
+        },
+        {
+          "tag": "34b-v1.6-q3_K_L",
+          "size": "19 GB"
+        },
+        {
+          "tag": "34b-v1.6-q4_0",
+          "size": "20 GB"
+        },
+        {
+          "tag": "34b-v1.6-q4_1",
+          "size": "22 GB"
+        },
+        {
+          "tag": "34b-v1.6-q4_K_S",
+          "size": "20 GB"
+        },
+        {
+          "tag": "34b-v1.6-q4_K_M",
+          "size": "21 GB"
+        },
+        {
+          "tag": "34b-v1.6-q5_0",
+          "size": "24 GB"
+        },
+        {
+          "tag": "34b-v1.6-q5_1",
+          "size": "27 GB"
+        },
+        {
+          "tag": "34b-v1.6-q5_K_S",
+          "size": "24 GB"
+        },
+        {
+          "tag": "34b-v1.6-q5_K_M",
+          "size": "25 GB"
+        },
+        {
+          "tag": "34b-v1.6-q6_K",
+          "size": "29 GB"
+        },
+        {
+          "tag": "34b-v1.6-q8_0",
+          "size": "37 GB"
+        },
+        {
+          "tag": "34b-v1.6-fp16",
+          "size": "69 GB"
+        }
+      ]
+    },
+    {
+      "name": "llama3.2-vision",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "11b",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "90b",
+          "size": "55 GB"
+        },
+        {
+          "tag": "11b-instruct-q4_K_M",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "11b-instruct-q8_0",
+          "size": "12 GB"
+        },
+        {
+          "tag": "11b-instruct-fp16",
+          "size": "21 GB"
+        },
+        {
+          "tag": "90b-instruct-q4_K_M",
+          "size": "55 GB"
+        },
+        {
+          "tag": "90b-instruct-q8_0",
+          "size": "95 GB"
+        },
+        {
+          "tag": "90b-instruct-fp16",
+          "size": "177 GB"
+        }
+      ]
+    },
+    {
+      "name": "minicpm-v",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b-2.6-q2_K",
+          "size": "4.1 GB"
+        },
+        {
+          "tag": "8b-2.6-q3_K_S",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "8b-2.6-q3_K_M",
+          "size": "4.9 GB"
+        },
+        {
+          "tag": "8b-2.6-q3_K_L",
+          "size": "5.1 GB"
+        },
+        {
+          "tag": "8b-2.6-q4_0",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b-2.6-q4_1",
+          "size": "5.9 GB"
+        },
+        {
+          "tag": "8b-2.6-q4_K_S",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b-2.6-q4_K_M",
+          "size": "5.7 GB"
+        },
+        {
+          "tag": "8b-2.6-q5_0",
+          "size": "6.4 GB"
+        },
+        {
+          "tag": "8b-2.6-q5_1",
+          "size": "6.8 GB"
+        },
+        {
+          "tag": "8b-2.6-q5_K_S",
+          "size": "6.4 GB"
+        },
+        {
+          "tag": "8b-2.6-q5_K_M",
+          "size": "6.5 GB"
+        },
+        {
+          "tag": "8b-2.6-q6_K",
+          "size": "7.3 GB"
+        },
+        {
+          "tag": "8b-2.6-q8_0",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "8b-2.6-fp16",
+          "size": "16 GB"
+        }
+      ]
+    },
+    {
+      "name": "ministral-3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "3b",
+          "size": "3.0 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "14b",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "3b-instruct-2512-q4_K_M",
+          "size": "3.0 GB"
+        },
+        {
+          "tag": "3b-instruct-2512-q8_0",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "3b-instruct-2512-fp16",
+          "size": "7.7 GB"
+        },
+        {
+          "tag": "8b-instruct-2512-q4_K_M",
+          "size": "6.0 GB"
+        },
+        {
+          "tag": "8b-instruct-2512-q8_0",
+          "size": "9.9 GB"
+        },
+        {
+          "tag": "8b-instruct-2512-fp16",
+          "size": "18 GB"
+        },
+        {
+          "tag": "14b-instruct-2512-q4_K_M",
+          "size": "9.1 GB"
+        },
+        {
+          "tag": "14b-instruct-2512-q8_0",
+          "size": "15 GB"
+        },
+        {
+          "tag": "14b-instruct-2512-fp16",
+          "size": "28 GB"
+        }
+      ]
+    },
+    {
+      "name": "gemma3n",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "e2b",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "e4b",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "e2b-it-q4_K_M",
+          "size": "7.8 GB"
+        },
+        {
+          "tag": "e2b-it-q8_0",
+          "size": "6.9 GB"
+        },
+        {
+          "tag": "e2b-it-fp16",
+          "size": "11 GB"
+        },
+        {
+          "tag": "e2b-it-bf16",
+          "size": "11 GB"
+        },
+        {
+          "tag": "e4b-it-q4_K_M",
+          "size": "9.8 GB"
+        },
+        {
+          "tag": "e4b-it-q8_0",
+          "size": "9.5 GB"
+        },
+        {
+          "tag": "e4b-it-fp16",
+          "size": "16 GB"
+        },
+        {
+          "tag": "e4b-it-bf16",
+          "size": "16 GB"
+        }
+      ]
+    },
+    {
+      "name": "mistral-small3.2",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2506-q4_K_M",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2506-q8_0",
+          "size": "26 GB"
+        },
+        {
+          "tag": "24b-instruct-2506-fp16",
+          "size": "48 GB"
+        }
+      ]
+    },
+    {
+      "name": "llama4",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "67 GB"
+        },
+        {
+          "tag": "maverick",
+          "size": "245 GB"
+        },
+        {
+          "tag": "scout",
+          "size": "67 GB"
+        },
+        {
+          "tag": "16x17b",
+          "size": "67 GB"
+        },
+        {
+          "tag": "128x17b",
+          "size": "245 GB"
+        },
+        {
+          "tag": "17b-maverick-128e-instruct-q4_K_M",
+          "size": "245 GB"
+        },
+        {
+          "tag": "17b-maverick-128e-instruct-q8_0",
+          "size": "428 GB"
+        },
+        {
+          "tag": "17b-maverick-128e-instruct-fp16",
+          "size": "803 GB"
+        },
+        {
+          "tag": "17b-scout-16e-instruct-q4_K_M",
+          "size": "67 GB"
+        },
+        {
+          "tag": "17b-scout-16e-instruct-q8_0",
+          "size": "117 GB"
+        },
+        {
+          "tag": "17b-scout-16e-instruct-fp16",
+          "size": "217 GB"
+        }
+      ]
+    },
+    {
+      "name": "deepseek-ocr",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "6.7 GB"
+        },
+        {
+          "tag": "3b",
+          "size": "6.7 GB"
+        },
+        {
+          "tag": "3b-bf16",
+          "size": "6.7 GB"
+        }
+      ]
+    },
+    {
+      "name": "llava-llama3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b-v1.1-q4_0",
+          "size": "5.5 GB"
+        },
+        {
+          "tag": "8b-v1.1-fp16",
+          "size": "17 GB"
+        }
+      ]
+    },
+    {
+      "name": "moondream",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "v2",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b-v2-q2_K",
+          "size": "1.5 GB"
+        },
+        {
+          "tag": "1.8b-v2-q3_K_S",
+          "size": "1.6 GB"
+        },
+        {
+          "tag": "1.8b-v2-q3_K_M",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b-v2-q3_K_L",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b-v2-q4_0",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b-v2-q4_1",
+          "size": "1.8 GB"
+        },
+        {
+          "tag": "1.8b-v2-q4_K_S",
+          "size": "1.7 GB"
+        },
+        {
+          "tag": "1.8b-v2-q4_K_M",
+          "size": "1.8 GB"
+        },
+        {
+          "tag": "1.8b-v2-q5_0",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "1.8b-v2-q5_1",
+          "size": "2.0 GB"
+        },
+        {
+          "tag": "1.8b-v2-q5_K_S",
+          "size": "1.9 GB"
+        },
+        {
+          "tag": "1.8b-v2-q5_K_M",
+          "size": "2.0 GB"
+        },
+        {
+          "tag": "1.8b-v2-q6_K",
+          "size": "2.1 GB"
+        },
+        {
+          "tag": "1.8b-v2-q8_0",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "1.8b-v2-fp16",
+          "size": "3.7 GB"
+        }
+      ]
+    },
+    {
+      "name": "mistral-small3.1",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2503-q4_K_M",
+          "size": "15 GB"
+        },
+        {
+          "tag": "24b-instruct-2503-q8_0",
+          "size": "26 GB"
+        },
+        {
+          "tag": "24b-instruct-2503-fp16",
+          "size": "48 GB"
+        }
+      ]
+    },
+    {
+      "name": "granite3.2-vision",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b-q4_K_M",
+          "size": "2.4 GB"
+        },
+        {
+          "tag": "2b-q8_0",
+          "size": "3.6 GB"
+        },
+        {
+          "tag": "2b-fp16",
+          "size": "6.0 GB"
+        }
+      ]
+    },
+    {
+      "name": "llava-phi3",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "2.9 GB"
+        },
+        {
+          "tag": "3.8b",
+          "size": "2.9 GB"
+        },
+        {
+          "tag": "3.8b-mini-q4_0",
+          "size": "2.9 GB"
+        },
+        {
+          "tag": "3.8b-mini-fp16",
+          "size": "8.3 GB"
+        }
+      ]
+    },
+    {
+      "name": "bakllava",
+      "variants": [
+        {
+          "tag": "latest",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1-q2_K",
+          "size": "3.7 GB"
+        },
+        {
+          "tag": "7b-v1-q3_K_S",
+          "size": "3.8 GB"
+        },
+        {
+          "tag": "7b-v1-q3_K_M",
+          "size": "4.1 GB"
+        },
+        {
+          "tag": "7b-v1-q3_K_L",
+          "size": "4.4 GB"
+        },
+        {
+          "tag": "7b-v1-q4_0",
+          "size": "4.7 GB"
+        },
+        {
+          "tag": "7b-v1-q4_1",
+          "size": "5.2 GB"
+        },
+        {
+          "tag": "7b-v1-q4_K_S",
+          "size": "4.8 GB"
+        },
+        {
+          "tag": "7b-v1-q4_K_M",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "7b-v1-q5_0",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "7b-v1-q5_1",
+          "size": "6.1 GB"
+        },
+        {
+          "tag": "7b-v1-q5_K_S",
+          "size": "5.6 GB"
+        },
+        {
+          "tag": "7b-v1-q5_K_M",
+          "size": "5.8 GB"
+        },
+        {
+          "tag": "7b-v1-q6_K",
+          "size": "6.6 GB"
+        },
+        {
+          "tag": "7b-v1-q8_0",
+          "size": "8.3 GB"
+        },
+        {
+          "tag": "7b-v1-fp16",
+          "size": "15 GB"
+        }
+      ]
+    }
+  ]
+}

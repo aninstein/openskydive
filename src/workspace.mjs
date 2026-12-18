@@ -1,4 +1,4 @@
-import { reloadCatalog, catalogWarning } from './model-catalog.mjs'
+import { reloadCatalog, catalogWarning, catalogUpdatedAt } from './model-catalog.mjs'
 import { choices, manageModel } from './model-manager.mjs'
 import { weightInfo, removeWeights } from './weights.mjs'
 import { join } from 'node:path'
@@ -100,7 +100,7 @@ export class Workspace {
         canRestore: existsSync(this.plugins.previous),
         running: !!this.plugins.child,
         models: choices(true),
-        catalogWarning,
+        catalogWarning, catalogUpdatedAt,
       },
     })
   }

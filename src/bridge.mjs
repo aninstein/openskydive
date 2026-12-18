@@ -1,9 +1,13 @@
+import { existsSync } from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-export const executable = fileURLToPath(new URL(import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') ? '../../MacOS/OpenSkydive' : '../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
+const bundled = import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs')
+const appName = bundled && existsSync(new URL('../desktop-build',import.meta.url)) ? 'OpenSkydive Desktop' : 'OpenSkydive'
+export const executable = fileURLToPath(new URL(bundled ? '../../MacOS/'+appName :
+  '../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {
   const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })

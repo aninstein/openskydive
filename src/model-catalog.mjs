@@ -27,6 +27,11 @@ const ordinaryTag = /^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/i
 export function parseCatalog(data) {
   if (data?.version !== 1 || !Array.isArray(data.models) || data.models.length > 500)
     throw Error('模型目录版本或格式不支持')
+  if (
+    data.updatedAt !== undefined &&
+    (typeof data.updatedAt !== 'string' || !Number.isFinite(Date.parse(data.updatedAt)))
+  )
+    throw Error('模型清单时间无效')
   const ids = new Set()
   return data.models.map((row) => {
     const { id, name, size, kind, bench, backend, desktopOnly = false } = row ?? {}
@@ -82,7 +87,17 @@ export function rememberDownload(item) {
   renameSync(next, records)
 }
 
-export let market, catalog, listings, catalogWarning
+export let market,
+  catalog,
+  listings,
+  catalogWarning,
+  catalogUpdatedAt = bundled.updatedAt
+// Add a store tag to the runtime allowlist only when the user selects it.
+export function registerStoreTag(item) {
+  if (known.has(item.id)) return
+  known.set(item.id, item)
+  apply(listings.filter((m) => !m.unlisted))
+}
 let fingerprint
 function apply(rows) {
   const shown = new Set(rows.map((m) => m.id))
@@ -101,11 +116,23 @@ export function reloadCatalog() {
   try {
     const file = statSync(catalogPath, { throwIfNoEntry: false }) ? catalogPath : seed
     const stat = statSync(file)
-    const stamp = [file, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':')
+    const installs = statSync(records, { throwIfNoEntry: false })
+    const stamp = [
+      file,
+      stat.ino,
+      stat.mtimeMs,
+      stat.ctimeMs,
+      stat.size,
+      installs?.ino,
+      installs?.mtimeMs,
+    ].join(':')
     if (stamp === fingerprint) return false
     if (!stat.isFile() || stat.size > 512 * 1024) throw Error('目录文件无效')
-    const rows = parseCatalog(JSON.parse(readFileSync(file, 'utf8')))
+    const config = JSON.parse(readFileSync(file, 'utf8'))
+    const rows = parseCatalog(config)
+    for (const entry of additional()) known.set(entry.id, entry)
     apply(rows)
+    catalogUpdatedAt = config.updatedAt ?? stat.mtime.toISOString()
     fingerprint = stamp
     catalogWarning = undefined
     return true

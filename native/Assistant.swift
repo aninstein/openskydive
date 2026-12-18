@@ -73,6 +73,12 @@ struct Snapshot: Decodable {
 final class AssistantModel: ObservableObject {
   @Published var data = Snapshot()
   @Published var library = LibraryState()
+  @Published var shop = false
+  @Published var visionStore: VisionStore?
+  @Published var catalogProgress = ""
+  @Published var catalogMessage = ""
+  var catalogBusy: Bool { !library.busy.isEmpty || !catalogProgress.isEmpty }
+
   @Published var draft: Draft?
   @Published var note: Note?
   @Published var skill = ""
@@ -542,7 +548,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item = status
     status.button?.image = Brand.menu
-    status.button?.toolTip = "OpenSkydive"
+    status.button?.toolTip = appDisplayName
     let menu = NSMenu()
     if isPersonalApp {
       shortcut = Shortcut { [weak self] in self?.chat() }
@@ -558,10 +564,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       ] {
         edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
       }
-      main.addItem(withTitle: "OpenSkydive", action: nil, keyEquivalent: "").submenu = NSMenu()
+      main.addItem(withTitle: appDisplayName, action: nil, keyEquivalent: "").submenu = NSMenu()
       main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
       main.items.first?.submenu?.addItem(
-        withTitle: "退出 OpenSkydive", action: #selector(quit), keyEquivalent: "q"
+        withTitle: "退出 " + appDisplayName, action: #selector(quit), keyEquivalent: "q"
       ).target = self
       let view = NSMenu(title: "窗口")
       view.addItem(
@@ -581,7 +587,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     menu.addItem(withTitle:"设置…",action:#selector(generalSettings),keyEquivalent:",").target = self
     for (title, action) in [
       ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
-      ("退出 OpenSkydive", #selector(quit)),
+      ("退出 " + appDisplayName, #selector(quit)),
     ] {
       let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
       entry.target = self
@@ -633,7 +639,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     let detail = [model.transcript ?? "",model.caption,model.notice,model.personal.status,
                   model.connecting ? "正在连接…" : "",active ? "正在听" : "",model.running?.label ?? ""]
                   .first(where:{!$0.isEmpty}) ?? "点击运行输入任务，或开启麦克风"
-    companion.setIdle(current ?? "OpenSkydive", detail:detail, preview:current == nil ? preview : "")
+    companion.setIdle(current ?? appDisplayName, detail:detail, preview:current == nil ? preview : "")
   }
 
   private func microphone() {
@@ -747,7 +753,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     model.toggleFullScreen = { [weak self] in self?.window.toggleFullScreen(nil) }
     model.revealMini = { [weak self] in self?.showMini() }
     model.dismissMini = { [weak self] in self?.closeMini() }
-    window.title = isPersonalApp ? "OpenSkydive · 个人助理" : "OpenSkydive · 任务管理"
+    window.title = appDisplayName
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.isReleasedWhenClosed = false
@@ -800,7 +806,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   @objc func openRequested(_ note:Notification?) {
     let mode = (note?.userInfo?["mode"] as? String) ?? CommandLine.arguments.last ?? ""
     if !isPersonalApp && mode == "--float" { showMini(); return }
-    if !isPersonalApp && mode == "--config" { model.section = "models" }
+    if !isPersonalApp && ["--config","--store"].contains(mode) {
+      model.shop = mode == "--store"
+      model.section = "models"
+    }
     if !isPersonalApp && mode == "--settings" { generalSettings(); return }
     show()
   }
@@ -858,7 +867,19 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           }) {
             self.model.skill = ""
           }
+        } else if let event = try? JSONDecoder().decode(VisionStoreEvent.self, from: Data(line.utf8)) {
+          self.model.visionStore = event.store
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
+          if let status = flags["catalogProgress"] as? String { self.model.catalogProgress = status }
+          if let message = flags["catalogMessage"] as? String { self.model.catalogMessage = message }
+          if let path = flags["catalogPath"] as? String {
+            if flags["action"] as? String == "copy" {
+              NSPasteboard.general.clearContents()
+              self.model.catalogMessage = NSPasteboard.general.setString(path,forType:.string) ? "已复制配置文件路径。" : "路径复制失败。"
+            } else {
+              NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])
+            }
+          }
           if let event=flags["panelEvent"] as? String { self.panelEvent(event,flags) }
           if let lesson=flags["lesson"] as? String { self.model.lesson=lesson }
           if let draft = flags["draft"] as? String {

@@ -84,7 +84,7 @@ final class EdgeGlow: NSObject {
         windows = NSScreen.screens.map { screen in
             let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
-            panel.title = "OpenSkydive EdgeGlow"
+            panel.title = appDisplayName + " EdgeGlow"
             panel.isReleasedWhenClosed = false
             panel.isOpaque = false
             panel.backgroundColor = .clear

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { inventory, manageModel } from './model-manager.mjs'
-import { createCatalog } from './model-catalog.mjs'
+import { refreshCatalog } from './catalog-sync.mjs'
+import { refreshStore, store } from './ollama-store.mjs'
+import { createCatalog, catalogUpdatedAt } from './model-catalog.mjs'
 import { defaultModel } from './models.mjs'
 import { ready } from './ollama.mjs'
 import { launchAssistant } from './assistant.mjs'
@@ -13,21 +15,30 @@ const [op, ...args] = process.argv.slice(2)
 const print = (data) => console.log(JSON.stringify(data))
 async function main() {
   if (!op || ['-h', 'help', '--help'].includes(op))
-    return console.log(`openskydive config | settings | float | models [list|config|pull|verify|use] [MODEL]
+    return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
 openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive schema`)
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
-  if (['config', 'settings', 'float'].includes(op)) {
+  if (['config', 'store', 'settings', 'float'].includes(op)) {
     const app = launchAssistant({ entry: op })
     process.once('SIGINT', () => app.stop())
     await app.started
     return app.closed
   }
   if (op === 'models') {
-    if (args[0] === 'config') return print({path:createCatalog()})
+    if (args[0] === 'config') return print({ path: createCatalog(), updatedAt: catalogUpdatedAt })
+    if (args[0] === 'refresh') {
+      const result = await refreshCatalog(new AbortController().signal)
+      if (!result.ok) process.exitCode = 1
+      return print(result)
+    }
+    if (args[0] === 'store') {
+      if (args.includes('--refresh')) await refreshStore(new AbortController().signal, (s) => console.error(s))
+      return print(store)
+    }
     if (!args.length || args[0] === 'list') return print(inventory())
     const message = await manageModel(args[0], args[1] || defaultModel, new AbortController().signal, (s) =>
       console.error(s),

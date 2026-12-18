@@ -14,7 +14,7 @@ enum Brand {
   private static func asset(_ file: String, size: CGFloat) -> NSImage {
     let image = NSImage(contentsOf: folder.appendingPathComponent(file)) ?? NSImage()
     image.size = NSSize(width: size, height: size)
-    image.accessibilityDescription = "OpenSkydive"
+    image.accessibilityDescription = appDisplayName
     return image
   }
 
