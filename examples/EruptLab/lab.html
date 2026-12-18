@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erupt · 本地注册扩展</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#1e2436;font:16px -apple-system,BlinkMacSystemFont,sans-serif}
+header,main,footer{display:flex;align-items:center;justify-content:space-between}
+header{padding:22px 6%;background:white;border-bottom:1px solid #e2e5ee}
+b{display:flex;align-items:center;gap:12px;font-size:23px;letter-spacing:-.6px}
+i{display:inline-grid;place-items:center;color:white;background:#5447e2;border-radius:11px;width:39px;height:39px;font-style:normal}
+small,footer{color:#697184;font-size:14px}
+main{max-width:946px;margin:6vh auto;padding:38px 56px;gap:60px;min-height:530px;background:white;border:1px solid #e0e3ef;border-radius:20px;box-shadow:0 14px 45px #27377709}
+aside{width:38%;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+section{flex:1}h1{font-size:31px;margin:0 0 6px;letter-spacing:-.7px}
+p{margin:6px 0 18px;color:#656c7f;line-height:1.6}aside strong{color:#5046d8;letter-spacing:2px;font-size:14px}aside h2{margin:10px 0 20px;font-size:32px;line-height:1.4}
+ol{padding:0;list-style:none}li{display:flex;gap:14px;align-items:center;color:#81889b;margin:24px 0;font-weight:500}
+li span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#f0f1f7;font-size:14px}li.active{color:#493cca;font-weight:bold}li.active span{background:#5546df;color:white}
+li.past span{background:#dbf6eb;color:#147056}
+input,button{font:inherit;border-radius:9px;width:100%;height:48px;margin-top:7px}
+input{border:1px solid #cfd3df;padding:0 15px;color:inherit}input:focus{outline:2px solid #6655e6;outline-offset:-1px}
+label{display:block;font-size:15px;font-weight:500;margin:15px 0}
+button{background:#5546df;color:white;border:0;font-weight:600;cursor:pointer;margin-top:12px}button:hover{background:#4032bc}
+button:disabled{opacity:.6}output{display:block;color:#a34129}footer{margin:0 auto;max-width:896px}
+article{padding:18px;background:#f4f6fb;border-radius:10px;line-height:1.9;margin:18px 0;white-space:pre-line}
+@media(max-width:760px){aside{display:none}main{margin:4vw;padding:32px}footer{padding:0 5%}}
+</style>
+<header><b><i>E</i>Erupt</b><small>本地注册扩展　 /　 OpenSkydive</small></header>
+<main>
+<aside><strong>ERUPT　/　UPMS</strong><h2>成员工作台</h2>
+<ol><li>创建账号</li><li>验证身份</li><li>完善资料</li><li>核对结果</li></ol></aside>
+<section><h1></h1><p></p><form></form><output role="alert"></output></section>
+</main>
+<footer><span>仅限本机 · 隔离测试环境</span><span>Spring Boot　 /　 H2　 /　 Docker</span></footer>
+<script>
+const form=document.querySelector('form'), error=document.querySelector('output')
+const steps=['创建测试账号','登录 Erupt','个人资料','已保存资料']
+let stage, identity
+async function call(url,body){
+ const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',token:sessionStorage.token||''},body:body&&JSON.stringify(body)})
+ if(!r.ok)throw Error('请求失败 '+r.status)
+ const raw=await r.text()
+ return raw?JSON.parse(raw):{}
+}
+function show(i,caption,fields,submit,info=''){
+ stage=i
+ document.querySelectorAll('li').forEach((l,n)=>{
+  l.className=n===i?'active':n<i?'past':''
+  if(!l.querySelector('span'))l.prepend(document.createElement('span'))
+  l.firstChild.textContent=n<i?'✓':n+1
+ })
+ document.querySelector('h1').textContent=steps[i]
+ document.querySelector('p').textContent=caption
+ form.replaceChildren()
+ if(info){const article=document.createElement('article');article.textContent=info;form.append(article)}
+ for(const [name,label,placeholder,kind] of fields){
+  const el=document.createElement('label'),input=document.createElement('input')
+  el.textContent=label
+  Object.assign(input,{name,type:kind||'text',placeholder,required:true,autocomplete:'off'})
+  el.append(input);form.append(el)
+ }
+ if(submit){const b=document.createElement('button');b.textContent=submit;form.append(b)}
+}
+async function profile(saved){
+ identity=await call('/erupt-api/userinfo')
+ if(!identity.account)throw Error('登录未验证')
+ const info='账号　 '+identity.account+'\n显示名称　 '+identity.nickname
+ if(saved)show(3,'已从 Erupt 重新读取你的个人资料。',[],null,info)
+ else show(2,'登录成功，可以修改对外显示的名字。',[['name','新显示名称','输入新的显示名称']],'保存资料',info)
+}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const b=e.submitter, data=Object.fromEntries(new FormData(form))
+ b.disabled=true;error.textContent=''
+ try{
+  if(stage===0){
+   await call('/lab/register',data)
+   show(1,'账号已创建，请使用新账号登录。',[['account','登录账号','填写刚注册的账号'],['password','登录密码','输入测试密码','password']],'登录')
+  }else if(stage===1){
+   const r=await call('/erupt-api/login',{account:data.account,pwd:btoa(btoa(btoa(data.password)))})
+   if(!r.pass||!r.token)throw Error('登录未通过')
+   sessionStorage.token=r.token
+   await profile(sessionStorage.saved==='yes')
+  }else if(stage===2){
+   if(data.name===identity.nickname)throw Error('请设置不同的显示名称')
+   await call('/erupt-api/profile',data)
+   sessionStorage.saved='yes'
+   await profile(true)
+   if(identity.nickname!==data.name)throw Error('显示名称未更新')
+  }
+ }catch(err){b.disabled=false;error.textContent=err.message}
+}
+if(sessionStorage.token)profile(true).catch(()=>{
+ sessionStorage.removeItem('token')
+ show(1,'会话已结束，请重新登录以核对资料。',[['account','登录账号','填写刚注册的账号'],['password','登录密码','输入测试密码','password']],'登录')
+})
+else show(0,'使用临时身份体验个人资料管理。',[['account','账号','sky 开头的英文小写字母和数字'],['name','姓名','填写测试姓名'],['password','密码','仅限本次演示','password']],'注册账号')
+</script></html>

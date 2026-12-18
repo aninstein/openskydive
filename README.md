@@ -4,6 +4,16 @@
 
 [快速开始](#快速开始) · [全部演示](docs/demos.md) · [CLI 与 MCP 手册](docs/cli.md) · [独立桌面版](https://github.com/aninstein/openskydive-desktop) · [English](docs/README.en.md)
 
+## 长任务实录 · 从 Git 到 Erupt 注册
+
+让本机 Qwen3‑VL 4B 拉取公开源码、编译 48 个 Maven 模块、部署 Docker，再注册并登录。模型把显示名从「张三」改为「李四」，重启容器后重新登录，读到了保存的「李四」。
+
+[![模型在隔离的 Erupt 页面注册、登录和填写个人资料](docs/media/erupt.gif)](docs/media/erupt.mp4)
+
+**[播放 79 秒完整录屏](docs/media/erupt.mp4)** · 上图节选自第 48 秒。开头是实时执行面板，随后是浏览器实录。模型从限定工具中选择动作。注册页为本地扩展，登录、资料保存和回读使用 Erupt 原生接口。[复现方法与边界](examples/EruptLab/README.md)
+
+## 浏览器操作
+
 > 用 Chrome 打开谷歌首页，搜索 SwiftUI，然后打开第一条搜索结果，边操作边讲解。
 
 ![实机录屏。箭头指向输入框，搜索建议展开后重新定位按钮，圈出并打开 Apple 开发者文档。](docs/media/browser.gif)

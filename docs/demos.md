@@ -6,6 +6,12 @@
 
 [常用软件练习与核验说明](benchmarks.md#录屏与核验) · [悬浮窗图表](window-states.md#在悬浮窗看结果)
 
+## Erupt 长任务
+
+[查看完整长任务](media/erupt.mp4) · [查看评测环境](../examples/EruptLab/README.md)
+
+![注册、登录和填写个人资料](media/erupt.gif)
+
 ## 浏览器操作
 
 **[用两条指令分别查找 SwiftUI 和 Python 文档 · 32 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)**

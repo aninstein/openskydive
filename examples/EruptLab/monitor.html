@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>OpenSkydive · Erupt</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101427;color:#f6f7ff;margin:0;font:18px -apple-system,BlinkMacSystemFont,sans-serif}
+header,footer{display:flex;align-items:center;justify-content:space-between}
+header{padding:28px 5%;border-bottom:1px solid #ffffff23}
+header strong{font-size:24px;letter-spacing:-.7px}
+header span{font-size:15px;color:#a2e8d6}main{width:87%;margin:5vh auto}
+h1{font-size:38px;margin:0 0 10px;letter-spacing:-1px}
+p,footer{color:#acb3cc;font-size:17px}
+section{border:1px solid #444965;background:#191e34;border-radius:16px;overflow:hidden;margin:32px 0}
+article{display:grid;grid-template-columns:50px 235px 1fr 136px;align-items:center;padding:23px 26px;border-bottom:1px solid #ffffff15}
+article:last-child{border:none}
+article.active{background:#2e2c5b}
+i{font-size:15px;font-style:normal;color:#919abf}
+code{font:16px 'SF Mono',Menlo,monospace;color:#c8d2ea}
+b{font-size:16px;text-align:right;color:#828ba9;font-weight:500}
+.active b{color:#d0bbff}.done b{color:#76e9c2}
+</style>
+<header><strong>OpenSkydive</strong><span id="model"></span></header>
+<main><h1>从源码到注册页面</h1><p>github.com/erupts/erupt　 /　 本机环境</p><section></section><footer><span id="status"></span><time></time></footer></main>
+<script>
+const clock=performance.now()
+setInterval(()=>document.querySelector('time').textContent=Math.floor((performance.now()-clock)/1000)+' s',200)
+function update({rows,status,model}){
+ document.querySelector('#model').textContent='●　'+model
+ document.querySelector('#status').textContent=status
+ const root=document.querySelector('section')
+ root.replaceChildren()
+ rows.forEach(([title,desc,state],i)=>{
+  const row=document.createElement('article')
+  row.className=state
+  const text=[String(i+1).padStart(2,'0'),title,desc,{done:'✓　完成',active:'运行中',pending:'等待',error:'中断'}[state]]
+  ;['i','strong','code','b'].forEach((tag,n)=>{const el=document.createElement(tag);el.textContent=text[n];row.append(el)})
+  root.append(row)
+ })
+}
+</script>
