@@ -1,0 +1,206 @@
+import AppKit
+import AVFoundation
+
+// One explicitly started, local-only session owns the microphone and desktop.
+// Every utterance fences off commands issued for previous speech, independently
+// of the latency of the worker pipe or a model cancellation.
+@MainActor final class LiveConversation {
+    private let voice = StreamingVoice()
+    private let feedback = AVSpeechSynthesizer()
+    private let panel: Controls
+    private(set) var epoch = 0
+    private(set) var ended = false
+    private var lastRevision: UInt32?
+    private var ticker: Task<Void,Never>?
+    private var speaking = false
+    private var reading = false
+    private var overlap = false
+    private var lastPlayback = -Double.infinity
+    private var playbackTimer: Task<Void,Never>?
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+    var onSuspend: () -> Void = {}
+    var preview: () async throws -> LiveScreen.Frame? = { nil }
+    var allowed: () throws -> Void = {}
+
+    init(_ panel: Controls) {
+        self.panel = panel
+        voice.onset = { [weak self] in self?.interrupt() }
+        voice.words = { [weak self] text,final in self?.hear(text,final) }
+        voice.failed = { [weak self] in self?.end(failed:true) }
+        panel.onPause = { [weak self] in self?.pause() }
+        panel.onResume = { [weak self] note in self?.resume(note) }
+        panel.onEnd = { [weak self] in self?.end() }
+        panel.liveCheck = { [weak self] in
+            guard let self else { throw Failure("会话已结束") }
+            try self.check(self.panel.commandEpoch)
+        }
+    }
+
+    func start() throws {
+        try voice.start()
+        panel.configureLive()
+        panel.announce.target = self
+        panel.announce.action = #selector(feedbackChanged)
+        panel.show("正在听 · 说“停一下”可打断，双按 Esc 退出")
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, !self.ended else { return }
+                await self.sample()
+                try? await Task.sleep(for:.milliseconds(600))
+            }
+        }
+    }
+
+    private func sample() async {
+        guard !panel.paused else { return }
+        do {
+            try allowed()
+            guard let app = NSWorkspace.shared.frontmostApplication, !secureInput(app.processIdentifier) else {
+                panel.pauseLive()
+                return
+            }
+            let generation = panel.generation
+            guard let frame = try await preview(), frame.revision != lastRevision,
+                  generation == panel.generation, !ended, !panel.paused else { return }
+            let encoded = await Task.detached(priority:.utility) {
+                let w = frame.image.width, h = frame.image.height
+                let scale = min(1,768/Double(max(w,h)))
+                guard let bitmap = CGContext(data:nil,width:Int(Double(w)*scale),height:Int(Double(h)*scale),
+                    bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return "" }
+                bitmap.interpolationQuality = .medium
+                bitmap.draw(frame.image,in:CGRect(x:0,y:0,width:bitmap.width,height:bitmap.height))
+                guard let image = bitmap.makeImage() else { return "" }
+                return NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.65])?.base64EncodedString() ?? ""
+            }.value
+            try allowed()
+            guard !ended, !panel.paused, panel.generation == generation, !encoded.isEmpty,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                  !secureInput(app.processIdentifier) else { return }
+            lastRevision = frame.revision
+            reply(["event":"video","jpeg":encoded,"sequence":Int(frame.sequence),"bundle":app.bundleIdentifier ?? ""])
+        } catch {
+            if !ended && !panel.paused { panel.pauseLive() }
+        }
+    }
+
+    func check(_ id: Int?) throws {
+        guard !ended, !panel.paused, epoch == id else { throw Failure("旧指令已中止") }
+    }
+
+    func typed(_ text:String) {
+        guard !ended,!panel.paused,!text.isEmpty,text.utf16.count<=1500 else {return}
+        interrupt()
+        overlap=false
+        hear(text,true)
+    }
+
+    private func interrupt() {
+        guard !ended, !panel.paused else { return }
+        epoch += 1
+        panel.commandEpoch = nil
+        speaking = true
+        // Never grant control to speech picked up from our own speaker.
+        overlap = feedback.isSpeaking || now-lastPlayback < 0.6
+        stopPlayback()
+        panel.cancelPreview()
+        panel.pointer.hide()
+        panel.clearAnnotation()
+        panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        panel.show("正在听…")
+        reply(["event":"onset","epoch":epoch])
+    }
+
+    private func hear(_ text: String,_ final: Bool) {
+        guard !ended, !panel.paused else { return }
+        let clean = text.trimmingCharacters(in:.punctuationCharacters.union(.whitespacesAndNewlines))
+        if final { speaking = false }
+        if ["已就绪","已标注","请核对"].contains(clean) { return }
+        if ["结束协作","结束实时协作","退出协作","结束会话","退出实时协作"].contains(clean) { end(); return }
+        if overlap {
+            panel.show("朗读已打断 · 请再说一次新指令")
+            return
+        }
+        if ["停","等一下","先暂停","先停","等等","暂停","停一下","别动","停止","取消","算了","停下来"].contains(clean) {
+            panel.show("已打断 · 说出新的目标")
+        }
+        panel.headline.stringValue = String(text.prefix(500))
+        panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        reply(["event":"speech","epoch":epoch,"text":text,"final":final])
+    }
+
+    @objc private func feedbackChanged() {
+        if panel.announce.state != .on { stopPlayback() }
+    }
+
+    func stopPlayback() {
+        reading = false
+        playbackTimer?.cancel()
+        playbackTimer = nil
+        if feedback.isSpeaking {
+            lastPlayback = now
+            feedback.stopSpeaking(at:.immediate)
+        }
+    }
+
+    private func speak(_ phrase: String) {
+        guard !speaking, panel.announce.state == .on else { return }
+        let audio = AVSpeechUtterance(string:phrase)
+        audio.voice = AVSpeechSynthesisVoice(language:"zh-CN")
+        feedback.speak(audio)
+        lastPlayback = now
+        guard playbackTimer == nil else { return }
+        playbackTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for:.milliseconds(60))
+                guard let self, !Task.isCancelled else { return }
+                self.lastPlayback = self.now
+                if !self.feedback.isSpeaking { self.playbackTimer=nil; return }
+            }
+        }
+    }
+
+    func read(_ text: String, chunk: String) {
+        reading = true
+        panel.show(String(text.prefix(160)))
+        speak(String(chunk.prefix(160)))
+    }
+
+    func receipt(_ note: String, status: String) {
+        panel.show(String(note.prefix(180)) + " · 正在听")
+        if reading { reading = false; return }
+        speak(status == "opened" ? "已就绪" : status == "marked" ? "已标注" : "请核对")
+    }
+
+    private func pause() {
+        epoch += 1
+        voice.stop()
+        stopPlayback()
+        lastRevision = nil
+        onSuspend()
+        reply(["event":"pause","epoch":epoch])
+    }
+
+    private func resume(_ note: String) {
+        guard !ended else { return }
+        do {
+            try allowed()
+            try voice.start()
+            reply(["event":"resume","epoch":epoch])
+            panel.show("正在听 · 请给出新指令")
+            if !note.isEmpty { interrupt(); overlap=false; hear(note,true) }
+        } catch { end(failed:true) }
+    }
+
+    func end(failed: Bool = false) {
+        guard !ended else { return }
+        ended = true
+        epoch += 1
+        ticker?.cancel()
+        voice.stop()
+        stopPlayback()
+        panel.cancelPreview()
+        onSuspend()
+        reply(["event":"end","failed":failed])
+    }
+}

@@ -3,6 +3,17 @@ import AppKit
 // No desktop access or generated input. Exercise the same OCR and action checks as a session.
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
+    let page=CGRect(x:0,y:0,width:1280,height:800)
+    let obstacle=CGRect(x:470,y:430,width:340,height:160)
+    for tool: MarkTool in [.text,.pointer,.arrow,.ring,.highlight] {
+        for point in [CGPoint(x:10,y:10),CGPoint(x:1278,y:792),CGPoint(x:640,y:400)] {
+            let cue=AnnotationLayout(screen:page,target:point,size:CGSize(width:100,height:32),
+                                     caption:CGSize(width:250,height:46),tool:tool,avoid:obstacle)
+            guard page.contains(cue.bubble), page.contains(cue.outline), !cue.bubble.intersects(cue.outline),
+                  !cue.bubble.intersects(obstacle), cue.path(for:tool).isEmpty == (tool == .pointer)
+            else {throw Failure("annotation layout")}
+        }
+    }
     try testOnlineAndVoice()
     let audio = Data("{\"code\":0,\"data\":\"YQ==\"}\n{\"code\":0,\"data\":\"Yg==\"}\n".utf8)
     let end = Data("{\"code\":20000000}\n".utf8)
@@ -13,11 +24,51 @@ import AppKit
           !ChatAccess.validDraft("a\rb"),!ChatAccess.validDraft("a\nb"),
           !ChatAccess.validDraft("a\u{2028}b"),!ChatAccess.validDraft("  ")
           else {throw Failure("invalid chat capabilities")}
-    guard isWeChat("com.tencent.xinWeChat"),isWeChat("com.tencent.xinwechat.xplayer"),
-          !isWeChat("com.electron.lark") else {throw Failure("application protection failed")}
     let chat = try JSONDecoder().decode(Action.self, from:Data(#"{"kind":"open","text":"com.tencent.xinWeChat"}"#.utf8))
-    if (try? chat.validate(Display(CGMainDisplayID()),control:true)) != nil {throw Failure("model may not launch WeChat")}
+    try chat.validate(Display(CGMainDisplayID()),control:true)
+    if (try? chat.validate(Display(CGMainDisplayID()),control:false)) != nil {throw Failure("guide allowed app launch")}
     let screen = Display(CGMainDisplayID())
+    try LiveScreen.selfTest(screen)
+    guard SimpleArithmetic("100*100")?.answer=="10000", SimpleArithmetic("2/0")==nil,
+          SimpleArithmetic("2+3;open")==nil, SimpleArithmetic("12.5-1")?.answer=="11.5" else {throw Failure("calculator")}
+    let dialog=AssistantModel()
+    var spoken=[String]()
+    dialog.chatOutput={ if let text=$0["text"] as? String {spoken.append(text)} }
+    dialog.listening=true
+    dialog.question="保留草稿"
+    dialog.receiveWords("嗯",final:true)
+    dialog.receiveWords("打开",final:false)
+    dialog.receiveWords("打开计算器",final:true)
+    dialog.receiveWords("看看屏幕",final:true)
+    guard dialog.listening,dialog.question=="保留草稿",spoken==["打开计算器","看看屏幕"] else {throw Failure("continuous speech")}
+    dialog.ask()
+    guard dialog.listening,spoken.last=="保留草稿" else {throw Failure("typed while listening")}
+    dialog.receiveWords("结束通话",final:true)
+    guard !dialog.listening else {throw Failure("hang up")}
+    var motion=CursorMotion()
+    motion.fly(from:.zero,to:CGPoint(x:300,y:200),at:5)
+    guard motion.position(5) == .zero, motion.position(6)==CGPoint(x:300,y:200),
+          motion.position(5+motion.duration/2).y>100 else {throw Failure("pointer flight")}
+    motion.fly(from:.zero,to:CGPoint(x:20,y:80),at:6,reduce:true)
+    guard motion.position(6)==CGPoint(x:20,y:80) else {throw Failure("reduce motion")}
+    var activity = VoiceActivity()
+    guard !activity.hear(0.001,at:0), !activity.hear(0.08,at:0.08),
+          activity.hear(0.09,at:0.15), !activity.transcript(at:0.3),
+          !activity.quiet(at:0.85), activity.quiet(at:1.1) else { throw Failure("speech onset or endpoint") }
+    var seen = SeenCommands()
+    guard seen.take("abc"), !seen.take("abc") else { throw Failure("duplicate command") }
+    var input = InputArbiter(tolerance:.assistive)
+    guard input.observe(.init(kind:.keyDown,userData:eventTag,time:1),agentBusy:true) == .ignore,
+          input.observe(.init(kind:.mouseMove,time:2,x:0,y:0),agentBusy:true) == .ignore,
+          input.observe(.init(kind:.mouseMove,time:2.1,x:3,y:2),agentBusy:true) == .ignore,
+          input.observe(.init(kind:.mouseMove,time:2.2,x:60,y:2),agentBusy:true) == .interrupt,
+          input.observe(.init(kind:.keyDown,time:3),agentBusy:true) == .interrupt else { throw Failure("takeover") }
+    let element = ElementSnapshot(role:"AXButton",name:"Next",frame:[5,5,40,20],enabled:true,pid:12)
+    var moved = element
+    moved.frame[0] += 40
+    guard ElementCheck.changed(element,element) == nil, ElementCheck.changed(element,moved) != nil,
+          launchBundle("计算器") == "com.apple.calculator", launchBundle("访达") == "com.apple.finder",
+          launchBundle("/tmp/test") == nil else { throw Failure("instant control") }
     let p = try screen.global(screen.width/2, screen.height/2)
     guard screen.pixel(p) == [screen.width/2, screen.height/2] else { throw Failure("coordinate conversion failed") }
     for raw in [#"{"kind":"click","x":-1,"y":0}"#, #"{"kind":"key","key":"oops"}"#,

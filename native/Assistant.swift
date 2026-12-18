@@ -14,6 +14,7 @@ let rule = Color.primary.opacity(0.10)
 struct Job: Identifiable, Decodable {
   let id, goal, model, kind, mode, until, state, result: String
   let answer, traceId, retryOf: String?
+  let duplex: Bool?
   struct Execution: Decodable {
     let name, account, action, profile: String
     let engine, skill: String?
@@ -39,6 +40,8 @@ struct Job: Identifiable, Decodable {
     if result == "online-failed" { return "检查在线配置或模型回复" }
     return [
       "marked": "已标注", "matched": "已匹配回执", "model-reports-done": "模型报告完成",
+      "live-ended": "实时协作已结束", "voice-unavailable": "请检查本机普通话听写和语音权限",
+      "need-access": "请检查辅助功能和屏幕录制",
       "repeat-blocked": "拦截重复操作",
       "timeout": "已超时", "step-limit": "达到步数上限", "blocked": "模型停止", "no-screen": "无法读取屏幕",
       "restarted": "上次会话未完成", "unverified": "未找到回执", "interrupted": "请核对现场",
@@ -73,6 +76,8 @@ final class AssistantModel: ObservableObject {
   @Published var scope = "个人"
   @Published var used: [String] = []
   @Published var compact = false
+  @Published var fullScreen = false
+  var toggleFullScreen: () -> Void = {}
   let sites = Accounts()
   @Published var target: Account?
   var operation: String? {
@@ -97,11 +102,94 @@ final class AssistantModel: ObservableObject {
     return nil
   }
   @Published var section = isPersonalApp ? "chat" : "tasks" {
-    didSet { if section != "chat" { directVoice = false } }
+    didSet { if section != "chat" && (listening || connecting) { revealMini() } }
   }
   @Published var personal = PersonalState()
   @Published var question = ""
-  @Published var directVoice = false
+  // The call belongs to the chat window, not to a model turn or desktop job.
+  let call = StreamingVoice()
+  var chatOutput: (JSON)->Void = reply
+  @Published var listening = false
+  @Published var connecting = false
+  @Published var caption = ""
+  @Published var lesson = ""
+  private var connection: Task<Void,Never>?
+  private var interrupted = false
+  private var overlap = false
+
+  func toggleCall() {
+    if connecting || listening { endCall(); return }
+    guard transcript == nil, running?.duplex != true else {return}
+    reader.stop()
+    notice = ""
+    connecting=true
+    connection = Task { [weak self] in
+      guard let self else { return }
+      defer { if !Task.isCancelled { self.connecting=false } }
+      for permission in [PrivacyAccess.microphone,.speech] {
+        await permission.prompt()
+        guard !Task.isCancelled else { return }
+        guard permission.state=="allowed" else {
+          self.notice = "语音对话需要麦克风和语音识别权限"
+          self.permissions = true
+          return
+        }
+      }
+      do {
+        try self.call.start()
+        self.listening = true
+      } catch { self.notice=error.localizedDescription }
+    }
+  }
+
+  func endCall() {
+    connection?.cancel()
+    connection=nil
+    connecting=false
+    call.stop()
+    caption=""
+    listening=false
+    reader.stop()
+  }
+
+  func receiveWords(_ text:String, final:Bool) {
+    guard listening else {return}
+    let phrase=text.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
+    guard !phrase.isEmpty else {return}
+    if ["结束通话","挂断电话","结束语音","停止监听","关闭麦克风","结束协作"].contains(phrase) {
+      endCall()
+      return
+    }
+    if overlap {
+      caption = final ? "" : "已打断朗读，请再说一次"
+      return
+    }
+    if phrase.range(of:"^[嗯呃额啊唔哦]+$",options:.regularExpression) != nil {
+      if final { caption="" }
+      return
+    }
+    caption=final ? "" : text
+    let stop=["停","停一下","停止","停止当前任务","取消","等一下","别动","别说了","算了"].contains(phrase)
+    let correction = ["不对","改成","改为","换成","说错了","停一下","等一下","别动"].contains { phrase.hasPrefix($0) }
+    if !interrupted && (stop || correction) {
+      interrupted=true
+      chatOutput(["op":"interruptChat"])
+    }
+    guard final, !stop else {return}
+    guard text.utf16.count<=1500 else {notice="这句话过长，请分段重说";return}
+    // Preserve any unfinished keyboard draft. Continuous speech stays local.
+    sendChat(text, spoken:true)
+  }
+
+  func sendChat(_ text:String, spoken:Bool) {
+    reader.stop()
+    var payload:JSON=["op":"ask","text":text,"skill":skill,"scope":scope,"spoken":spoken]
+    if let online, !spoken {payload["remote"]=online.fields}
+    personal.status="正在思考"
+    notice=""
+    chatOutput(payload)
+  }
+
   @Published var speechSettings = false
   @Published var permissions = false
   let reader = Reader()
@@ -109,13 +197,18 @@ final class AssistantModel: ObservableObject {
     isPersonalApp && UserDefaults.standard.bool(forKey: "cloudASR") ? "豆包 · 点停止上传" : "本机听写 · 停顿提交"
   }
   var canAsk: Bool {
-    (ready || target != nil) && transcript == nil && personal.status.isEmpty
+    transcript == nil
       && question.utf16.count <= 1500
       && !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
   func ask() {
     guard canAsk else { return }
     reader.stop()
+    if running?.duplex==true {
+      reply(["op":"liveText","text":question])
+      question=""
+      return
+    }
     if let target,
       question.range(
         of: "(?:沉淀|保存|生成|提炼|固化).{0,10}(?:技能|skills?)",
@@ -128,11 +221,7 @@ final class AssistantModel: ObservableObject {
       sites.prepare(target, action: action, skill: skill)
       return
     }
-    var payload: JSON = ["op": "ask", "text": question, "skill": skill, "scope": scope]
-    if let online { payload["remote"] = online.fields }
-    personal.status = "正在思考"
-    notice = ""
-    reply(payload)
+    sendChat(question,spoken:false)
     question = ""
   }
   func speak(_ text: String) {
@@ -142,24 +231,40 @@ final class AssistantModel: ObservableObject {
     let responding = !personal.status.isEmpty
     personal = state
     if responding, state.status.isEmpty, let item = state.messages.last, item.role == "assistant",
-      item.desktop == nil, transcript == nil, UserDefaults.standard.bool(forKey: "autoSpeak")
+      item.desktop == nil, transcript == nil, caption.isEmpty, UserDefaults.standard.bool(forKey: "autoSpeak")
     {
       speak(item.text)
     }
   }
-  func dispatchDesktop(_ text: String) {
-    guard ready, !text.isEmpty, transcript == nil, text.utf16.count <= 1500 else { return }
-    reader.stop()
-    var payload: JSON = ["op": "add", "goal": text, "mode": "control", "until": ""]
-    if let online { payload["remote"] = online.fields }
-    reply(payload)
-    if question == text { question = "" }
-    section = "tasks"
-    query = ""
-    if !data.held && running == nil {
-      dismissMini()
-      hide()
+  func startLive() {
+    guard running == nil, !data.held, !data.blocked, transcript == nil, target == nil else { return }
+    guard library.models.contains(where: { $0.id == library.vision && $0.ready && $0.vision == true }) else {
+      notice = "请在模型页安装并选择本机视觉模型"
+      return
     }
+    guard !connecting && !listening else { return }
+    connecting = true
+    connection = Task { [weak self] in
+      guard let self else { return }
+      defer { if !Task.isCancelled { self.connecting = false } }
+      for permission in [PrivacyAccess.microphone, .speech] where permission.state == "missing" {
+        guard !Task.isCancelled else {return}
+        await permission.prompt()
+      }
+      guard !Task.isCancelled, self.running == nil, !self.data.held, !self.data.blocked,
+            self.transcript == nil, self.target == nil, !self.listening else {return}
+      self.beginLiveIfAuthorized()
+    }
+  }
+  private func beginLiveIfAuthorized() {
+    guard PrivacyAccess.allCases.allSatisfy({ $0.state == "allowed" }) else {
+      notice = "实时协作需要下列四项权限。授权后再点「实时协作」开始。"
+      permissions = true
+      return
+    }
+    reader.stop()
+    notice = ""
+    reply(["op":"duplex"])
   }
   @Published var query = ""
   @Published var goal = ""
@@ -176,6 +281,17 @@ final class AssistantModel: ObservableObject {
   var revealMini: () -> Void = {}
   var dismissMini: () -> Void = {}
   init() {
+    call.onset = { [weak self] in
+      guard let self else {return}
+      self.interrupted=false
+      self.overlap=self.reader.recentlySpeaking
+      self.reader.stop()
+    }
+    call.words = { [weak self] text,final in self?.receiveWords(text,final:final) }
+    call.failed = { [weak self] in
+      self?.endCall()
+      self?.notice="本机听写中断，请检查麦克风与普通话听写。"
+    }
     voice.changed = { [weak self] partial, problem in
       self?.transcript = partial
       self?.notice = problem
@@ -193,11 +309,6 @@ final class AssistantModel: ObservableObject {
     case .stop: if let job = running { emit("cancel", id: job.id) }
     case .discard: break
     case .task(let text, let length):
-      if isPersonalApp && section == "chat" && directVoice && ready && text.utf16.count <= 1500 {
-        directVoice = false
-        dispatchDesktop(text)
-        return
-      }
       if isPersonalApp && section != "tasks" && length == nil {
         section = "chat"
         show()
@@ -222,10 +333,6 @@ final class AssistantModel: ObservableObject {
   var hide: () -> Void = {}
   var running: Job? { data.jobs.first { $0.state == "running" } }
   func emit(_ op: String, id: String = "") {
-    if op == "quit" {
-      voice.cancel()
-      reader.stop()
-    }
     reply(["op": op, "id": id])
   }
   func add() {
@@ -270,18 +377,21 @@ struct Mic: View {
   @ObservedObject var model: AssistantModel
   var body: some View {
     let active = model.transcript != nil
+    let calling = model.listening || model.connecting
     let uploading = model.voice.recordingCloud
     Button {
       model.reader.stop()
-      model.voice.toggle()
+      if isPersonalApp && (model.section=="chat" || model.listening || model.connecting) && !active {
+        model.toggleCall()
+      } else { model.voice.toggle() }
     } label: {
-      Image(systemName: uploading ? "stop.fill" : active ? "xmark" : "waveform")
+      Image(systemName: calling ? "phone.down.fill" : uploading ? "stop.fill" : active ? "xmark" : "waveform")
         .font(.system(size: 16, weight: .medium)).foregroundStyle(Color.white)
-        .frame(width: 34, height: 34).background(active ? Color.red : lime, in: Circle())
+        .frame(width: 34, height: 34).background(calling || active ? Color.red : lime, in: Circle())
     }.buttonStyle(.plain).disabled(
-      isPersonalApp && model.section == "chat" && !model.personal.status.isEmpty && !active
-    ).help(uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
-      .accessibilityLabel(uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
+      model.running?.duplex == true
+    ).help(calling ? "结束语音对话" : isPersonalApp && model.section=="chat" && !active ? "持续语音对话 · 本机听写，明确指令会操作桌面" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
+      .accessibilityLabel(calling ? "结束语音对话" : isPersonalApp && model.section=="chat" && !active ? "开始语音对话" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
   }
 }
 
@@ -292,9 +402,10 @@ private struct Companion: View {
       HStack(spacing: 9) {
         Logo(size: 28, running: model.miniVisible && model.running != nil)
         VStack(alignment: .leading, spacing: 4) {
-          Text(model.running?.goal ?? "MySkydive").font(.system(size: 14, weight: .medium))
+          Text(model.running?.goal ?? "OpenSkydive").font(.system(size: 14, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.85)
-          if let text = model.transcript {
+          if model.listening { Text(model.caption.isEmpty ? "正在听" : model.caption).foregroundStyle(lime) }
+          else if let text = model.transcript {
             Text(text).lineLimit(1).foregroundStyle(lime)
           } else if let j = model.running {
             TimelineView(.periodic(from: .now, by: 1)) { tick in
@@ -341,7 +452,7 @@ private struct Companion: View {
       .contextMenu {
         Button("打开任务管理", action: model.show)
         Button("关闭浮窗", action: model.dismissMini)
-        Button("退出桌面助手") { model.emit("quit") }
+        Button("退出桌面助手") { NSApp.terminate(nil) }
       }
   }
 }
@@ -354,7 +465,7 @@ private struct Board: View {
     VStack(alignment: .leading, spacing: isPersonalApp ? 6 : 8) {
       HStack(spacing: 10) {
         Logo()
-        Text("MySkydive").font(.system(size: 19, weight: .medium))
+        Text("OpenSkydive").font(.system(size: 19, weight: .medium))
       }.padding(.bottom, isPersonalApp ? 10 : 32)
       if isPersonalApp {
         ForEach(["chat", "memory", "speech", "permissions"], id: \.self) { key in
@@ -442,7 +553,7 @@ private struct Board: View {
       Text("切换仅影响新任务").font(.system(size: 12)).foregroundStyle(faded)
       Divider().padding(.vertical, isPersonalApp ? 5 : 12)
       Button {
-        model.emit("quit")
+        NSApp.terminate(nil)
       } label: {
         Label("退出桌面助手", systemImage: "power").foregroundStyle(faded)
       }
@@ -499,7 +610,7 @@ private struct Board: View {
     HStack(spacing: 0) {
       if isPersonalApp { SideMenu(model: model) } else { sidebar }
       if model.section == "chat" {
-        PersonalView(model: model).frame(maxWidth: 960).frame(maxWidth: .infinity)
+        PersonalView(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if model.section != "tasks" {
         HarnessView(model: model).id(model.section)
       } else {
@@ -539,7 +650,6 @@ private struct Board: View {
         selection: { text in
           model.section = "chat"
           model.target = nil
-          model.directVoice = false
           model.question += (model.question.isEmpty ? "" : "\n") + text
           model.notice = "已带回所选文字，尚未发送。请先检查是否包含敏感信息。"
         }, sites: model.sites)
@@ -567,13 +677,14 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var shortcut: Shortcut?
   private var item: NSStatusItem?
   private var idleTimer: Timer?
+  private var hideAfterFullScreen = false
   private var lastActive = ProcessInfo.processInfo.systemUptime
 
   private func addMenu() {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item = status
     status.button?.image = Brand.menu
-    status.button?.toolTip = "MySkydive"
+    status.button?.toolTip = "OpenSkydive"
     let menu = NSMenu()
     if isPersonalApp {
       shortcut = Shortcut { [weak self] in self?.chat() }
@@ -589,25 +700,26 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       ] {
         edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
       }
-      main.addItem(withTitle: "MySkydive", action: nil, keyEquivalent: "").submenu = NSMenu()
+      main.addItem(withTitle: "OpenSkydive", action: nil, keyEquivalent: "").submenu = NSMenu()
       main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
       main.items.first?.submenu?.addItem(
-        withTitle: "退出 MySkydive", action: #selector(quit), keyEquivalent: "q"
+        withTitle: "退出 OpenSkydive", action: #selector(quit), keyEquivalent: "q"
       ).target = self
       let view = NSMenu(title: "窗口")
       view.addItem(
         withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
       view.addItem(
         withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-      view.addItem(
-        withTitle: "切换全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
-      ).keyEquivalentModifierMask = [.control, .command]
+      let fullScreen = view.addItem(
+        withTitle: "切换全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+      fullScreen.target = window
+      fullScreen.keyEquivalentModifierMask = [.control, .command]
       main.addItem(withTitle: "窗口", action: nil, keyEquivalent: "").submenu = view
       NSApp.mainMenu = main
     }
     for (title, action) in [
       ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
-      ("退出 MySkydive", #selector(quit)),
+      ("退出 OpenSkydive", #selector(quit)),
     ] {
       let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
       entry.target = self
@@ -624,7 +736,13 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     model.section = "tasks"
     show()
   }
-  @objc private func quit() { model.emit("quit") }
+  @objc private func quit() { NSApp.terminate(nil) }
+  func applicationWillTerminate(_ notification: Notification) {
+    idleTimer?.invalidate()
+    model.voice.cancel()
+    model.endCall()
+    // Closing the native process closes the worker pipe and cancels the queue.
+  }
   @objc private func showMini() {
     if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(mini.frame) }),
       let area = NSScreen.main?.visibleFrame
@@ -643,7 +761,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   @objc private func checkIdle() {
     let now = ProcessInfo.processInfo.systemUptime
-    if mini.frame.contains(NSEvent.mouseLocation) || model.transcript != nil || model.running != nil
+    if mini.frame.contains(NSEvent.mouseLocation) || model.listening || model.connecting || model.transcript != nil || model.running != nil
     {
       lastActive = now
     } else if now - lastActive >= 8 {
@@ -653,14 +771,20 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   @objc private func closeMini() {
     idleTimer?.invalidate()
     idleTimer = nil
-    if mini.isVisible && !window.isVisible { model.voice.cancel() }
+    if mini.isVisible && (!window.isVisible || model.section != "chat") { model.voice.cancel(); model.endCall() }
     mini.orderOut(nil)
     model.miniVisible = false
   }
   private func hideBoard() {
-    model.directVoice = false
+    if model.listening || model.connecting { showMini() }
     if !mini.isVisible { model.voice.cancel() }
-    window.orderOut(nil)
+    if window.styleMask.contains(.fullScreen) {
+      guard !hideAfterFullScreen else { return }
+      hideAfterFullScreen = true
+      window.toggleFullScreen(nil)
+    } else {
+      window.orderOut(nil)
+    }
   }
   private var lock: Int32 = -1
   #if SHOWCASE
@@ -670,11 +794,11 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
   func start() throws {
     let notice = Notification.Name(
-      isPersonalApp ? "io.github.aninstein.myskydive.show" : "io.github.aninstein.openskydive.show")
+      (Bundle.main.bundleIdentifier ?? "io.github.aninstein.openskydive") + ".show")
     #if !SHOWCASE
       let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
         isPersonalApp
-          ? "Library/Caches/MySkydive-lock" : "Library/Application Support/dsh-openskydive")
+          ? "Library/Caches/OpenSkydive/Personal" : "Library/Application Support/dsh-openskydive")
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       lock = open(folder.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o600)
@@ -688,22 +812,23 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       DistributedNotificationCenter.default().addObserver(
         self, selector: #selector(show), name: notice, object: nil)
     #endif
-    if isPersonalApp { NSApp.delegate = self }
+    NSApp.delegate = self
     model.show = { [weak self] in self?.show() }
     model.hide = { [weak self] in self?.hideBoard() }
+    model.toggleFullScreen = { [weak self] in self?.window.toggleFullScreen(nil) }
     model.revealMini = { [weak self] in self?.showMini() }
     model.dismissMini = { [weak self] in self?.closeMini() }
-    window.title = isPersonalApp ? "MySkydive · 个人助理" : "OpenSkydive · 任务管理"
+    window.title = isPersonalApp ? "OpenSkydive · 个人助理" : "OpenSkydive · 任务管理"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.isReleasedWhenClosed = false
     window.delegate = self
     window.contentView = NSHostingView(rootView: Board(model: model))
     window.isMovableByWindowBackground = true
-    window.collectionBehavior = [.fullScreenPrimary]
+    window.collectionBehavior = [.fullScreenPrimary, .fullScreenAllowsTiling]
     window.contentMinSize = NSSize(width: 800, height: 620)
     window.center()
-    if isPersonalApp { _ = window.setFrameAutosaveName("MySkydiveMain") }
+    if isPersonalApp { _ = window.setFrameAutosaveName("OpenSkydiveMain") }
     mini.backgroundColor = .clear
     mini.isOpaque = false
     mini.isMovableByWindowBackground = true
@@ -717,7 +842,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #if SHOWCASE
       showMini()
     #else
-      _ = mini.setFrameAutosaveName("MySkydiveCompanion")
+      _ = mini.setFrameAutosaveName("OpenSkydiveCompanion")
       addMenu()
     #endif
     show()
@@ -735,6 +860,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #endif
   }
   @objc func show() {
+    hideAfterFullScreen = false
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
   }
@@ -743,6 +869,15 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     show()
     return true
   }
+  func windowDidEnterFullScreen(_ notification: Notification) { model.fullScreen = true }
+  func windowDidExitFullScreen(_ notification: Notification) {
+    model.fullScreen = false
+    if hideAfterFullScreen {
+      hideAfterFullScreen = false
+      window.orderOut(nil)
+    }
+  }
+  func windowDidFailToExitFullScreen(_ window: NSWindow) { hideAfterFullScreen = false }
   func windowDidResize(_ notification: Notification) { model.compact = window.frame.width < 1010 }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     hideBoard()
@@ -754,8 +889,23 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       Task { @MainActor in
         if let data = try? JSONDecoder().decode(Snapshot.self, from: Data(line.utf8)) {
           let started = self.model.running == nil
+          let wasLive = self.model.running?.duplex == true
           self.model.data = data
-          if started && self.model.running != nil && isPersonalApp { self.showMini() }
+          if started && self.model.running != nil && isPersonalApp && self.model.running?.duplex != true && self.model.section != "chat" { self.showMini() }
+          if self.model.running == nil { self.model.lesson="" }
+          if let run = self.model.running, run.duplex == true, run.trace?.last?.phase == "listen",
+            self.model.notice != "实时协作中" {
+            self.model.notice = "实时协作中"
+            self.model.dismissMini()
+          }
+          if wasLive && self.model.running?.duplex != true {
+            let last = data.jobs.last { $0.duplex == true }
+            self.model.notice = last?.trace?.last?.detail ?? "实时协作已结束"
+            if last?.result == "voice-unavailable" || last?.result == "need-access" {
+              self.show()
+              self.model.permissions = true
+            }
+          }
           if !data.error.isEmpty { self.show() }
         } else if let state = try? JSONDecoder().decode(PersonalEvent.self, from: Data(line.utf8)) {
           self.model.accept(state.personal)
@@ -767,6 +917,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             self.model.skill = ""
           }
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
+          if let lesson=flags["lesson"] as? String { self.model.lesson=lesson }
           if let draft = flags["draft"] as? String {
             self.model.personal.status = ""
             self.model.section = "skills"

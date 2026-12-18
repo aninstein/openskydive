@@ -7,7 +7,7 @@ trap 'rm -rf "$build"' EXIT
 for arch in arm64 x86_64; do
   xcrun swiftc -swift-version 5 -O -whole-module-optimization -target "$arch-apple-macosx14.0" native/*.swift native/Freefall/*.swift -o "$build/$arch"
 done
-app=bin/OpenSkydive.app
+app=bin/compat/OpenSkydive.app
 mkdir -p "$app/Contents/MacOS"
 cp native/Info.plist "$app/Contents/Info.plist"
 plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"

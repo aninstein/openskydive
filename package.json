@@ -1,10 +1,10 @@
 {
-  "name": "myskydive",
+  "name": "openskydive",
   "version": "1.0.1",
-  "description": "MySkydive · Local-first personal agent for macOS with a skill library, desktop tools and task traces",
+  "description": "OpenSkydive · Local-first personal agent for macOS with a skill library, desktop tools and task traces",
   "type": "module",
   "license": "GPL-3.0-only",
-  "repository": "github:aninstein/myskydive",
+  "repository": "github:aninstein/openskydive",
   "os": [
     "darwin"
   ],
@@ -17,7 +17,7 @@
     "brand",
     "native/*.swift",
     "scripts/*.*",
-    "bin/OpenSkydive.app",
+    "bin/compat/OpenSkydive.app",
     "native/Info.plist",
     "native/Freefall",
     "docs/Spacedive-LICENSE",

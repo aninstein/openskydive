@@ -9,7 +9,8 @@ import { checkModel, defaultModel } from './models.mjs'
 
 export const budgets = {
   short: { steps: 4, minutes: 3 },
-  long: { steps: 24, minutes: 15 }
+  long: { steps: 24, minutes: 15 },
+  conversation: { steps: 96, minutes: 45 }
 }
 
 export class TaskQueue {
@@ -43,7 +44,12 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent, execution) {
+  startLive(model) {
+    if (this.active || this.held || this.jobs.some(j=>j.state==='queued'))throw Error('请先结束当前桌面任务')
+    return this.add({goal:'实时协作',mode:'control',kind:'conversation',model},null,null,true)
+  }
+
+  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent, execution, duplex=false) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','read','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
@@ -51,6 +57,7 @@ export class TaskQueue {
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
     const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
+    if(duplex)job.duplex=true
     if(execution)job.execution=execution
     const plan=direct({...job,shortcut})
     if(shortcut!==undefined){
@@ -78,7 +85,7 @@ export class TaskQueue {
     else if (op === 'cancel' && job?.state === 'running') { record(job,'cancel'); this.active?.abort() }
     else if (op === 'cancel' && job?.state === 'queued') { job.state = job.result = 'cancelled'; record(job,'cancelled') }
     else if (op === 'remove' && job && job.state !== 'running') this.jobs.splice(this.jobs.indexOf(job), 1)
-    else if (op === 'retry' && job && !job.execution && !['running','queued'].includes(job.state)) return this.add(job,job)
+    else if (op === 'retry' && job && !job.duplex && !job.execution && !['running','queued'].includes(job.state)) return this.add(job,job)
     else return
     this.save()
     this.schedule()
@@ -119,7 +126,7 @@ export class TaskQueue {
         job.result = result.status
         if(result.status==='doc-created')job.url=result.url
         if(result.status==='quote')job.quote=result.quote
-        job.state = ['marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
+        job.state = ['web-verified','taught','navigated','calculated','live-ended','marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
       } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
         job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'

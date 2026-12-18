@@ -4,6 +4,8 @@ import {
   existsSync,
   mkdirSync,
   copyFileSync,
+  cpSync,
+  rmSync,
   chmodSync,
   readFileSync,
   renameSync,
@@ -14,39 +16,60 @@ import { join, dirname } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
-export function migrate(dir) {
-  if (existsSync(dir)) return
-  const old = join(dirname(dir), 'OpenSkydive')
-  mkdirSync(dirname(dir), { recursive: true })
-  const temp = mkdtempSync(join(dirname(dir), '.mysky-'))
-  if (existsSync(join(old, 'personal.sqlite'))) {
-    const db = new DatabaseSync(join(old, 'personal.sqlite'), { readOnly: true })
+function copyDatabase(source, path, tables) {
+  const db = new DatabaseSync(source, { readOnly: true })
+  try {
+    db.prepare('VACUUM INTO ?').run(path)
+    chmodSync(path, 0o600)
+    const backup = new DatabaseSync(path, { readOnly: true })
     try {
-      const path = join(temp, 'personal.sqlite')
-      db.prepare('VACUUM INTO ?').run(path)
-      const backup = new DatabaseSync(path, { readOnly: true })
-      try {
-        if (backup.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok')
-          throw Error('备份校验失败')
-        for (const table of ['chat', 'memory']) {
-          const count = 'SELECT count(*) AS n FROM ' + table
-          if (db.prepare(count).get().n !== backup.prepare(count).get().n)
-            throw Error('旧版数据仍在更新，请稍后重试')
-        }
-      } finally {
-        backup.close()
+      if (backup.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok')
+        throw Error('备份校验失败')
+      for (const table of tables) {
+        const count = 'SELECT count(*) AS n FROM ' + table
+        if (db.prepare(count).get().n !== backup.prepare(count).get().n)
+          throw Error('旧版数据仍在更新，请稍后重试')
       }
     } finally {
-      db.close()
+      backup.close()
     }
+  } finally {
+    db.close()
   }
-  for (const name of ['model.json', 'tasks.json'])
-    if (existsSync(join(old, name))) {
+}
+
+export function migrate(dir) {
+  if (existsSync(dir)) return
+  // Keep the original OpenSkydive files in place, even if both predecessors exist.
+  const original = dirname(dir)
+  const previous = join(dirname(original), 'MySkydive')
+  const databases = { 'personal.sqlite': ['chat', 'memory'], 'runs.sqlite': ['runs', 'events', 'meta'] }
+  const settings = ['model.json', 'vision.json', 'tasks.json']
+  const folders = ['skills', 'Compatibility']
+  const old = [...Object.keys(databases), ...settings, ...folders].some(name => existsSync(join(previous, name)))
+    ? previous : original
+  mkdirSync(original, { recursive: true, mode: 0o700 })
+  const temp = mkdtempSync(join(original, '.openskydive-'))
+  try {
+    for (const [name, tables] of Object.entries(databases)) {
       const source = join(old, name)
+      if (existsSync(source)) copyDatabase(source, join(temp, name), tables)
+    }
+    for (const name of settings) {
+      const source = join(old, name)
+      if (!existsSync(source)) continue
       JSON.parse(readFileSync(source, 'utf8'))
       copyFileSync(source, join(temp, name))
     }
-  renameSync(temp, dir)
+    for (const name of folders) {
+      const source = join(old, name)
+      if (existsSync(source)) cpSync(source, join(temp, name), { recursive: true, verbatimSymlinks: true })
+    }
+    renameSync(temp, dir)
+  } catch (error) {
+    rmSync(temp, { recursive: true, force: true })
+    throw error
+  }
 }
 export class History {
   constructor(dir) {
@@ -233,9 +256,18 @@ export class Skills {
       return {
         ...parseSkill(text),
         text,
-        source: 'https://raw.githubusercontent.com/aninstein/myskydive/main/market/' + name + '/SKILL.md',
+        source: 'https://raw.githubusercontent.com/aninstein/openskydive/main/market/' + name + '/SKILL.md',
       }
     })
+    let changed = false
+    for (const item of this.items) {
+      const match = this.market.find(m => m.name === item.name)
+      if (match && item.origin === '内置市场' && item.source === match.source.replace('/openskydive/', '/myskydive/')) {
+        item.source = match.source
+        changed = true
+      }
+    }
+    if (changed) this.save()
   }
   save() {
     const temp = this.index + randomUUID()

@@ -1,8 +1,8 @@
-# MySkydive
+# OpenSkydive
 
-A standalone macOS personal agent. Build the full desktop app on Apple Silicon with Xcode CLI Tools, Node.js 24 and uv. Run npm ci and npm run build:personal, then open bin/MySkydive.app. See the [desktop guide](personal.md) for setup and limitations.
+A standalone macOS personal agent. Build the full desktop app on Apple Silicon with Xcode CLI Tools, Node.js 24 and uv. Run npm ci and npm run build:personal, then open `bin/OpenSkydive.app`. Before upgrading, quit the previous app and back up your data. The first launch copies existing records. Re-enter passwords and API keys in the new app. See the [desktop guide](personal.md) for setup and limitations.
 
-## Optional OpenSkydive compatibility mode
+## Optional DSH compatibility mode
 
 An open-source alternative to ChatGPT Skydive for macOS. OpenSkydive connects DeepSeek Harness to a floating desktop assistant, a local vision model and a realtime coding playground.
 
@@ -12,13 +12,13 @@ An open-source alternative to ChatGPT Skydive for macOS. OpenSkydive connects De
 
 The GIF plays at twice the recorded speed. The video shows the actual queue and Qwen3-VL selecting controls from the example window. Each click changes parameters in JavaScriptCore. The example confines input to its own window. Desktop control uses the system pointer and keyboard.
 
-## Run locally
+## Run the compatibility panel locally
 
 Use macOS 14+, Node.js 22.19+ and Xcode Command Line Tools. The demo and recorder require macOS 15+. Apple silicon and Node 24 are recommended.
 
 ```sh
-git clone https://github.com/aninstein/myskydive.git
-cd myskydive
+git clone https://github.com/aninstein/openskydive.git
+cd openskydive
 npm ci
 npm run build
 npm run setup:local
@@ -31,7 +31,7 @@ Tap the waveform labeled 语音 for a single Mandarin command such as “标出�
 
 Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Each profile is saved to the macOS Keychain. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The standalone assistant starts in local mode.
 
-The canopy defaults to DSH 协同. It submits your request to the selected conversation and reuses its tools, skills and model. The default option requires no local model. For a one-time visual subtask, choose 本机只读提取 (read only) or 本机允许操作 (control). If DSH calls `assist`, the tool returns an unverified extraction or a receipt to that turn. Screenshots stay local. For manual review before sharing, use 纯本地 instead. WeChat stays manual unless you choose a single panel action. Sending is always manual.
+The canopy defaults to DSH 协同. It submits your request to the selected conversation and reuses its tools, skills and model. The default option requires no local model. For a one-time visual subtask, choose 本机只读提取 (read only) or 本机允许操作 (control). If DSH calls `assist`, the tool returns an unverified extraction or a receipt to that turn. Screenshots stay local. For manual review before sharing, use 纯本地 instead. WeChat follows the same desktop modes as other apps. A simple launch request in control mode verifies foreground activation locally. Online visual tasks may expose visible messages to the selected provider.
 
 The board groups desktop tasks by status. Open a card to inspect the timed steps and related retries. New tasks run in submission order with a limit of 24 steps or 15 minutes each. A missing confirmation or an interruption holds the queue for review.
 

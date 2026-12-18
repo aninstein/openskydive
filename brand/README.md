@@ -1,8 +1,8 @@
-# MySkydive 标志
+# OpenSkydive 标志
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="dark.svg">
-  <img src="light.svg" alt="MySkydive" width="180">
+  <img src="light.svg" alt="OpenSkydive" width="180">
 </picture>
 
 三片独立的伞面和一个圆点构成完整标志。浅色背景使用 [light.svg](light.svg)，深色背景使用 [dark.svg](dark.svg)。[mono.svg](mono.svg) 为菜单栏模板，颜色由 macOS 控制。Finder 默认使用白底图标，运行中的 Dock 图标跟随系统外观。

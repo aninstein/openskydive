@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-const root = resolve(process.argv[2] ?? 'bin/MySkydive.app', 'Contents')
-const home = await mkdtemp(join(tmpdir(), 'myskydive-smoke-'))
+const root = resolve(process.argv[2] ?? 'bin/OpenSkydive.app', 'Contents')
+const home = await mkdtemp(join(tmpdir(), 'openskydive-smoke-'))
 const child = spawn(join(root, 'Helpers/node'), ['--no-warnings', join(root, 'Resources/worker.mjs')], {
   env: { ...process.env, HOME: home },
   stdio: ['pipe', 'pipe', 'inherit'],

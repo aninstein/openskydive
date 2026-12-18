@@ -5,7 +5,8 @@ import AppKit
 // buttons in a normal window without generating any input itself.
 final class TestView: NSView {
     override var isFlipped:Bool {true}
-    var values = ["PINE","JADE","LAKE","WIND","MOON","STAR","SNOW","ROSE"].shuffled()
+    let replay = CommandLine.arguments.contains("--replay")
+    var values = ["PINE","JADE","LAKE","WIND","MOON","STAR","SNOW","ROSE"]
     var buttons = [NSButton]()
     var matches = [String]()
     var failed = false
@@ -26,7 +27,7 @@ final class TestView: NSView {
         label.font = .boldSystemFont(ofSize:44)
         label.frame=NSRect(x:50,y:124,width:580,height:72)
         addSubview(label)
-        let choices=([expected]+Array(values.suffix(4).shuffled().prefix(2))).shuffled()
+        let choices = replay ? [["STAR","PINE","SNOW"],["JADE","ROSE","SNOW"],["STAR","ROSE","LAKE"]][matches.count] : ([expected]+Array(values.suffix(4).shuffled().prefix(2))).shuffled()
         for (i,title) in choices.enumerated(){
             let button=NSButton(title:title,target:self,action:#selector(choose(_:)))
             button.bezelStyle = .regularSquare
@@ -51,6 +52,7 @@ final class TestView: NSView {
         cacheDisplay(in:bounds,to:rep)
         let jpeg=rep.representation(using:.jpeg,properties:[.compressionFactor:0.90])!
         var labels:[[String:Any]]=buttons.map{["text":$0.title,"role":"AXButton","at":[Int($0.frame.midX),Int($0.frame.midY)]]}
+        if replay && matches.count==1 {labels.append(["text":"Round 2","at":[140,60]])}
         if done {labels.append(["text":"Round complete","at":[140,60]])}
         token=UUID().uuidString
         return ["width":720,"height":388,"app":"Practice","frame":token,"controls":labels,"mode":"control","jpeg":jpeg.base64EncodedString()]
@@ -58,6 +60,7 @@ final class TestView: NSView {
 }
 _ = NSApplication.shared
 let view=TestView(frame:NSRect(x:0,y:0,width:720,height:388))
+if !view.replay { view.values.shuffle() }
 view.wantsLayer=true
 view.layer?.backgroundColor=NSColor.white.cgColor
 view.appearance=NSAppearance(named:.aqua)
@@ -79,6 +82,7 @@ if CommandLine.arguments.contains("--practice") {
     app.run()
     exit(0)
 }
+var relocate = view.replay && CommandLine.arguments.contains("--relocate")
 while let line=readLine(){
     let req=try JSONSerialization.jsonObject(with:Data(line.utf8)) as! [String:Any]
     let op=req["op"] as! String
@@ -91,10 +95,24 @@ while let line=readLine(){
                 actions.count==1,let a=actions.first,a["kind"] as? String=="click",
                 let x=a["x"] as? Int,let y=a["y"] as? Int,
                 let b=view.buttons.first(where:{$0.frame.contains(NSPoint(x:x,y:y))}) else {exit(2)}
-            b.performClick(nil)
+            if relocate {
+                let first=view.buttons[0], second=view.buttons[1]
+                let old=first.frame
+                first.frame=second.frame
+                second.frame=old
+                relocate=false
+                reply=view.observe()
+                reply["completed"]=0
+                reply["interrupted"]="stale_target"
+                reply["stale"]=true
+            } else {
+                b.performClick(nil)
+            }
         }
-        reply=view.observe()
-        if op=="act"{reply["completed"]=1}
+        if reply.isEmpty {
+            reply=view.observe()
+            if op=="act"{reply["completed"]=1}
+        }
         if view.failed{reply["interrupted"]="wrong item"}
     }
     var data=try JSONSerialization.data(withJSONObject:reply)

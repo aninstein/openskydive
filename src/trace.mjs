@@ -4,7 +4,7 @@ import { outcomes } from './intent.mjs'
 // Persist a small vocabulary of phases, verified actions and counts only.
 // Never store the planner's prompt, input text, screen labels or an image.
 const phases = {
-  connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
+  listen:'实时协作',utterance:'语音指令',connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
   queued:'进入队列', start:'启动执行器', observe:'观察屏幕', plan:'规划下一步',
   repair:'重新定位', act:'执行动作', verify:'检查结果', cancel:'请求停止',
   done:'已完成', review:'待核对', cancelled:'已取消', interrupted:'已中断'
@@ -26,14 +26,16 @@ export function record(job,phase,info={}) {
   const at=Math.max(Date.now(),prev?.at??job.created)
   if(prev && prev.end==null)prev.end=at
   let detail=notes[phase]??''
+  if(phase==='listen')detail='本机收音中，可随时打断'
+  if(phase==='utterance')detail=(info.early?'先执行已识别的启动或标注指令':'收到新指令')+' · 视觉模型已读 '+count(info.frames)+' 帧'
   if(phase==='host')detail='目标 '+count(info.step)+(info.ok?' · 成功':' · 需核对')
   if(phase==='start'&&job.execution)detail=job.execution.engine
-  if(phase==='observe')detail='控件 '+count(info.controls)+' · 文字区域 '+count(info.ocr)+(info.image?' · 有截图':'')
-  if(phase==='plan')detail=info.check?'核对目标是否达到':'根据当前画面选择动作'
+  if(phase==='observe')detail=(info.live?'实时帧 '+count(info.sequence)+' · ':'')+'控件 '+count(info.controls)+' · 文字区域 '+count(info.ocr)+(info.image?' · 有截图':'')
+  if(phase==='plan')detail=info.instant?'本机匹配唯一目标，跳过模型':info.check?'核对目标是否达到':'根据当前画面选择动作'
   if(phase==='act')detail=Object.hasOwn(verbs,info.action)?verbs[info.action]:'操作'
   if(phase==='verify')detail=info.interrupted?'未能确认动作结果':info.switched?'前台应用已切换':
     '已执行 '+count(info.completed)+' 个动作 · 新增可见标签 '+count(info.changes)
-  if(phase==='repair')detail=info.repeat?'拦截重复动作，重新观察':'目标不唯一，重新观察'
+  if(phase==='repair')detail=info.waiting?'连续等待，重新规划':info.takeover?'用户接管，丢弃原计划':info.stale?'目标位置已变化，未点击，重新定位':info.repeat?'拦截重复动作，重新观察':'目标不唯一，重新观察'
   if(phase==='start'&&job.routine)detail='准备本机工具'
   const terminal=['done','cancelled','review','interrupted'].includes(phase)
   if(terminal) {

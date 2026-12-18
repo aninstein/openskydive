@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, cpSync } from 'node:f
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-const dir = mkdtempSync(join(tmpdir(), 'mysky-compat-'))
+const dir = mkdtempSync(join(tmpdir(), 'openskydive-compat-'))
 try {
   const meta = JSON.parse(readFileSync('package.json'))
   meta.name = 'dsh-openskydive'
@@ -19,7 +19,7 @@ try {
     'LICENSE',
     'NOTICE.md',
     'cordis.patch.yml',
-    'bin/OpenSkydive.app',
+    'bin/compat/OpenSkydive.app',
   ]) {
     cpSync(name, join(dir, name), { recursive: true })
   }

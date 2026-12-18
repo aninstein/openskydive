@@ -2,7 +2,7 @@ import { resolveActions,matched } from './actions.mjs'
 
 const pointer=new Set(['click','doubleClick','rightClick','mark','move','scroll','drag'])
 const highRisk=/^(发送|确认付款|立即支付|删除|允许|同意授权|转账|购买|确认购买|send|pay|delete|allow|purchase|transfer)$/iu
-const sensitiveApp=/wechat|terminal|iterm|scripteditor|keychainaccess|passwords/iu
+const sensitiveApp=/terminal|iterm|scripteditor|keychainaccess|passwords/iu
 
 // IDs only live for one observation. Never resolve a guessed ID against an earlier frame.
 export function targets(state){
@@ -14,6 +14,10 @@ export function targets(state){
 
 export function prepareStep(proposal,state){
   const {id,answer,...step}=proposal
+  if(step.kind==='key' && typeof step.key==='string'){
+    const key=step.key.toLowerCase()
+    step.key=key==='escape'?'esc':key==='return'?'enter':key
+  }
   if(state.mode==='guide' && step.kind!=='mark')throw Error('仅指引模式禁止输入')
   if(step.kind==='open'){
     const apps=state.applications||{}
@@ -57,14 +61,18 @@ export function feedback(before,after){
 
 export function identity(action,state){
   const labels=pointer.has(action.kind)?targets(state).filter(t=>Math.hypot(t.at[0]-action.x,t.at[1]-action.y)<5):[]
-  return {...action,owner:state.bundle||state.app,label:labels.find(t=>t.role!=='OCR')?.text??labels[0]?.text}
+  const item=labels.find(t=>t.role!=='OCR')??labels[0]
+  const unique=item && targets(state).filter(t=>t.role===item.role && t.text===item.text).length===1
+  return {...action,owner:state.bundle||state.app,page:state.page?.id,label:item?.text,role:item?.role,unique}
 }
 
 export function sameAction(last,action){
   if(!last||last.kind!==action.kind||['scroll','wait'].includes(action.kind))return false
-  if(last.owner!==action.owner)return false
+  if(last.owner!==action.owner || (last.page && action.page && last.page!==action.page))return false
   if(pointer.has(action.kind)){
-    if(last.label&&action.label)return last.label===action.label && Math.hypot(action.x-last.x,action.y-last.y)<5
+    if(last.label&&action.label)return last.label===action.label &&
+      (Math.hypot(action.x-last.x,action.y-last.y)<5 ||
+        (last.unique && action.unique && last.role===action.role && ['AXButton','AXLink','AXHeading'].includes(action.role)))
     return Math.hypot(action.x-last.x,action.y-last.y)<5
   }
   if(action.kind==='key')return last.key===action.key&&String(last.modifiers||[])===String(action.modifiers||[])

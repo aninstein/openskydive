@@ -3,6 +3,7 @@ import AppKit
 // Per-click capabilities for the standalone panel only. No model or arbitrary
 // input event can use this entry point. The user picks the chat and field.
 enum ChatAccess: String {
+    static let bundle = "com.tencent.xinWeChat"
     case launch, view, draft
 
     var title: String {
@@ -20,22 +21,10 @@ enum ChatAccess: String {
 
     @MainActor func perform(_ panel:Controls, text:String, verify:() throws -> Void) async throws -> JSON {
         let workspace=NSWorkspace.shared
-        let bundle="com.tencent.xinWeChat"
+        let bundle = Self.bundle
         let failed:JSON=["status":"chat-unavailable"]
         try verify()
-        if self == .launch {
-            guard let url=workspace.urlForApplication(withBundleIdentifier:bundle),
-                  Bundle(url:url)?.bundleIdentifier == bundle else {return failed}
-            let config=NSWorkspace.OpenConfiguration()
-            config.activates=true
-            guard let app=try? await workspace.openApplication(at:url,configuration:config),
-                  app.bundleIdentifier==bundle else {return failed}
-            for _ in 0..<25 {
-                if app.isActive {return ["status":"opened"]}
-                try await Task.sleep(for:.milliseconds(100))
-            }
-            return failed
-        }
+        if self == .launch { return try await Routine.wechat.run(panel) }
         guard AXIsProcessTrusted() else {return ["status":"need-access"]}
         for t in (1...5).reversed() {
             try verify()

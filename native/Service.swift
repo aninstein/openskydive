@@ -5,13 +5,15 @@ struct Request: Decodable {
     let permission: String?
     let routine: String?
     let submitted: Bool?
-    let step, limit: Int?
+    let step, limit, epoch: Int?
     let engine, note: String?
     let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
     let mode, goal, frame: String?
-    let image, ocr, local: Bool?
+    let image, ocr, local, realtime, web, moreMarks: Bool?
+    let expected: String?
+    let commandID: String?
     let actions: [Action]?
 }
 
@@ -36,6 +38,18 @@ final class Service {
     private var observedPID: pid_t?
     private var observedWindow: AXUIElement?
     private let display = Display(CGMainDisplayID())
+    private var live: LiveScreen?
+    private var feedStartup: Task<Void,Error>?
+    private var conversation: LiveConversation?
+    private var liveEnabled = false
+    private var observedRevision: UInt32?
+    private var earliestFrame: Double = 0
+    private var commands = SeenCommands()
+    private var elements = [ObservedControl]()
+    private var obsolete = false
+    private var webFrame = false
+    private var accessibilityPID: pid_t?
+    private var observedFocus: AXUIElement?
     private var issued: TimeInterval = 0
 
     func receive() {
@@ -47,7 +61,11 @@ final class Service {
             Task { @MainActor in
                 do {
                     let req = try JSONDecoder().decode(Request.self, from: Data(line.utf8))
-                    reply(try await self.handle(req))
+                    if req.op=="liveText" {
+                        self.conversation?.typed(req.goal ?? "")
+                    } else {
+                        reply(try await self.handle(req))
+                    }
                 } catch { reply(["error": error.localizedDescription]) }
                 self.receive()
             }
@@ -92,7 +110,7 @@ final class Service {
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
         if shortcut != nil {return}
-        if submitted {
+        if submitted && request.op != "duplex" && request.routine != "webpage" {
             for second in (1...3).reversed() {
                 while panel.paused {try await Task.sleep(for:.milliseconds(100))}
                 panel.show("请切到目标窗口 · \(second) 秒后自动开始 · 双按 Esc 停止")
@@ -102,7 +120,7 @@ final class Service {
         }
         planning = request.local == true || online != nil
         try requireDesktop()
-        if planning && control { applications = requestedApplications(panel.feedback ?? goal) }
+        if planning && control && request.op != "duplex" { applications = requestedApplications(panel.feedback ?? goal) }
         if control {
             await PrivacyAccess.accessibility.prompt()
             if !AXIsProcessTrusted() { throw Failure("打开降落伞 → 权限检查，允许辅助功能后重试。") }
@@ -111,15 +129,141 @@ final class Service {
         if !AXIsProcessTrusted() && !CGPreflightScreenCaptureAccess() {
             throw Failure("请在隐私与安全性中授权屏幕录制或辅助功能，再重新开始")
         }
+        if request.realtime == true && request.local == true && online == nil {
+            liveEnabled = images && CGPreflightScreenCaptureAccess()
+            if request.op == "duplex" { return }
+            panel.onPause = { [weak self] in
+                self?.stopStream()
+                reply(["event":"takeover"])
+            }
+            panel.enableInteraction(control: control)
+        }
+    }
+
+    private func stopStream() {
+        live?.stop()
+        live = nil
+        observedRevision = nil
+        earliestFrame = 0
+    }
+
+    private func ensureFeed() async throws {
+        if let startup = feedStartup {
+            try await startup.value
+            return
+        }
+        if live == nil {
+            let feed = LiveScreen(display)
+            feed.watch { [weak self, weak feed] seq in
+                DispatchQueue.main.async {
+                    guard let self, let feed, self.live === feed, self.frame != nil,
+                          let base = self.observedRevision, seq > base, !self.obsolete else { return }
+                    self.obsolete = true
+                    self.conversation?.stopPlayback()
+                    reply(["event":"sceneChanged"])
+                }
+            }
+            live = feed
+            let task = Task { try await feed.start() }
+            feedStartup = task
+            defer { feedStartup = nil }
+            try await task.value
+        }
+    }
+
+    private func startConversation(_ request: Request) async throws -> JSON {
+        guard request.submitted==true, request.mode=="control", request.local==true,
+              request.remote==nil, request.realtime==true, request.image==true,
+              Bundle.main.bundleIdentifier=="io.github.aninstein.openskydive.personal" else { throw Failure("请从本机对话启动实时协作") }
+        guard PrivacyAccess.accessibility.state=="allowed", PrivacyAccess.screen.state=="allowed" else { return ["status":"need-access"] }
+        try await begin(request)
+        guard let panel=bar else { throw Failure("未启动实时协作") }
+        let session=LiveConversation(panel)
+        conversation=session
+        session.allowed = { [weak self] in
+            guard let self, self.display.id==CGMainDisplayID(), self.display.bounds==CGDisplayBounds(self.display.id),
+                  AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure("权限或屏幕已变化") }
+            try self.requireDesktop()
+        }
+        session.onSuspend = { [weak self] in
+            self?.stopStream()
+            self?.frame=nil
+            self?.bar?.commandEpoch=nil
+        }
+        session.preview = { [weak self] in
+            guard let self else { return nil }
+            try await self.ensureFeed()
+            return try self.live?.current()
+        }
+        do { try session.start() }
+        catch { return ["status":"voice-unavailable"] }
+        return ["status":"listening"]
+    }
+
+    private func takeImage() async throws -> (CGImage, LiveScreen.Frame?) {
+        if liveEnabled {
+            do {
+                try await ensureFeed()
+                if let live {
+                    let frame = try await live.next(after: earliestFrame)
+                    return (frame.image, frame)
+                }
+            } catch {
+                if conversation != nil || bar?.paused == true || bar?.feedback != nil { throw error }
+                stopStream()
+                liveEnabled = false
+            }
+        }
+        return (try await display.capture(), nil)
+    }
+
+    private func staleTarget(_ action: Action) -> Bool {
+        if obsolete { return true }
+        if let revision = observedRevision, live?.changedScene(since:revision) == true { return true }
+        guard let x = action.x, let y = action.y else { return false }
+        if webFrame, let target = elements.first(where:{ $0.at == [x,y] && ["AXHeading","AXTextArea","AXTextField","AXLink"].contains($0.snapshot.role) }),
+           !target.stillValid() { return true }
+        if let target = elements.first(where:{ $0.at == [x,y] && $0.snapshot.role == "AXButton" }) {
+            // Hover appearance can change as the pointer moves. Prefer a fresh
+            // AX hit test when the exact same button still occupies this point.
+            guard target.stillValid() else { return true }
+            if let point = try? display.global(x,y) {
+                var hit: AXUIElement?
+                if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
+                   let hit {
+                    return !CFEqual(hit,target.node) && !(axElement(hit,kAXParentAttribute).map { CFEqual($0,target.node) } ?? false)
+                }
+            }
+        }
+        guard let revision = observedRevision else { return false }
+        guard let live, !live.stale(revision, x: x, y: y) else { return true }
+        if let x = action.toX, let y = action.toY { return live.stale(revision, x: x, y: y) }
+        return false
+    }
+
+    private func pressControl(_ action:Action) throws -> Bool {
+        guard let x=action.x, let y=action.y else {return false}
+        let matches=elements.filter { $0.at==[x,y] && $0.snapshot.role=="AXButton" }
+        guard matches.count==1, let button=matches.first,button.stillValid() else {return false}
+        var names:CFArray?
+        guard AXUIElementCopyActionNames(button.node,&names) == .success,
+              (names as? [String])?.contains(kAXPressAction)==true else {return false}
+        try verify()
+        guard !staleTarget(action) else {throw Failure("控件已变化")}
+        // A timeout may mean the press happened. Never send a second click.
+        guard AXUIElementPerformAction(button.node,kAXPressAction as CFString) == .success else {
+            throw Failure("无法确认按钮是否已按下")
+        }
+        return true
     }
 
     private func verify() throws {
+        try conversation?.check(bar?.commandEpoch)
         try requireDesktop()
         guard display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id),
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               ProcessInfo.processInfo.systemUptime - issued < 90 else { throw Failure("画面已过期或前台应用已变，请重新观察") }
         if control {
-            guard !isWeChat(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else {throw Failure("请手动操作微信")}
             guard AXIsProcessTrusted(), !secureInput(pid) else { throw Failure("辅助功能不可用或当前是密码输入框，请手动处理") }
             if let old = observedWindow {
                 guard let current = focusedWindow(pid), CFEqual(old, current) else { throw Failure("焦点窗口已变化，请重新观察") }
@@ -129,12 +273,14 @@ final class Service {
 
     private func observe(_ request: Request, _ panel: Controls) async throws -> JSON {
         frame = nil
+        obsolete = false
+        observedRevision = nil
+        try conversation?.check(request.epoch)
         while panel.paused { try await Task.sleep(for: .milliseconds(50)) }
         try requireDesktop()
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
         else { throw Failure("屏幕已变化，请结束并重新开始") }
-        guard !isWeChat(app.bundleIdentifier) else { throw Failure("请手动操作微信") }
         panel.show("查看中 · \(app.localizedName ?? "")")
         let pid = app.processIdentifier
         let ax = AXIsProcessTrusted()
@@ -143,21 +289,65 @@ final class Service {
         var result: JSON = ["app": app.localizedName ?? "", "width": display.width, "height": display.height,
                             "mode": control ? "control" : "guide", "accessibility": ax,
                             "screenRecording": CGPreflightScreenCaptureAccess()]
-        if let win {
-            result["controls"] = await Task.detached { [display] in controls(win, display) }.value
+        // Collect AX and pixels concurrently. Discard both on a pause, even
+        // if it is resumed while Vision is still reading the previous frame.
+        let generation = panel.generation
+        let browser = (request.web == true || (request.local == true && request.op == "start" && request.routine == "webpage") || (webFrame && request.op != "liveGoal")) && online == nil && planning
+        webFrame = browser
+        let application = AXUIElementCreateApplication(pid)
+        if browser, accessibilityPID != pid, ["com.google.Chrome","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") {
+            AXUIElementSetAttributeValue(application,"AXManualAccessibility" as CFString,kCFBooleanTrue)
+            accessibilityPID = pid
+        }
+        let focus = ax ? axElement(application,kAXFocusedUIElementAttribute) : nil
+        observedFocus = focus
+        let tree = Task.detached { [display] () -> ([ObservedControl],JSON?) in
+            guard let win else { return ([],nil) }
+            if browser, let web = webObservation(win,display,request.expected,focus) {
+                return (web.controls,web.page)
+            }
+            return (observedControls(win,display),nil)
         }
         let wantImage = images && request.image == true
         if CGPreflightScreenCaptureAccess() && (request.ocr != false || wantImage) {
             do {
-                let image = try await display.capture()
+                let (image, fresh) = try await takeImage()
+                if let fresh {
+                    observedRevision = fresh.revision
+                    result["live"] = true
+                    result["sequence"] = Int(fresh.sequence)
+                    result["revision"] = Int(fresh.revision)
+                }
+                let recognition = Task.detached { [display] in
+                    request.ocr != false ? try? display.recognize(image) : nil
+                }
                 if wantImage {
                     let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.78])
                     result["jpeg"] = jpeg?.base64EncodedString()
                 }
-                if request.ocr != false {
-                    result["ocr"] = try await Task.detached { [display] in try display.recognize(image) }.value
-                }
-            } catch { result["captureError"] = error.localizedDescription }
+                result["ocr"] = await recognition.value
+            } catch {
+                if conversation != nil { throw error }
+                result["captureError"] = error.localizedDescription
+            }
+        }
+        let (nodes, page) = await tree.value
+        elements = nodes
+        panel.visibleControls=nodes.compactMap { item in
+            let r=item.snapshot.frame
+            guard r[2]<display.bounds.width*0.8, r[3]<display.bounds.height*0.45 else {return nil}
+            return CGRect(x:r[0],y:display.bounds.height-r[1]-r[3],width:r[2],height:r[3])
+        }
+        result["page"] = page
+        if win != nil { result["controls"] = elements.map(\.json) }
+        try conversation?.check(request.epoch)
+        if panel.paused || generation != panel.generation {
+            return try await observe(request, panel)
+        }
+        try requireDesktop()
+        if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
+        if let win {
+            guard let current = focusedWindow(pid), CFEqual(win,current) else { throw Failure("焦点窗口已变化，请重新观察") }
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("正在切换应用，请重新观察") }
         if let note = panel.feedback {
@@ -168,6 +358,10 @@ final class Service {
         if !applications.isEmpty { result["applications"] = applications }
         result["bundle"] = app.bundleIdentifier
         let token = UUID().uuidString
+        if let revision = observedRevision, live?.changedScene(since: revision) == true {
+            obsolete = true
+            result["obsolete"] = true
+        }
         frame = token
         issued = ProcessInfo.processInfo.systemUptime
         observedPID = pid
@@ -178,6 +372,41 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+        if request.op=="duplex" { return try await startConversation(request) }
+        if let session=conversation, let panel=bar {
+            if request.op=="visionStatus" {
+                if !panel.paused && panel.commandEpoch==nil && !session.ended {
+                    panel.phase.stringValue = request.note=="ok" ? "正在听 · 已感知 \(request.step ?? 0) 帧" : "后台识别失败 · 逐步看屏"
+                }
+                return [:]
+            }
+            try session.check(request.epoch)
+            try session.allowed()
+            panel.commandEpoch = request.epoch
+            switch request.op {
+            case "liveGoal":
+                guard let text=request.goal, !text.isEmpty, text.count<=1500 else { throw Failure("缺少语音任务") }
+                applications = requestedApplications(text)
+                return try await observe(request,panel)
+            case "liveOpen":
+                guard let action=Routine(rawValue:request.routine ?? ""), [Routine.application,.wechat,.webpage,.calculator].contains(action) else { throw Failure("非启动指令") }
+                frame=nil
+                return try await action.run(panel,name:request.goal ?? "",browser:request.engine ?? "default")
+            case "liveAnswer":
+                guard !obsolete, let text=request.note, let chunk=request.goal,
+                      text.hasSuffix(chunk), !chunk.isEmpty, text.count<=160 else { return [:] }
+                session.read(text,chunk:chunk)
+                return [:]
+            case "liveResult":
+                panel.commandEpoch=nil
+                frame=nil
+                panel.phase.stringValue="正在听 · 已执行 \(request.step ?? 0) 步"
+                session.receipt(request.note ?? "",status:request.goal ?? "")
+                return [:]
+            case "observe","act","activity","coach": break
+            default: throw Failure("无效的实时请求")
+            }
+        }
         if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
             return try await PrivacyAccess.handle(request)
         }
@@ -189,8 +418,9 @@ final class Service {
         }
         if request.op == "routine" {
             guard let routine=Routine(rawValue:request.routine ?? ""), request.remote==nil,request.local==nil else{throw Failure("未知快捷任务")}
-            try await begin(request,shortcut:routine.summary())
-            return try await routine.run(bar!)
+            let name = request.goal ?? ""
+            try await begin(request,shortcut:routine.summary(name))
+            return try await routine.run(bar!, name:name, browser:request.engine ?? "default")
         }
         if request.op == "listen" { return await listenOnce() }
         if request.op == "chat" {
@@ -200,11 +430,32 @@ final class Service {
             return ["content":try await profile.complete(system:system,prompt:prompt)]
         }
         if let profile = request.profile { return try await profile.handle(request.op) }
-        if request.op == "start" { try await begin(request) }
+        if request.op == "start" {
+            try await begin(request)
+            if request.routine=="webpage",request.local==true, request.submitted==true,let url=request.instructions, let bar {
+                guard Bundle.main.bundleIdentifier=="io.github.aninstein.openskydive.personal" else {throw Failure("请使用独立版")}
+                let navigation=try await openWebPage(url,browser:request.engine ?? "default",panel:bar)
+                guard let status=navigation["status"] as? String, ["web-submitted","navigated"].contains(status) else {return navigation}
+                try await Task.sleep(for:.milliseconds(700))
+            }
+        }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        if request.op=="coach" {
+            guard let frame, request.frame==frame, let pid=observedPID, let hint=request.actions?.first,
+                  hint.kind=="mark", let label=request.note else { throw Failure("教学目标已过期") }
+            try await panel.check()
+            try verify()
+            guard !staleTarget(hint) else {return ["status":"changed"]}
+            let p=try hint.position(display)
+            let rect=elements.first(where:{$0.at == [hint.x ?? -1,hint.y ?? -1]})?.snapshot.frame
+            let size=rect.map {CGSize(width:$0[2],height:$0[3])} ?? CGSize(width:72,height:36)
+            let result=try await panel.coach(p,input:["input","demoInput"].contains(request.mode ?? ""),size:size,label:label,
+                                             demo:control && ["demo","demoInput"].contains(request.mode ?? ""),owner:pid, valid:{ !self.staleTarget(hint) })
+            return ["status":result]
+        }
         if request.op == "activity" {
-            guard let step=request.step,let limit=request.limit,(1...24).contains(limit),(0...limit).contains(step),
+            guard let step=request.step,let limit=request.limit,(1...96).contains(limit),(0...limit).contains(step),
                   let note=request.note,let engine=request.engine else {throw Failure("无效的任务进度")}
             try requireDesktop()
             panel.progress(step,limit,String(engine.prefix(36)),String(note.prefix(160)))
@@ -219,9 +470,14 @@ final class Service {
         }
         var completed = 0
         var interruption: String?
+        var stale = false
+        var partial = false
         if request.op == "act" {
             guard let frame, request.frame == frame, let list = request.actions, (1...8).contains(list.count)
             else { throw Failure("请使用最新的 frame 及 1–8 个动作") }
+            if let id = request.commandID {
+                guard UUID(uuidString:id) != nil, commands.take(id) else { throw Failure("动作已过期或重复") }
+            }
             self.frame = nil
             for action in list { try action.validate(display, control: control) }
             do {
@@ -231,18 +487,78 @@ final class Service {
                     try await panel.confirm(list.map(\.summary).joined(separator: "  →  "))
                 }
                 for action in list {
-                    try await perform(action, display, panel, verify: verify)
+                    try verify()
+                    if request.web == true && ["type","key"].contains(action.kind) {
+                        guard let focus = observedFocus, let pid = observedPID,
+                              let now = axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
+                              CFEqual(focus,now), elements.contains(where:{ CFEqual($0.node,now) && $0.stillValid() }),
+                              let value = attribute(now,kAXValueAttribute) as? String,
+                              value == (action.kind=="type" ? "" : request.expected) else {
+                            stale = true
+                            throw Failure("网页输入目标已变化")
+                        }
+                    }
+                    if ["type","key"].contains(action.kind), let focus = observedFocus, let pid = observedPID {
+                        guard let now = axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
+                              CFEqual(focus, now) else { throw Failure("输入焦点已变化，请重新观察") }
+                    }
+                    if staleTarget(action) {
+                        stale = true
+                        throw Failure("目标区域已变化，重新定位")
+                    }
+                    partial = ["type","drag"].contains(action.kind)
+                    let target: ObservedControl?
+                    if let x=action.x, let y=action.y {
+                        target=elements.first { $0.at == [x,y] }
+                    } else if ["type","key"].contains(action.kind), let focus=observedFocus {
+                        target=elements.first { CFEqual($0.node,focus) }
+                    } else { target=nil }
+                    try await perform(action, display, panel, target:target, verify: {
+                        try self.verify()
+                        if action.kind == "type", let focus=self.observedFocus, let pid=self.observedPID {
+                            guard let now=axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
+                                  CFEqual(focus,now) else {throw Failure("输入过程焦点已变化")}
+                        }
+                    }, pressControl:{
+                        // AXPress may acknowledge a web button without dispatching a DOM click.
+                        // Choose the pointer path up front. Never try both.
+                        if self.webFrame { return false }
+                        return try self.pressControl(action)
+                    }) {
+                        if self.staleTarget(action) {
+                            stale = true
+                            throw Failure("点击前目标已变化，重新定位")
+                        }
+                    }
+                    partial = false
                     completed += 1
                 }
-                try await Task.sleep(for: .milliseconds(160))
-            } catch { interruption = error.localizedDescription }
+                if let live {
+                    earliestFrame = live.now()
+                } else {
+                    try await Task.sleep(for: .milliseconds(160))
+                }
+            } catch {
+                panel.clearAnnotation()
+                panel.pointer.hide()
+                interruption = error.localizedDescription
+            }
             if list.last?.kind == "mark" && interruption == nil {
-                try await Task.sleep(for: .milliseconds(3200))
+                if request.moreMarks == true {
+                    // Keep the cue legible, but allow speech to cancel it immediately.
+                    for _ in 0..<24 {
+                        try await Task.sleep(for:.milliseconds(100))
+                        try conversation?.check(request.epoch)
+                        if panel.paused || panel.feedback != nil {break}
+                    }
+                } else if conversation == nil { try await Task.sleep(for: .milliseconds(3200)) }
             }
         } else if !["start","observe"].contains(request.op) { throw Failure("未知请求") }
         do {
             var result = try await observe(request, panel)
             if request.op == "act" { result["completed"] = completed }
+            if stale && completed == 0 { result["stale"] = true }
+            else if partial { result["partialInput"] = true }
             result["interrupted"] = interruption
             return result
         } catch {
@@ -258,6 +574,7 @@ struct OpenSkydive {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--doctor") {
             reply(["accessibility": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess(),
+                   "microphone": PrivacyAccess.microphone.state, "speech": PrivacyAccess.speech.state,
                    "macOS": ProcessInfo.processInfo.operatingSystemVersionString])
             return
         }

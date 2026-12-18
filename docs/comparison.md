@@ -2,12 +2,16 @@
 
 本项目延续作者自己的 DSH Spacedive。以下三份仓库用于研究交互、执行协议和本地模型选择。对比分为两部分。第一部分看各模块具体负责什么，第二部分查找跨文件重复的源码片段。
 
+## 当前的 Freefall 集成
+
+[实时桌面执行](realtime.md)介绍主屏流、控件检查、接管、语音纠正和本机实测。下文的重复行统计是早期版本的数据，本次新增的 MIT 组件见 [NOTICE](../NOTICE.md)。
+
 ## 三种参考实现
 
 | 参考项目和固定版本 | 查看过的主要模块 | 本项目的取舍 |
 | --- | --- | --- |
 | [howtomakeaname/dsh-skydive · 1788bc9](https://github.com/howtomakeaname/dsh-skydive/tree/1788bc95076e26d1310ba52003e9cdcbcddc8fcd) | [工具入口](https://github.com/howtomakeaname/dsh-skydive/blob/1788bc95076e26d1310ba52003e9cdcbcddc8fcd/src/plugin.js)、窗口连接、快照复用、流式指令、表单编译和执行 | 参考其减少工具往返的思路。OpenSkydive 通过 Node 子进程与 Swift 助手传递 JSON，保留本机确认栏。没有引入其后台窗口选择器、表单 DSL 或表格编辑器。 |
-| [walidboulanouar/freefall · 8fc22dd](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a) | [本地模型选择](https://github.com/walidboulanouar/freefall/blob/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a/src/freefall/first_model.py)、命令解析、模型循环、SQLite 任务存储、动作录制和快捷键 | 沿用 Qwen3-VL 4B 选型。OpenSkydive 在本机启动隔离的 Ollama 进程，模型每轮给出一个结构化动作。助手用单执行器、两档时间和步数上限、原子更新的本地 JSON 管理任务。 |
+| [walidboulanouar/freefall · 8fc22dd](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a) | [本地模型选择](https://github.com/walidboulanouar/freefall/blob/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a/src/freefall/first_model.py)、命令解析、模型循环、SQLite 任务存储、动作录制和快捷键 | 沿用 Qwen3-VL 4B 选型。OpenSkydive 在本机启动隔离的 Ollama 进程，模型每轮给出一个结构化动作。助手用单执行器、两档时间和步数上限、独立版 SQLite 和兼容版 JSON 管理任务。 |
 | [nafisfaysal/OpenSkydive · 19fe574](https://github.com/nafisfaysal/OpenSkydive/tree/19fe5746dcef0e3807832d751f99ca3d62f86625) | [Agent](https://github.com/nafisfaysal/OpenSkydive/blob/19fe5746dcef0e3807832d751f99ca3d62f86625/Sources/OpenSkydive/Agent.swift)、Session、WindowController、Canopy、PanelView、Planning、Safety、ExactLabel | 同样使用 macOS 原生框架。这里把浮动助手和可搜索的任务管理页分开，SwiftUI 只展示队列和发出控制事件。执行预算、优先级、回执与异常恢复在 Node 中，独立于 DSH 会话。示例通过 JavaScriptCore 演算图形。 |
 
 ## 四条具体执行路径

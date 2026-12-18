@@ -1,6 +1,6 @@
-# MySkydive 产品与工程方案
+# OpenSkydive 产品与工程方案
 
-2026 年 12 月 17 日 · 评审稿 · 当前实现基线为 OpenSkydive 0.6.1
+2026 年 12 月 17 日 · 评审稿 · 原始设计基线为 OpenSkydive 0.6.1
 
 ## 一、用户打开应用之后
 
@@ -66,9 +66,9 @@
 
 ## 五、插件兼容策略
 
-将「DSH 能装的插件 MySkydive 也能装」作为兼容目标。把安装、加载、工具调用、界面显示分别验收。首个兼容目标为 DSH 0.3.0-rc.3。[官方仓库](https://github.com/deepseek-ai/deepseek-harness)说明开发预览期可能出现不兼容变更。[插件开发文档](https://deepseek-harness.github.io/deepseek-harness/develop/basic/)列出了插件通过 Cordis 声明服务依赖的方式。
+将「DSH 能装的插件 OpenSkydive 也能装」作为兼容目标。把安装、加载、工具调用、界面显示分别验收。首个兼容目标为 DSH 0.3.0-rc.3。[官方仓库](https://github.com/deepseek-ai/deepseek-harness)说明开发预览期可能出现不兼容变更。[插件开发文档](https://deepseek-harness.github.io/deepseek-harness/develop/basic/)列出了插件通过 Cordis 声明服务依赖的方式。
 
-1. 自带独立的兼容运行时，复用固定版本的官方 DSH/Cordis 组件。插件安装到 MySkydive 专属目录。原 DSH 配置、会话和已有插件保持原样。用户未装 DSH 时仍可运行基础助理。
+1. 自带独立的兼容运行时，复用固定版本的官方 DSH/Cordis 组件。插件安装到 OpenSkydive 专属目录。原 DSH 配置、会话和已有插件保持原样。用户未装 DSH 时仍可运行基础助理。
 2. 接入 [DSH 插件索引](https://deepseek-harness.github.io/deepseek-harness/guide/plugin-market)、npm 包、指定版本及本地 tgz。安装前解析依赖、安装脚本、原生模块及所需服务。支持启停、锁版本、更新、卸载、回滚。插件市场与技能市场共用来源管理，各自保留独立授权。
 3. 首批支持工具、命令、技能注册与配置服务。第二批按需求桥接模型、文件、附件、会话事件和桌面权限。第三批为 DSH 前端插件提供独立 WebView 与匹配的前端运行时。依赖特定宿主内部组件时显示具体缺失项。
 4. 按信任域分开运行插件。独立子进程只能隔离崩溃，不能代替操作系统沙箱。未受信代码默认不访问个人文件、钥匙串和其他插件目录。需要任意本地代码执行的插件应明确告知，用户可选择隔离环境。
@@ -94,7 +94,7 @@
 | 阿里云 | Agent Sandbox 极速版，按 E2B 兼容 SDK 配置 API Key 引用、API URL、Domain 和模板 | [快速开始](https://help.aliyun.com/zh/agent-sandbox/overview-of-templates) · [获取 API Key](https://help.aliyun.com/zh/agent-sandbox/create-api-key) |
 | 火山引擎 | AgentKit 沙箱模板，按地域、账号授权、项目、模板和访问策略接入，先验证代码环境，随后验证浏览器环境 | [创建模板与调用](https://docs.volcengine.com/docs/agentkit/quick-start-with-sandbox-templates?lang=zh) · [工具与实例管理](https://docs.volcengine.com/docs/agentkit/tool-overview?lang=zh) |
 
-新增环境向导依次完成选择提供方、打开官方开通页面、绑定凭据、选择地域和模板、测试连接、试运行和回收。每一步都显示对应官方文档。用户自行完成实名、授权和付费开通。MySkydive 不代购，也不在安装时默认创建云资源。
+新增环境向导依次完成选择提供方、打开官方开通页面、绑定凭据、选择地域和模板、测试连接、试运行和回收。每一步都显示对应官方文档。用户自行完成实名、授权和付费开通。OpenSkydive 不代购，也不在安装时默认创建云资源。
 
 优先做不创建实例的配置检查。实际试运行前显示可能产生费用、最长运行时间和自动回收策略。实例默认按任务分配，用户可明确选择保留会话。限制外网、挂载目录和费用预算。异常退出后重查实例，回收失败进入待处理。账单以厂商回执为准。不同厂商 API 不强求完全相同，某个模板不支持浏览器时在选择器中直接标注。
 
@@ -142,13 +142,12 @@
 
 ## 十、仓库、品牌与升级
 
-目标为 [aninstein/myskydive](https://github.com/aninstein/myskydive)。已核对本地同名目录和远端 main，初始提交为 4292204，只有 LICENSE。源项目 [e327cbe](https://github.com/aninstein/dsh-openskydive/commit/e327cbe07d2e0178f733b37fb781be65e1863a69) 的许可证与新仓库一致。
+项目仓库为 [aninstein/openskydive](https://github.com/aninstein/openskydive)，保留原版 [DSH 插件的提交历史](https://github.com/aninstein/openskydive/commit/e327cbe07d2e0178f733b37fb781be65e1863a69)。
 
-1. 从目标 main 创建迁移分支，合入已审查的源历史，保留两边提交和作者信息。检查历史中的大文件、凭据与各组件再分发条款。避免强推、删除旧仓库或覆盖目标已有提交。
-2. 产品名改为 MySkydive，命令和仓库使用 myskydive。旧版 DSH 插件标识保留在兼容适配器和迁移映射里，主应用与新文档不依赖旧项目名。
-3. 逻辑模块分为 Mac 应用、助理核心、Harness、执行器、DSH 兼容宿主、模型目录和打包工具。先按依赖边界迁移，避免在同一次提交里重写窗口、任务引擎与凭据。
-4. 首次升级导入旧 SQLite、任务、模型配置及缓存引用。迁移前备份、校验记录数、验证可恢复性，避免重复导入。先固定签名与标识方案再发布。钥匙串旧条目仅在系统允许时迁移，无法读取则引导重新绑定。辅助功能、屏幕录制、麦克风和语音识别可能需要重新许可。
-5. 旧应用和 DSH 插件可继续使用，桌面互斥锁保留兼容。发布前验证签名、公证、离线启动和旧版回退。源码、安装包与运行数据分开管理，禁止提交个人库、浏览器资料或云凭据。
+1. 产品名为 OpenSkydive，源码包名为 `openskydive`。独立版生成 `bin/OpenSkydive.app`，应用标识为 `io.github.aninstein.openskydive.personal`。
+2. DSH 插件保留 `dsh-openskydive` 和原应用标识 `io.github.aninstein.openskydive`，兼容助手单独构建到 `bin/compat/OpenSkydive.app`。
+3. 首次升级按[数据迁移说明](personal.md#数据保存在什么地方)复制历史记录，校验 SQLite 完整性和记录数。保留旧应用、原始凭据和桌面互斥锁。新版单独授权和绑定凭据。
+4. 发布前验证签名、公证、离线启动和旧版回退。源码、安装包与运行数据分开管理，禁止提交个人库、浏览器资料或云凭据。
 
 ## 十一、交付节奏和验收
 

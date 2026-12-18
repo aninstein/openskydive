@@ -1,10 +1,10 @@
 # OpenSkydive 兼容插件与原版演示
 
-[返回 MySkydive](../README.md) · [独立版使用指南](personal.md)
+[返回 OpenSkydive](../README.md) · [独立版使用指南](personal.md)
 
 以下保留原版 OpenSkydive 的演示和 DSH 兼容入口。任务数据和模型设置与独立版分开。
 
-[观看 22 秒本机实录](https://github.com/aninstein/myskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](comparison.md)　·　[English](README.en.md)
+[观看 22 秒本机实录](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](comparison.md)　·　[English](README.en.md)
 
 [![Orbit Lab 实录。Qwen3-VL 点击 9 瓣、青瓷、光带，JavaScript 实时重绘。点击观看原速视频。](media/orbit.gif)](media/openskydive.mp4)
 
@@ -36,21 +36,23 @@
 
 **纯本地** 和 **在线 API** 由所选模型独立规划。普通视觉任务中，提取结果只在发起请求的面板和会话临时可见，最长保留 30 分钟。点「预览并交给 DSH」可删改后手动发送。协同回传和手动发送的内容会进入 DSH 对话记录。独立在线 API 模式仍按其配置向服务商传输数据。
 
-**微信** 默认手动。面板识别到相关任务后可选单次「仅打开微信」「只读窗口文字」或「填写当前空白输入框」。后两项需在 5 秒内手动切换到微信。填写草稿时请自行核对收件人并点选空白聊天输入框。仅使用 macOS 辅助功能，无法识别时请手动操作。微信预览不交给模型，不查找联系人，不自动发送。账号曾出现安全提醒时，建议保持手动。
+**微信** 和其他应用一样支持桌面任务。选择「纯本地」和「允许操作」，输入「帮我打开一下那个微信」即可直接唤起，确认微信到达前台后才标记完成。包含后续步骤或预期回执的任务按普通视觉流程处理。使用在线模型时，可见的聊天内容也可能随画面或文字发送给服务商。
+
+面板还提供可选的本机工具，可单次打开微信、预览窗口文字或填写当前空白输入框。后两项需在 5 秒内手动切到微信。填写草稿前请核对收件人并点选空白聊天输入框。
 
 ## 快速开始
 
 需要 **macOS 14+、Node.js 22.19+、Xcode Command Line Tools**。推荐 Apple Silicon 和 Node.js 24。录制示例需要 macOS 15+，使用普通桌面功能无需录制视频。
 
 ```sh
-git clone https://github.com/aninstein/myskydive.git
-cd myskydive
+git clone https://github.com/aninstein/openskydive.git
+cd openskydive
 npm ci
 npm run build
 npm run assistant
 ```
 
-上面的命令启动原有的桌面任务面板。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
+上面的命令启动兼容助手 `bin/compat/OpenSkydive.app`，可与独立版 `bin/OpenSkydive.app` 同时构建。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
 
 | 想先试什么 | 怎么做 |
 | --- | --- |
@@ -85,13 +87,13 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 以下说明适用于本机和独立在线模型的视觉任务。输入或说出目标后，模型从当前画面选择一个动作。每次操作后，插件重新读取屏幕，把已执行的动作、应用变化和新增文字交给模型。找不到目标或尝试重复输入时会重新观察，仍无法判断就停止。每次最多执行 24 步，限时 15 分钟。
 
-<img src="docs/media/running-task.png" width="392" alt="运行小窗实测截图，显示任务、模型、上一步动作及进度">
+<img src="media/running-task.png" width="392" alt="运行小窗实测截图，显示任务、模型、上一步动作及进度">
 
 运行小窗会随任务出现，显示任务目标、执行阶段和步数。规划下一步时会保留上一步操作和已识别的目标名称。可拖动、暂停纠正或停止。设置按钮可展开速度和「每批确认」。面板里的任务记录会列出已执行的动作类型。模型的简短反馈会在小窗显示。要验证结果，可填写操作后才会出现的「预期回执」。退出或锁屏后中断的任务不会自动重放。
 
 - **普通任务**　例如打开应用或在当前页面查找信息，都由模型根据新画面逐步规划。应用名来自本机安装信息。结果受模型能力、权限、目标窗口和步数限制。
 - **快捷工具**　单独选择「飞书 · 新建空白文档」或「行情 · 创业板指」才调用固定功能。前者使用本机已登录的 `lark-cli` 用户账号，后者打开东方财富并查询腾讯行情。直接输入同样的话按所选模式处理。
-- **手动操作**　微信默认只提供可复制草稿。涉及登录、授权、发送、付款、删除等敏感步骤请亲自处理。请全程看护，双按 Esc 停止。
+- **手动操作**　涉及登录、授权、发送、付款、删除等敏感步骤请亲自处理。请全程看护，双按 Esc 停止。
 
 ### 验证模型有没有看图
 
@@ -99,7 +101,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 **亲自试一次**　在仓库运行 `npm run practice` 打开本机练习窗口。回到 DSH 的降落伞面板，先选「纯本地」，输入「逐轮看屏幕，点击与 Select 后面英文单词同名的按钮，完成三轮」，预期回执填 `Round complete`。选择「允许操作」，点击「直接执行」，在倒计时内切回练习窗口。这里会移动真实鼠标。练习窗口只负责出题和核对按钮，不产生点击。关闭窗口后再次运行可重新出题。
 
-[查看跨应用实测回放](https://github.com/aninstein/myskydive/raw/refs/heads/main/docs/media/visual-practice.mp4)　这次通过 DSH Web 面板提交任务，使用本机 Qwen3-VL 4B。模型从另一个测试窗口切到已启动的 LiveWord 测试应用，完成三轮后匹配到回执。视频把练习窗口和进度小窗的定时截图并排展示，已裁去无关区域。
+[查看跨应用实测回放](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4)　这次通过 DSH Web 面板提交任务，使用本机 Qwen3-VL 4B。模型从另一个测试窗口切到已启动的 LiveWord 测试应用，完成三轮后匹配到回执。视频把练习窗口和进度小窗的定时截图并排展示，已裁去无关区域。
 
 ## 第一次授权
 

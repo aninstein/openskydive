@@ -5,7 +5,7 @@ bash scripts/prepare-runtime.sh "$@"
 mkdir -p bin/Personal
 stage=$(mktemp -d ./bin/Personal/build.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
-app="$stage/MySkydive.app"
+app="$stage/OpenSkydive.app"
 contents="$app/Contents"
 res="$contents/Resources"
 node=bin/node/node-v24.23.0-darwin-arm64/bin/node
@@ -13,15 +13,14 @@ license=$(dirname "$(dirname "$node")")/LICENSE
 if [[ ! -f "$license" ]]; then echo "Use an official Node.js binary distribution with LICENSE." >&2; exit 1; fi
 node -e 'require("node:sqlite"); if(process.arch!=="arm64") throw Error("Use arm64 Node.js")'
 mkdir -p "$contents/MacOS" "$res/src" "$contents/Helpers"
-xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O -whole-module-optimization native/*.swift native/Freefall/*.swift -o "$contents/MacOS/MySkydive"
+xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -O -whole-module-optimization native/*.swift native/Freefall/*.swift -o "$contents/MacOS/OpenSkydive"
 cp native/Info.plist "$contents/"
-plutil -replace CFBundleIdentifier -string io.github.aninstein.myskydive "$contents/Info.plist"
-for key in CFBundleExecutable CFBundleName; do plutil -replace "$key" -string MySkydive "$contents/Info.plist"; done
+plutil -replace CFBundleIdentifier -string io.github.aninstein.openskydive.personal "$contents/Info.plist"
 plutil -replace LSUIElement -bool NO "$contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$(node -p 'require("./package.json").version')" "$contents/Info.plist"
 plutil -replace CFBundleVersion -string 101 "$contents/Info.plist"
 plutil -insert LSMinimumSystemVersion -string 14.0 "$contents/Info.plist"
-plutil -replace NSMicrophoneUsageDescription -string '只在主动点击时收音。选用豆包时，停止录音后上传识别。' "$contents/Info.plist"
+plutil -replace NSMicrophoneUsageDescription -string '实时协作持续在本机听写，可暂停或退出。单次听写选用豆包时，停止录音后上传识别。' "$contents/Info.plist"
 plutil -insert CFBundleIconFile -string AppIcon "$contents/Info.plist"
 bash scripts/build-icons.sh "$res" "$stage"
 cp "$node" "$contents/Helpers/node"
@@ -29,7 +28,7 @@ cp "$license" "$res/Node-LICENSE"
 cp scripts/worker.mjs LICENSE NOTICE.md "$res/"
 cp native/Freefall/LICENSE "$res/Freefall-LICENSE"
 cp docs/Spacedive-LICENSE "$res/"
-cp src/{actions,assistant,bridge,intent,local,models,ollama,personal,routines,tasks,trace,vision,library,model-store,workspace,runtimes}.mjs "$res/src/"
+cp src/{actions,assistant,bridge,duplex,tutorial,web-task,intent,local,realtime,models,ollama,personal,routines,tasks,trace,vision,library,model-store,workspace,runtimes}.mjs "$res/src/"
 mkdir "$res/runtime"
 cp runtime/execute.py "$res/runtime/"
 cp -Rc bin/payload market "$res/"
@@ -38,22 +37,22 @@ if [[ "$*" != *--lite* ]]; then cp -Rc bin/seed "$res/"
 fi
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
-"$contents/MacOS/MySkydive" --self-test
-if [[ -d bin/MySkydive.app ]]; then mv bin/MySkydive.app "$stage/previous.app"; fi
+"$contents/MacOS/OpenSkydive" --self-test
+if [[ -d bin/OpenSkydive.app ]]; then mv bin/OpenSkydive.app "$stage/previous.app"; fi
 if [[ "$*" == *--both* ]]; then
   cp -Rc "$app" "$stage/Lite.app"
   rm -rf "$stage/Lite.app/Contents/Resources/seed" "$stage/Lite.app/Contents/Resources/Qwen-LICENSE"
   codesign --force --deep --sign - "$stage/Lite.app"
   codesign --verify --deep --strict "$stage/Lite.app"
   mkdir -p "$stage/lite"
-  mv "$stage/Lite.app" "$stage/lite/MySkydive.app"
-  (cd "$stage/lite";zip -q -0 -y -r ../MySkydive-arm64-lite.zip MySkydive.app)
-  mv "$stage/MySkydive-arm64-lite.zip" bin/
+  mv "$stage/Lite.app" "$stage/lite/OpenSkydive.app"
+  (cd "$stage/lite";zip -q -0 -y -r ../OpenSkydive-arm64-lite.zip OpenSkydive.app)
+  mv "$stage/OpenSkydive-arm64-lite.zip" bin/
 fi
-mv "$app" bin/MySkydive.app
+mv "$app" bin/OpenSkydive.app
 if [[ "$*" != *--no-zip* ]]; then
-  name=MySkydive-arm64
+  name=OpenSkydive-arm64
   if [[ "$*" == *--lite* ]]; then name=$name-lite; fi
-  (cd bin; zip -q -0 -y -r "Personal/$(basename "$stage")/$name.zip" MySkydive.app)
+  (cd bin; zip -q -0 -y -r "Personal/$(basename "$stage")/$name.zip" OpenSkydive.app)
   mv "$stage/$name.zip" bin/
 fi

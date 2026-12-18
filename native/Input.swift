@@ -31,6 +31,7 @@ struct Action: Decodable {
     let kind: String
     let x, y, toX, toY, dy, ms: Int?
     let text, key: String?
+    let tool: MarkTool?
     let modifiers: [String]?
 
     var summary: String {
@@ -55,7 +56,6 @@ struct Action: Decodable {
             if kind == "drag" { _ = try display.global(toX ?? -1, toY ?? -1) }
             if kind == "scroll", !(-2000...2000).contains(dy ?? 2001) { throw Failure("滚动距离不合法") }
         case "open":
-            guard !isWeChat(text) else {throw Failure("微信仅支持手动打开和发送")}
             guard let text, text.range(of: #"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$"#, options: .regularExpression) != nil
             else { throw Failure("请用应用 Bundle ID 指定目标") }
         case "type":
@@ -100,11 +100,21 @@ private func keyboard(_ code: CGKeyCode, flags: CGEventFlags = [], units: [UniCh
 }
 
 @MainActor
-func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () throws -> Void) async throws {
+func perform(_ action: Action, _ display: Display, _ bar: Controls, target: ObservedControl?, verify: () throws -> Void, pressControl: () throws -> Bool, beforePress: () throws -> Void) async throws {
     try await bar.check()
     try verify()
     bar.show(action.summary)
     let delay = bar.delay
+    let size=target.map {CGSize(width:$0.snapshot.frame[2],height:$0.snapshot.frame[3])} ?? CGSize(width:68,height:32)
+    // Keep the lesson cue through its actual click, then clear it before
+    // observing the next page. Never use the overlay as a hit target.
+    let preview=bar.demoPoint
+    defer { if preview != nil {bar.clearAnnotation()} }
+    if preview == nil { bar.clearAnnotation() }
+    if action.kind=="type", preview == nil, let target,
+       let point=try? display.global(target.at[0],target.at[1]) {
+        bar.illustrate(point,tool:.arrow,size:size,label:"在这里输入",seconds:1.1)
+    }
     switch action.kind {
     case "open":
         let bundle = action.text!
@@ -120,8 +130,10 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
             guard running.count == 1, let target = running.first else { throw Failure("找不到指定应用") }
             app = target
         }
+        try await bar.check()
         if !app.isActive {_ = app.activate(options:[.activateAllWindows])}
         for _ in 0..<40 {
+            try await bar.check()
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {break}
             try await Task.sleep(for:.milliseconds(100))
         }
@@ -129,7 +141,14 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
             throw Failure("目标应用没有到达前台")
         }
         try await Task.sleep(for:.milliseconds(360))
-    case "wait": try await Task.sleep(for: .milliseconds(action.ms!))
+    case "wait":
+        var left=action.ms!
+        while left>0 {
+            let chunk=min(left,50)
+            try await Task.sleep(for:.milliseconds(chunk))
+            try await bar.check()
+            left-=chunk
+        }
     case "key":
         var flags = CGEventFlags()
         for modifier in action.modifiers ?? [] {
@@ -145,10 +164,11 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
         // Never use the user's clipboard. Keep surrogate pairs within one event.
         var units = [UniChar]()
         for scalar in action.text!.unicodeScalars {
-            if units.count + scalar.utf16.count > 20 {
+            // Browsers can drop long unicode payloads delivered in one key event.
+            if units.count + scalar.utf16.count > 6 {
                 keyboard(0, units: units)
                 units.removeAll()
-                try await Task.sleep(for: .milliseconds(14))
+                try await Task.sleep(for: .milliseconds(56))
                 try await bar.check()
                 try verify()
             }
@@ -158,23 +178,38 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
     default:
         let p = try action.position(display)
         if action.kind == "mark" {
-            bar.mark(p, label: String((action.text ?? "").prefix(30)), seconds: 4)
+            bar.moveAside(p)
+            let tool=action.tool ?? .highlight
+            let text=action.text?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+            bar.pointer.hide()
+            bar.illustrate(p,tool:tool,size:size,label:text.isEmpty ? "目标位置" : text,seconds:4)
+            if tool == .pointer || tool == .highlight { _=bar.pointer.fly(to:p,hold:3.4) }
             return
         }
         bar.moveAside(p)
         guard !bar.covers(p) else { throw Failure("目标被控制条遮挡，请拖开控制条后重新观察") }
-        let start = CGEvent(source: nil)?.location ?? p
-        let steps = max(1, Int(delay / 14))
-        for i in 1...steps {
-            try await bar.check()
-            try verify()
-            let t = CGFloat(i) / CGFloat(steps)
-            mouse(.mouseMoved, CGPoint(x: start.x+(p.x-start.x)*t, y: start.y+(p.y-start.y)*t))
-            try await Task.sleep(for: .milliseconds(10))
+        if preview != p && ["click","doubleClick","rightClick"].contains(action.kind) {
+            let field=["AXTextField","AXTextArea","AXSearchField","AXComboBox"].contains(target?.snapshot.role ?? "")
+            let label=action.kind=="doubleClick" ? "双击这里" : action.kind=="rightClick" ? "右键点击" : field ? "在这里输入" : "点击这里"
+            bar.illustrate(p,tool:field ? .arrow : .ring,size:size,label:label,seconds:1.1)
         }
+        let duration=bar.pointer.fly(to:p,speed:delay<60 ? 0.5 : delay>160 ? 1.35 : 1)
+        try await Task.sleep(for:.seconds(duration))
         try await bar.check()
         try verify()
-        bar.mark(p, label: "", seconds: 0.42)
+        try beforePress()
+        if action.kind=="click", try pressControl() {
+            bar.pointer.press()
+            try await Task.sleep(for:.milliseconds(delay))
+            return
+        }
+        // Hover, dragging, scrolling and pixel-only targets still need a
+        // physical pointer. Only move it once the virtual cursor arrives.
+        mouse(.mouseMoved,p)
+        try await Task.sleep(for:.milliseconds(45))
+        try await bar.check()
+        try verify()
+        try beforePress()
         switch action.kind {
         case "move": break
         case "scroll":
@@ -183,6 +218,7 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
         case "drag":
             let end = try display.global(action.toX!, action.toY!)
             guard !bar.covers(end) else { throw Failure("拖动终点被控制条遮挡") }
+            bar.pointer.press()
             dragging = p
             mouse(.leftMouseDown, p)
             defer { mouse(.leftMouseUp, dragging ?? p); dragging = nil }
@@ -192,12 +228,14 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
                 try verify()
                 let t = CGFloat(i) / 24
                 let next = CGPoint(x: p.x+(end.x-p.x)*t, y: p.y+(end.y-p.y)*t)
+                bar.pointer.drag(to:next)
                 dragging = next
                 mouse(.leftMouseDragged, next)
             }
         default:
             let right = action.kind == "rightClick"
             for n in 1...(action.kind == "doubleClick" ? 2 : 1) {
+                bar.pointer.press()
                 mouse(right ? .rightMouseDown : .leftMouseDown, p, right: right, count: n)
                 mouse(right ? .rightMouseUp : .leftMouseUp, p, right: right, count: n)
             }

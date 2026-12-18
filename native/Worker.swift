@@ -1,6 +1,6 @@
 import Foundation
 
-let isPersonalApp = Bundle.main.bundleIdentifier == "io.github.aninstein.myskydive"
+let isPersonalApp = Bundle.main.bundleIdentifier == "io.github.aninstein.openskydive.personal"
     && !CommandLine.arguments.contains("--service")
 
 func startWorker() throws -> Process {

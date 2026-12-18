@@ -35,15 +35,20 @@ struct Display {
          Int((p.y - bounds.minY) * CGFloat(height) / bounds.height)]
     }
 
-    func capture() async throws -> CGImage {
+    func captureSource() async throws -> (SCContentFilter, SCStreamConfiguration) {
         let all = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = all.displays.first(where: { $0.displayID == id }) else { throw Failure("屏幕已断开") }
-        let own = all.windows.filter { $0.owningApplication?.processID == getpid() }
-        let filter = SCContentFilter(display: display, excludingWindows: own)
+        let own = all.applications.filter { $0.processID == getpid() }
+        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
         let config = SCStreamConfiguration()
         config.width = width
         config.height = height
         config.showsCursor = false
+        return (filter,config)
+    }
+
+    func capture() async throws -> CGImage {
+        let (filter,config) = try await captureSource()
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
@@ -85,10 +90,46 @@ func secureInput(_ pid: pid_t) -> Bool {
     return attribute(focus, kAXSubroleAttribute) as? String == "AXSecureTextField"
 }
 
+// AX handles stay in the helper, never in a prompt or task trace.
+struct ObservedControl {
+    let node: AXUIElement
+    let snapshot: ElementSnapshot
+    let at: [Int]
+    var json: JSON { ["role":snapshot.role, "text":String(snapshot.name.prefix(100)), "at":at] }
+
+    func stillValid() -> Bool {
+        let now = controlSnapshot(node, pid:snapshot.pid)
+        return now?.enabled == true && ElementCheck.changed(snapshot, now) == nil
+    }
+}
+
+private func controlSnapshot(_ node: AXUIElement, pid: pid_t, role knownRole: String? = nil) -> ElementSnapshot? {
+    guard let role = knownRole ?? attribute(node,kAXRoleAttribute) as? String else { return nil }
+    let label = [kAXTitleAttribute,kAXDescriptionAttribute].lazy.compactMap { attribute(node,$0) as? String }.first { !$0.isEmpty }
+        ?? (role == "AXStaticText" ? attribute(node, kAXValueAttribute) as? String : nil)
+        ?? (["AXTextField","AXTextArea","AXComboBox"].contains(role) ? (attribute(node,kAXPlaceholderValueAttribute) as? String ?? "输入框") : nil)
+    guard let label, !label.isEmpty,
+          let pos = attribute(node, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
+          let size = attribute(node, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(pos as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return ElementSnapshot(role:role, name:label, frame:[point.x,point.y,dimensions.width,dimensions.height],
+                           enabled:attribute(node,kAXEnabledAttribute) as? Bool ?? true,pid:pid)
+}
+
 func controls(_ window: AXUIElement, _ display: Display) -> [JSON] {
+    observedControls(window,display).map(\.json)
+}
+
+func observedControls(_ window: AXUIElement, _ display: Display) -> [ObservedControl] {
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(window,&pid) == .success else { return [] }
     // Bound traversal even when an app exposes its entire document or a cyclic AX tree.
     let deadline = ProcessInfo.processInfo.systemUptime + 0.65
-    var result = [JSON]()
+    var result = [ObservedControl]()
     var queue = [window]
     var index = 0
     while index < queue.count && result.count < 100 && ProcessInfo.processInfo.systemUptime < deadline {
@@ -101,21 +142,63 @@ func controls(_ window: AXUIElement, _ display: Display) -> [JSON] {
             queue += children.prefix(500 - queue.count)
         }
         if ["AXGroup","AXWindow","AXScrollArea","AXLayoutArea","AXSplitGroup"].contains(role) { continue }
-        let label = (attribute(node, kAXTitleAttribute) as? String)
-            ?? (attribute(node, kAXDescriptionAttribute) as? String)
-            ?? (role == "AXStaticText" ? attribute(node, kAXValueAttribute) as? String : nil)
-        guard let label, !label.isEmpty,
-              let pos = attribute(node, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
-              let size = attribute(node, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { continue }
-        var point = CGPoint.zero
-        var dimensions = CGSize.zero
-        guard AXValueGetValue(pos as! AXValue, .cgPoint, &point),
-              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
-              dimensions.width > 0, dimensions.height > 0 else { continue }
-        let center = CGPoint(x: point.x + dimensions.width/2, y: point.y + dimensions.height/2)
-        if display.bounds.contains(center) {
-            result.append(["role": role, "text": String(label.prefix(100)), "at": display.pixel(center)])
+        guard let snapshot = controlSnapshot(node,pid:pid,role:role), let center = snapshot.center else { continue }
+        let point = CGPoint(x:center.x,y:center.y)
+        if display.bounds.contains(point) {
+            result.append(ObservedControl(node:node,snapshot:snapshot,at:display.pixel(point)))
         }
     }
     return result
+}
+
+// Limit web tasks to the live document. Toolbar fields, tab titles and bookmarks
+// are not page controls. URLs and field values never enter the model prompt.
+struct WebObservation {
+    let controls: [ObservedControl]
+    let page: JSON
+}
+
+private func webAddress(_ node:AXUIElement) -> URL? {
+    let raw = attribute(node,kAXURLAttribute)
+    guard let url = (raw as? URL) ?? (raw as? String).flatMap({ URL(string:$0) }),
+          ["http","https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+          url.user == nil, url.password == nil else {return nil}
+    return url
+}
+
+func webObservation(_ window:AXUIElement, _ display:Display, _ expected:String?, _ focus:AXUIElement?) -> WebObservation? {
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.5
+    var queue = [window], i = 0
+    while i < queue.count && ProcessInfo.processInfo.systemUptime < deadline {
+        let node = queue[i]
+        i += 1
+        AXUIElementSetMessagingTimeout(node,0.08)
+        if attribute(node,kAXRoleAttribute) as? String == "AXWebArea", let url = webAddress(node) {
+            let candidates = observedControls(node, display)
+            let controls = candidates.filter { $0.snapshot.role != "AXWebArea" && $0.snapshot.enabled }
+            let items:[JSON] = controls.map { item in
+                var row = item.json
+                if ["AXTextField","AXTextArea","AXComboBox"].contains(item.snapshot.role) {
+                    let value = attribute(item.node,kAXValueAttribute) as? String
+                    row["empty"] = value == ""
+                    row["focused"] = focus.map { CFEqual($0,item.node) } ?? false
+                    if let expected { row["matches"] = value == expected }
+                }
+                if item.snapshot.role == "AXLink", let target = webAddress(item.node) {
+                    row["destination"] = String(target.absoluteString.hashValue)
+                    row["host"] = target.host
+                }
+                return row
+            }
+            return WebObservation(controls:controls,page:[
+                "host":url.host ?? "", "id":String(url.absoluteString.hashValue),
+                "title":String((attribute(node,kAXTitleAttribute) as? String ?? "").prefix(180)),
+                "items":items
+            ])
+        }
+        if queue.count < 450, let children = attribute(node,kAXChildrenAttribute) as? [AXUIElement] {
+            queue += children.prefix(450-queue.count)
+        }
+    }
+    return nil
 }

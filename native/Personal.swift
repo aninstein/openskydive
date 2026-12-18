@@ -22,195 +22,155 @@ struct PersonalEvent: Decodable { let personal: PersonalState }
 
 struct PersonalView: View {
   @ObservedObject var model: AssistantModel
-  @State private var clearing = false
-  @FocusState private var editing: Bool
-  var busy: Bool { !model.personal.status.isEmpty }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      HStack(spacing: 12) {
-        Text("对话").font(.system(size: 21, weight: .medium))
+  @State private var clearing=false
+  @FocusState private var editing:Bool
+  private var busy:Bool { !model.personal.status.isEmpty }
+  private var calling:Bool { model.listening || model.connecting }
+  private var live:Bool { model.running?.duplex == true }
+  var body:some View {
+    VStack(spacing:0) {
+      HStack(spacing:12) {
+        Text("对话").font(.system(size:20,weight:.semibold))
         Spacer()
-        if model.section == "chat" {
-          Button("停止朗读") { model.reader.stop() }
-          Button("清空对话") { clearing = true }.disabled(busy || model.personal.messages.isEmpty)
-            .alert("删除本机的所有对话？", isPresented: $clearing) {
-              Button("取消", role: .cancel) {}
-              Button("清空", role: .destructive) {
-                model.reader.stop()
-                model.emit("clearChat")
-              }
-            } message: {
-              Text("保留你单独添加的记忆和桌面任务。")
-            }
-        }
-        Button(model.miniVisible ? "关闭浮窗" : "显示浮窗") {
-          if model.miniVisible { model.dismissMini() } else { model.revealMini() }
-        }
-        Button("收起", action: model.hide)
-      }.controlSize(.large)
-      chat
-      ForEach(
-        [model.personal.warning, model.notice, model.data.error].filter { !$0.isEmpty }, id: \.self
-      ) {
-        Text($0).foregroundStyle(.orange)
-      }
-    }.padding(32)
-  }
-
-  var chat: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if model.personal.messages.isEmpty {
-        Spacer()
-        VStack(spacing: 16) {
-          Logo(size: 50)
-          Text("今天想做点什么？").font(.system(size: 24, weight: .medium))
-          Text("可以打字，也可以点声波说话。").foregroundStyle(faded).font(.system(size: 15))
-          HStack(spacing: 10) {
-            ForEach(["整理今天的任务", "算一下 128 × 36", "帮我打开计算器"], id: \.self) { prompt in
-              Button {
-                model.question = prompt
-                editing = true
-              } label: {
-                Text(prompt).padding(.horizontal, 14).padding(.vertical, 10)
-                  .background(rail, in: RoundedRectangle(cornerRadius: 9))
-              }.buttonStyle(.plain)
-            }
-          }.padding(.top, 10)
-        }.frame(maxWidth: .infinity)
-        Spacer()
-      } else {
-        ScrollViewReader { scroll in
-          ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-              ForEach(model.personal.messages) { item in bubble(item) }
-              Color.clear.frame(height: 1).id("bottom")
-            }.padding(.trailing, 12)
-          }.onChange(of: model.personal.messages.last?.id, initial: true) {
-            scroll.scrollTo("bottom", anchor: .bottom)
-          }
-        }
-      }
-      if busy {
-        HStack {
-          ProgressView().controlSize(.small)
-          Text(model.personal.status).foregroundStyle(lime)
+        Button(model.online?.model ?? model.data.selected?.name ?? "模型"){model.section="models"}
+          .buttonStyle(.plain).foregroundStyle(faded).lineLimit(1)
+        Menu {
+          Button(model.miniVisible ? "关闭浮窗":"显示浮窗"){if model.miniVisible {model.dismissMini()} else {model.revealMini()}}
+          Button("收起",action:model.hide)
+          Button("停止朗读"){model.reader.stop()}
+          Divider()
+          Button("清空对话",role:.destructive){clearing=true}.disabled(busy || model.personal.messages.isEmpty)
+        } label:{Image(systemName:"ellipsis.circle").font(.system(size:18))}
+          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("对话选项")
+      }.padding(.horizontal,28).padding(.vertical,20)
+      .alert("删除本机的所有对话？",isPresented:$clearing){
+        Button("取消",role:.cancel){}
+        Button("清空",role:.destructive){model.reader.stop();model.emit("clearChat")}
+      }message:{Text("保留单独添加的记忆和桌面任务。")}
+      VStack(spacing:14) {
+        if model.personal.messages.isEmpty {
           Spacer()
-          Button("停止") { model.emit("stopChat") }
-        }
-      }
-      if !model.used.isEmpty && !model.personal.messages.isEmpty {
-        Text("本次引用  " + model.used.joined(separator: "  ·  ")).font(.caption).foregroundStyle(faded)
-      }
-      if model.online != nil {
-        Text("在线对话会发送问题、所选技能、允许在线引用的记忆和该配置的近期对话，查询任务时也会发送同配置的任务摘要。")
-          .foregroundStyle(.orange).font(.caption)
-      }
-      VStack(alignment: .leading, spacing: 15) {
-        if let transcript = model.transcript {
-          HStack {
-            Text(transcript).foregroundStyle(lime).lineLimit(2)
-            Spacer()
-            Button("取消") { model.voice.cancel() }
-          }
+          Logo(size:44)
+          Text("今天想做点什么？").font(.system(size:25,weight:.medium))
+          Text("直接输入，或点麦克风开始连续对话。").foregroundStyle(faded)
+          Spacer()
         } else {
-          TextField("说说你的目标，或输入一个问题…", text: $model.question, axis: .vertical)
-            .font(.system(size: 17)).lineLimit(2...3).textFieldStyle(.plain).focused($editing)
-            .onSubmit { model.ask() }
-        }
-        HStack(spacing: 12) {
-          Mic(model: model)
-          Menu(model.target.map { String($0.name.prefix(12)) } ?? "环境") {
-            Button("对话 · 默认") {
-              model.target = nil
-              model.notice = ""
-            }
-            Button("本机 Mac · 只读") {
-              model.target = .local
-              model.directVoice = false
-            }
-            ForEach(model.sites.items.filter { $0.environment }) { p in
-              Button(p.name) {
-                model.target = p
-                model.directVoice = false
-              }
-            }
-            Divider()
-            Button("管理执行位置") { model.section = "env" }
-          }.fixedSize()
-          Button(model.online?.model ?? model.data.selected?.name ?? "模型") {
-            model.section = "models"
-          }.lineLimit(1)
-          Menu(model.skill.isEmpty ? "技能" : String(model.skill.prefix(16))) {
-            Button("自动匹配") { model.skill = "" }
-            ForEach(model.library.skills.filter { $0.enabled == true }) { s in
-              Button(s.name) { model.skill = s.name }
-            }
-            Button("管理技能") { model.section = "skills" }
-          }.fixedSize()
-          Toggle("语音执行", isOn: $model.directVoice)
-            .disabled(model.target != nil || !model.ready || model.transcript != nil || busy)
-            .help("下一条语音直接进入桌面队列，允许操作键鼠。切换页面或收起后关闭。")
-          Spacer()
-          if model.ready || model.target != nil {
-            if model.target == nil {
-              Button("执行桌面") { model.dispatchDesktop(model.question) }
-                .disabled(!model.canAsk).help("允许操作键鼠，可在浮窗停止")
-            }
-            Button {
-              model.ask()
-            } label: {
-              Label(model.target == nil ? "发送" : "检查", systemImage: "arrow.up").fontWeight(.medium)
-                .padding(.horizontal, 17).frame(height: 34)
-                .foregroundStyle(Color.white).background(
-                  lime.opacity(model.canAsk ? 1 : 0.45), in: RoundedRectangle(cornerRadius: 9))
-            }.buttonStyle(.plain).disabled(!model.canAsk).keyboardShortcut(
-              .return, modifiers: .command)
-          } else {
-            Button(
-              !model.library.busy.isEmpty ? "准备中…" : "下载本机模型 · " + (model.data.selected?.size ?? "")
-            ) {
-              model.emit("prepare")
-            }.disabled(!model.library.busy.isEmpty)
+          ScrollViewReader { scroll in
+            ScrollView {
+              LazyVStack(alignment:.leading,spacing:22) {
+                ForEach(model.personal.messages){item in bubble(item)}
+                Color.clear.frame(height:1).id("bottom")
+              }.padding(.horizontal,6).padding(.top,12)
+            }.onChange(of:model.personal.messages.last?.id,initial:true){scroll.scrollTo("bottom",anchor:.bottom)}
           }
         }
-      }.padding(18).background(rail, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(rule))
-      Text(
-        model.target != nil
-          ? "当前为环境检查。可说「查看磁盘占用」，执行前核对目标。切回对话可继续提问。"
-          : model.directVoice ? "下一条语音会直接操作桌面，双按 Esc 可中止。" : "发送用于对话和工具查询。直接执行允许操作键鼠，双按 Esc 可中止。"
-      )
-      .font(.system(size: 12)).foregroundStyle(faded)
-    }
+        if let job=model.running {
+          HStack {
+            ProgressView().controlSize(.small)
+            Text(model.lesson.isEmpty ? job.goal+" · "+(job.trace?.last?.detail ?? job.label) : model.lesson).lineLimit(3)
+            Spacer()
+            Button(live ? "结束协作":"停止操作"){model.emit("cancel",id:job.id)}
+          }.foregroundStyle(lime)
+        }
+        if busy {
+          HStack {
+            ProgressView().controlSize(.small)
+            Text(model.personal.status).foregroundStyle(faded)
+            Spacer()
+            Button("停止回答"){model.emit("stopChat")}
+          }
+        }
+        ForEach([model.personal.warning,model.notice,model.data.error].filter{!$0.isEmpty && $0 != "实时协作中"},id:\.self){
+          Text($0).foregroundStyle(.orange).lineLimit(3)
+        }
+        if model.online != nil { Text("文字使用在线模型。连续语音和桌面执行使用本机模型。").font(.caption).foregroundStyle(.orange) }
+        composer
+      }.frame(maxWidth:780).padding(.horizontal,32).padding(.bottom,24)
+    }.onAppear{editing=true}
   }
-  func bubble(_ item: PersonalState.Message) -> some View {
-    let user = item.role == "user"
-    return VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        Text(user ? "我" : item.role == "notice" ? "提示" : "MySkydive").fontWeight(.medium)
-          .foregroundStyle(user ? faded : lime)
-        Spacer()
-        if item.role == "assistant" && item.desktop == nil {
-          Button("朗读") { model.speak(item.text) }.disabled(model.transcript != nil)
-        }
-        Button("沉淀技能") { reply(["op": "skillDraft", "text": item.text]) }
-        Button("记为经验") {
-          model.note = Note(
-            text: String(item.text.prefix(1000)), scope: model.scope, kind: "经验",
-            source: "对话 " + String(item.id))
-        }
-        Button("复制") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(item.text, forType: .string)
-        }
-      }.buttonStyle(.plain).foregroundStyle(faded)
-      Text(item.text).font(.system(size: 15)).lineSpacing(4).textSelection(.enabled).fixedSize(
-        horizontal: false, vertical: true)
-      if let goal = item.desktop {
-        Button("允许操作并执行 · " + String(goal.prefix(44))) { model.dispatchDesktop(goal) }
-          .disabled(!model.ready || busy || model.transcript != nil)
+  private func annotate(_ prefix:String) {
+    let tools=["用文字标注","用指针指向","用箭头指向","圈出"]
+    let previous=tools.first(where:model.question.hasPrefix) ?? ""
+    model.question=prefix+model.question.dropFirst(previous.count)
+    editing=true
+  }
+  private func submit() { model.ask(); editing=true }
+  var composer:some View {
+    VStack(alignment:.leading,spacing:12) {
+      if calling || model.transcript != nil {
+        HStack(spacing:9) {
+          Image(systemName:"waveform").symbolEffect(.variableColor.iterative,isActive:model.listening)
+          Text(model.transcript ?? (model.connecting ? "正在连接…" : model.caption.isEmpty ? "正在听 · 说“结束通话”可挂断" : model.caption)).lineLimit(3)
+          Spacer()
+          if model.transcript != nil {Button(model.voice.recordingCloud ? "停止并上传":"取消"){model.voice.toggle()}}
+        }.foregroundStyle(lime)
       }
-    }
+      if model.target != nil || !model.skill.isEmpty {
+        Button((model.target?.name ?? model.skill)+"  ×"){model.target=nil;model.skill=""}.buttonStyle(.plain).foregroundStyle(lime)
+      }
+      HStack(alignment:.bottom,spacing:12) {
+        Menu {
+          Button("实时协作 · 持续看屏",action:model.startLive).disabled(calling || model.running != nil || busy || model.transcript != nil)
+          Button("单次听写"){model.voice.toggle()}.disabled(calling || live || model.transcript != nil)
+          Button("语音设置"){model.speechSettings=true}
+          Button("权限检查"){model.permissions=true}
+          Menu("屏幕标注") {
+            Button("文字说明"){annotate("用文字标注")}
+            Button("虚拟指针"){annotate("用指针指向")}
+            Button("箭头指引"){annotate("用箭头指向")}
+            Button("圈选目标"){annotate("圈出")}
+          }.disabled(model.target != nil)
+          Menu("技能") {
+            Button("自动匹配"){model.skill=""}
+            ForEach(model.library.skills.filter{$0.enabled == true}){s in Button(s.name){model.skill=s.name}}
+            Button("管理技能"){model.section="skills"}
+          }
+          Menu("环境") {
+            Button("对话"){model.target=nil}
+            Button("本机 Mac · 只读"){model.target = .local}
+            ForEach(model.sites.items.filter{$0.environment}){p in Button(p.name){model.target=p}}
+            Button("管理执行位置"){model.section="env"}
+          }.disabled(calling)
+          if !model.used.isEmpty {Divider();Text("本次引用 "+model.used.joined(separator:"、"))}
+        } label:{Image(systemName:"plus.circle").font(.system(size:21)).frame(height:34)}
+          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("对话工具")
+        TextField(model.target == nil ? "发消息，或直接说要我做什么…":"输入环境检查项…",text:$model.question,axis:.vertical)
+          .textFieldStyle(.plain).font(.system(size:16)).lineLimit(1...6).focused($editing)
+          .onKeyPress(.return,phases:.down){key in
+            if key.modifiers.contains(.shift) || (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText()==true {return .ignored}
+            submit()
+            return .handled
+          }.padding(.vertical,7)
+        Mic(model:model).disabled(model.target != nil && !calling)
+
+        Button(action:submit) {
+          Image(systemName:"arrow.up").font(.system(size:17,weight:.semibold))
+            .frame(width:34,height:34).foregroundStyle(.white).background(model.canAsk ? lime : Color.secondary.opacity(0.28),in:Circle())
+        }.buttonStyle(.plain).disabled(!model.canAsk).keyboardShortcut(.return,modifiers:.command)
+          .accessibilityLabel(model.target == nil ? "发送":"检查")
+      }
+    }.padding(15).background(rail,in:RoundedRectangle(cornerRadius:20))
+      .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(editing ? lime.opacity(0.32):rule))
+  }
+  func bubble(_ item:PersonalState.Message)->some View {
+    let user=item.role=="user"
+    return HStack(alignment:.top,spacing:10) {
+      if user {Spacer(minLength:52)}
+      else if item.role=="assistant" {Logo(size:23).padding(.top,2)}
+      Text(item.text).font(.system(size:16)).lineSpacing(4).textSelection(.enabled)
+        .fixedSize(horizontal:false,vertical:true)
+        .foregroundStyle(item.role=="notice" ? faded : .primary)
+        .padding(.horizontal,user ? 15:0).padding(.vertical,user ? 10:2)
+        .background(user ? lime.opacity(0.10):.clear,in:RoundedRectangle(cornerRadius:16))
+        .contextMenu {
+          Button("复制"){NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.text,forType:.string)}
+          Button("朗读"){model.speak(item.text)}
+          Button("放回输入框"){model.question=item.text;editing=true}
+          Button("记为经验"){model.note=Note(text:String(item.text.prefix(1000)),scope:model.scope,kind:"经验",source:"对话 "+String(item.id))}
+          Button("沉淀技能"){reply(["op":"skillDraft","text":item.text])}
+        }
+      if !user {Spacer(minLength:30)}
+    }.frame(maxWidth:.infinity)
   }
 }
 
@@ -258,7 +218,12 @@ struct PermissionSettings: View {
           }
         }
       }
-      Text("若没有弹窗，请在系统设置里开启 MySkydive，然后退出并重新打开本应用。").foregroundStyle(.secondary)
+      if states["screen"]=="missing" || states["accessibility"]=="missing" {
+        Text("开关已开启？请退出并重新打开应用。若辅助功能仍未生效，移除旧条目后重新添加下方应用。")
+          .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Button(Bundle.main.bundlePath){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
+          .buttonStyle(.link).lineLimit(2)
+      }
     }.padding(26).frame(width: 500).onAppear(perform: check)
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)

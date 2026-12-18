@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { direct, intent, shortcuts } from '../src/intent.mjs'
+import { direct, chatTools, shortcuts } from '../src/intent.mjs'
 import { runRoutine, documentURL, quote } from '../src/routines.mjs'
-import { runDesktop } from '../src/assistant.mjs'
+import { prepareStep } from '../src/vision.mjs'
 import { EmbeddedBoard } from '../src/embedded.mjs'
 
 const signal=new AbortController().signal
@@ -12,23 +12,42 @@ const market='帮我打开浏览器看下今天的创业板指数'
 const example='帮我打开微信给文件助手发一句今天天气真好'
 const receipt={ok:true,identity:'user',data:{document:{document_id:'Ab012',url:'https://example.my.larkoffice.com/docx/Ab012'}}}
 
-test('typed requests always use vision, only explicit shortcuts bypass planning',()=>{
-  for(const goal of ['打开飞书',doc,market,'查看今天的创业板指','打开计算器',...Object.values(shortcuts)]){
+test('document and quote shortcuts require explicit selection',()=>{
+  for(const goal of [doc,market,'查看今天的创业板指',...Object.values(shortcuts)]){
     assert.equal(control(goal),undefined)
     assert.equal(direct({goal,mode:'guide'}),undefined)
   }
-  assert.deepEqual(control('打开微信'),{routine:'manual'})
   assert.equal(direct({goal:market,shortcut:'document',mode:'control'}),undefined)
   assert.equal(direct({goal:shortcuts.document,shortcut:'document',mode:'guide'}),undefined)
 })
 const shortcut=key=>direct({goal:shortcuts[key],shortcut:key,mode:'control'})
-test('chat drafts never dispatch an input event, open a helper or invoke a model',async()=>{
-  assert.deepEqual(intent(example),{routine:'draft',message:'今天天气真好'})
-  const send=()=>assert.fail('unexpected native call')
-  assert.deepEqual(await runRoutine(control(example),send,signal),{status:'draft',completed:0})
-  assert.equal((await runDesktop({goal:example,mode:'control'},signal)).status,'draft')
-  assert.equal((await runRoutine(control('在微信找一个联系人'),send,signal)).status,'manual')
+test('explicit WeChat launches verify activation without treating compound goals as complete',async()=>{
+  for (const goal of ['帮我打开一下那个微信','打开微信','启动 WeChat','切换到微信。','Open WeChat']) {
+    assert.deepEqual(control(goal),{routine:'wechat'})
+    for (const mode of ['read','guide']) assert.equal(direct({goal,mode}),undefined)
+    assert.equal(direct({goal,mode:'control',until:'窗口文字'}),undefined)
+  }
+  for (const goal of [example,'不要打开微信','打开微信支付','在微信找一个联系人','微信里搜索天气'])
+    assert.equal(control(goal),undefined)
+  assert.deepEqual(chatTools(example),{message:'今天天气真好'})
+  const launch=control('帮我打开一下那个微信')
+  for (const status of ['opened','open-failed','app-missing']) {
+    const reply={status,completed:status==='opened'?1:0}
+    assert.deepEqual(await runRoutine(launch,async request=>{
+      assert.deepEqual(request,{op:'routine',routine:'wechat'})
+      return reply
+    },signal),reply)
+  }
 })
+
+test('WeChat uses normal desktop control and guide checks',()=>{
+  const state={mode:'control',applications:{微信:'com.tencent.xinWeChat'}}
+  const step={kind:'open',text:'微信'}
+  assert.deepEqual(prepareStep(step,state),{kind:'open',text:'com.tencent.xinWeChat'})
+  assert.throws(()=>prepareStep(step,{...state,mode:'guide'}),/仅指引/)
+  assert.throws(()=>prepareStep({kind:'open',text:'com.apple.Terminal'},state),/接管/)
+})
+
 test('document creation requires an approved successful launch and is attempted only once',async()=>{
   let count=0
   const create=async()=>{count++;return {status:'doc-unknown'}}
@@ -76,4 +95,14 @@ test('panel to queue returns a document link and respects DSH input policy',asyn
   assert.equal(job.state,'done')
   assert.equal(job.url,receipt.data.document.url)
   await board.close()
+})
+
+test('instant application launches never select document or market automation',()=>{
+  for(const [goal,name] of [['打开飞书','飞书'],['帮我打开一下那个计算器应用','计算器'],['Open Google Chrome.','Google Chrome'],['启动浏览器','浏览器']]){
+    assert.deepEqual(control(goal),{routine:'application',goal:name})
+    assert.equal(direct({goal,mode:'read'}),undefined)
+    assert.equal(direct({goal,mode:'guide'}),undefined)
+    assert.equal(direct({goal,mode:'control',until:'123'}),undefined)
+  }
+  for(const goal of [doc,market,'打开终端','打开计算器再输入1','open Notes and edit','打开飞书文档','open ~/Downloads','不要打开日历'])assert.equal(control(goal),undefined)
 })

@@ -1,15 +1,15 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/dark.svg">
-  <img src="brand/light.svg" alt="MySkydive" width="80" height="80">
+  <img src="brand/light.svg" alt="OpenSkydive" width="80" height="80">
 </picture>
 
-# MySkydive
+# OpenSkydive
 
 **面向 macOS 的开源个人助理，提供 ChatGPT Skydive 风格的实时桌面操作与代码交互。** 用文字或普通话交代任务，在看板上查看每一步，再把有效的做法保存为自己的技能。应用可独立运行，无需预装 DSH。
 
 [安装](#安装) · [使用指南](docs/personal.md) · [兼容插件](docs/compat.md) · [22 秒实时代码演示](docs/media/openskydive.mp4) · [English](docs/README.en.md)
 
-![MySkydive 的任务看板。两次本机只读检查已完成。](docs/media/myskydive-tasks.png)
+![OpenSkydive 的任务看板。两次本机只读检查已完成。](docs/media/openskydive-tasks.png)
 
 ## 第一次使用
 
@@ -18,7 +18,7 @@
 3. 点 **沉淀技能**，或在对话里说「把这部分沉淀成 skills」。检查脱敏后的草稿，确认保存。
 4. 在 **Harness → 技能** 找到以 self-evolving-disk- 开头的技能，点「在对话中用」。选择环境，输入「再检查一下」，确认这次的目标。
 
-![技能页显示个人沉淀的磁盘巡检和市场技能](docs/media/myskydive-skills.png)
+![技能页显示个人沉淀的磁盘巡检和市场技能](docs/media/openskydive-skills.png)
 
 上面两张图由新版 SwiftUI 视图离屏渲染，使用独立测试目录中的实际本机巡检结果。图中没有个人账号数据。
 
@@ -29,20 +29,23 @@
 构建需要 Xcode Command Line Tools、Node.js 24、npm 和 [uv](https://docs.astral.sh/uv/)。第一次构建需要网络，建议预留至少 20 GB 空间。应用使用本机临时签名，未经 Apple 公证。
 
 ~~~sh
-git clone https://github.com/aninstein/myskydive.git
-cd myskydive
+git clone https://github.com/aninstein/openskydive.git
+cd openskydive
 npm ci
 npm run build:personal -- --both
-open bin/MySkydive.app
+open bin/OpenSkydive.app
 ~~~
 
-只构建轻量包可用 npm run build:lite。构建结果位于 bin/MySkydive-arm64.zip 和 bin/MySkydive-arm64-lite.zip。将应用放在固定位置再授权。升级会复制旧版数据，两个应用各自保存后续任务。建议先备份本机数据。详见[迁移和隐私说明](docs/personal.md#数据保存在什么地方)。
+只构建轻量包可用 npm run build:lite。构建结果位于 bin/OpenSkydive-arm64.zip 和 bin/OpenSkydive-arm64-lite.zip。将应用放在固定位置再授权。升级前请退出旧版并备份本机数据。首次启动会复制旧记录，密码和 API Key 需重新绑定。详见[迁移和隐私说明](docs/personal.md#数据保存在什么地方)。
 
 ## 工作方式
 
+[实时桌面执行与实测](docs/realtime.md) · 本机视觉任务采用持续取景，用户可以接管鼠标或用语音纠正目标。常用应用启动与明确的唯一按钮指令可以跳过模型推理。
+
 | 入口 | 可以做什么 |
 | --- | --- |
-| 对话 | 用本机听写和朗读，或单独配置豆包语音。按 Control + Option + 空格唤起。选择「执行桌面」授权键鼠操作，双按 Esc 停止 |
+| 对话 | 按 Control + Option + 空格唤起，直接发送文字或点麦克风连续说话。明确桌面指令自动执行。说「停一下」打断，说「结束通话」挂断 |
+| 实时协作 | 在「对话」输入框的「＋」菜单启动，持续看屏和听写。说「打开计算器，然后标出加号按钮」，随时插话改目标。浮窗可开启看屏回答朗读。说「结束协作」或双按 Esc 退出 |
 | 任务看板 | 按待执行、执行中、待处理、已完成查看。按链路 ID 搜索，打开卡片核对回执或重试。运行浮窗显示目标、步骤、耗时和停止按钮 |
 | 记忆与经验 | 按个人或项目、有效期和使用范围检索。默认仅本机，明确允许后才可用于在线回答 |
 | 技能 | 安装内置市场、GitHub、HTTPS、本地文件和压缩包里的 SKILL.md。受信来源可自动更新，风险变更和合并冲突留待审核。外部技能保留原名，自动生效后增加 self-evolving 标记 |
@@ -55,7 +58,7 @@ open bin/MySkydive.app
 
 [![Qwen3-VL 选择花瓣、配色和光带，JavaScript 实时重绘](docs/media/orbit.gif)](docs/media/openskydive.mp4)
 
-[原速本机录屏](docs/media/openskydive.mp4)来自前身 OpenSkydive。模型逐步选中「9 瓣」「青瓷」「光带」，[Orbit Lab](examples/OrbitLab) 用 JavaScriptCore 实时计算图案。视频保留原版界面。常规桌面操作会移动系统鼠标，演示只接受练习窗口内的点击。项目独立开发，与 OpenAI 无隶属关系，未做功能等价或速度对标认证。
+[原速本机录屏](docs/media/openskydive.mp4)录制于早期的 OpenSkydive 任务面板。模型逐步选中「9 瓣」「青瓷」「光带」，[Orbit Lab](examples/OrbitLab) 用 JavaScriptCore 实时计算图案。视频保留原版界面。常规桌面操作会移动系统鼠标，演示只接受练习窗口内的点击。项目独立开发，与 OpenAI 无隶属关系，未做功能等价或速度对标认证。
 
 ## 验证范围
 
@@ -65,12 +68,12 @@ open bin/MySkydive.app
 - 目前支持按说明复用技能。自动更新使用格式校验、风险规则和保守的逐行合并，不能证明外部技能安全。运行第三方插件的进程仍有普通本机用户权限。
 
 ~~~sh
-npm run build                       # 构建兼容面板和原生助手
+npm run build                       # 构建兼容面板和 bin/compat/OpenSkydive.app
 npm test                            # 队列、记忆、更新、迁移和权限边界
 npm run test:app                    # 先构建完整版，测试临时 HOME 下的启动和巡检
 npm run test:vision                 # 开发环境先运行 npm run setup:local
 npm run pack:compat                 # 保留旧标识的可选 DSH 插件
-bin/MySkydive.app/Contents/Helpers/node scripts/test-compat.mjs
+bin/OpenSkydive.app/Contents/Helpers/node scripts/test-compat.mjs
 ~~~
 
 [产品方案与后续验收目标](docs/plan.md) · [兼容插件与老版手册](docs/compat.md) · [来源及第三方声明](NOTICE.md) · [技术对比](docs/comparison.md) · [GPL v3](LICENSE)

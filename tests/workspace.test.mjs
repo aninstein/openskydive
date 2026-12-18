@@ -12,7 +12,7 @@ import { Personal } from '../src/personal.mjs'
 import { complete, importModel, removeModel } from '../src/model-store.mjs'
 
 function folder(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'myskydive-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'openskydive-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -22,7 +22,7 @@ const source = 'https://example.com/SKILL.md'
 test('read-only migration copies legacy data once and interrupts stale work', (t) => {
   const root = folder(t),
     old = join(root, 'OpenSkydive'),
-    dir = join(root, 'MySkydive')
+    dir = join(old, 'Personal')
   mkdirSync(old)
   const db = new DatabaseSync(join(old, 'personal.sqlite'))
   db.exec(
@@ -61,6 +61,55 @@ test('read-only migration copies legacy data once and interrupts stale work', (t
   q.command({ op: 'remove', id: 'legacy' })
   assert.equal(storage.load().length, 0)
   storage.db.close()
+})
+
+test('personal upgrade prefers MySkydive and preserves traces, skills and plugin profiles', async (t) => {
+  const root = folder(t)
+  const old = join(root, 'MySkydive')
+  const original = join(root, 'OpenSkydive')
+  const dir = join(original, 'Personal')
+  mkdirSync(original)
+  writeFileSync(join(original, 'tasks.json'), '[{"id":"earlier"}]')
+  mkdirSync(old)
+  const history = new History(old)
+  const job = { id: 'latest', state: 'done', trace: [{ seq: 1, phase: 'host' }] }
+  history.save([job])
+  history.db.close()
+  writeFileSync(join(old, 'vision.json'), '{"model":"qwen3-vl:2b-instruct"}')
+  const profile = 'Compatibility/profiles/web'
+  mkdirSync(join(old, profile), { recursive: true })
+  writeFileSync(join(old, profile, 'package.json'), '{}')
+  const skills = new Skills(old)
+  await skills.handle({ op: 'skillMarket', id: 'disk-check' })
+  const current = 'https://raw.githubusercontent.com/aninstein/openskydive/main/market/disk-check/SKILL.md'
+  assert.equal(skills.items[0].source, current)
+  const previous = current.replace('/openskydive/', '/myskydive/')
+  skills.items[0].source = previous
+  skills.install(base, previous)
+  migrate(dir)
+  const copy = new History(dir)
+  assert.deepEqual(copy.load(), [job])
+  copy.db.close()
+  assert.equal(readFileSync(join(dir, 'vision.json'), 'utf8'), '{"model":"qwen3-vl:2b-instruct"}')
+  assert.equal(readFileSync(join(dir, profile, 'package.json'), 'utf8'), '{}')
+  const updated = new Skills(dir)
+  assert.deepEqual(updated.items.map(item => item.source), [current, previous])
+  assert.equal(JSON.parse(readFileSync(skills.index))[0].source, previous)
+  assert.equal(existsSync(join(dir, 'tasks.json')), false)
+  assert.equal(readFileSync(join(original, 'tasks.json'), 'utf8'), '[{"id":"earlier"}]')
+})
+
+test('a failed upgrade leaves no partial data and can be retried', (t) => {
+  const root = folder(t)
+  const old = join(root, 'MySkydive')
+  const dir = join(root, 'OpenSkydive', 'Personal')
+  mkdirSync(old)
+  writeFileSync(join(old, 'model.json'), '{')
+  assert.throws(() => migrate(dir), SyntaxError)
+  assert.equal(existsSync(dir), false)
+  writeFileSync(join(old, 'model.json'), '{}')
+  migrate(dir)
+  assert.equal(readFileSync(join(dir, 'model.json'), 'utf8'), '{}')
 })
 
 test('project, expiry, online scope and selected skill constrain prompt contents', async (t) => {

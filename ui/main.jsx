@@ -2,7 +2,7 @@ import React,{useState,useEffect,useRef} from 'react'
 import {PetStateMachine} from '../src/pet/PetStateMachine'
 import {verbs} from '../src/vision.mjs'
 import {version as clientVersion} from '../package.json'
-import {direct,intent,outcomes,shortcuts} from '../src/intent.mjs'
+import {direct,chatTools,outcomes,shortcuts} from '../src/intent.mjs'
 import {request} from './api'
 import {Icon} from './icons'
 import {Settings} from './Settings'
@@ -30,7 +30,7 @@ function Receipt({job}){
   const q=job.quote
   if(job.result==='quote'&&q)return <small className="os-result">创业板指 399006 · {q.price} 点（{q.change}%） · 腾讯行情 {q.day} {q.time} 北京时间</small>
   if(job.result==='doc-created'&&job.url)return <small className="os-result"><a href={job.url} target="_blank" rel="noreferrer">查看新建的飞书文档 ↗</a></small>
-  if(job.result==='draft')return <small>{outcomes.draft} {intent(job.goal)?.message}</small>
+  if(job.result==='draft')return <small>{outcomes.draft} {chatTools(job.goal)?.message}</small>
   return outcomes[job.result]?<small>{outcomes[job.result]}</small>:null
 }
 
@@ -52,11 +52,11 @@ function Draft({plan,blocked}){
     catch{mark('请选中文字复制')}
   }
   return <div className="os-session">
-    <strong>微信 · 单次权限</strong>
-    <p>默认手动。微信曾出现安全提醒，自动操作仍有风险。内容只在本机预览，不调用模型，不发送消息。</p>
+    <strong>微信 · 可选本机工具</strong>
+    <p>可直接提交上方任务。以下工具只在本机运行，不调用模型，不发送消息。</p>
     {plan.message&&<div>{plan.message} <button onClick={copy}>{copied||'复制草稿'}</button></div>}
     <select aria-label="微信单次权限" disabled={pending} value={permission} onChange={e=>{pick(e.target.value);report(null)}}>
-      <option value="manual">手动处理</option><option value="launch">仅打开微信</option>
+      <option value="manual">选择单次操作</option><option value="launch">仅打开微信</option>
       <option value="view">只读窗口文字</option><option value="draft" disabled={blocked}>填写当前空白输入框</option>
     </select>
     {permission==='draft'&&<input className="os-until" aria-label="微信草稿" maxLength={120} disabled={pending} placeholder="单行草稿，最多 120 字" value={text} onChange={e=>edit(e.target.value)}/>}
@@ -173,9 +173,8 @@ function Launcher({sessionId,navigate,port}) {
   const [listening,record]=useState(false)
   const dialog=useRef(), editor=useRef(), revision=useRef(0), voice=useRef(0)
   const model=data.models.find(m=>m.id===data.model)
-  const suggestion=intent(goal)
-  const manual=['draft','manual'].includes(suggestion?.routine)
-  const plan=direct({goal,mode,until,shortcut})
+  const suggestion=chatTools(goal)
+  const plan=(engine!=='dsh'||shortcut) && direct({goal,mode,until,shortcut})
   const mismatched=data.model && data.version!==clientVersion
   const smart=engine==='dsh'&&!plan
   const toolsOnly=smart&&scope==='tools'
@@ -290,7 +289,7 @@ function Launcher({sessionId,navigate,port}) {
     }
   }
   async function add(text=goal){
-    if(!text.trim()||blocked||manual||mismatched||!ready||disabled||!live.current)return
+    if(!text.trim()||blocked||mismatched||!ready||disabled||!live.current)return
     if(smart)return dispatch(text)
     if(await run('add',{goal:text,mode,shortcut,until:mode==='control'?until:'',model:data.model,remote:engine==='api'&&!plan?remote:null})){
       setGoal('');receipt('');choose(undefined)
@@ -318,8 +317,7 @@ function Launcher({sessionId,navigate,port}) {
       if(heard.action==='add'){
         choose(undefined)
         setGoal([goal,heard.goal].filter(Boolean).join(' '))
-        const spoken=intent(heard.goal)
-        if(!goal&&!until&&!desktop&&!blocked&&!spoken&&ready&&!disabled){
+        if(!goal&&!until&&!desktop&&!blocked&&ready&&!disabled){
           await add(heard.goal)
         }
       }
@@ -363,7 +361,7 @@ function Launcher({sessionId,navigate,port}) {
               </select>}
               <span style={{flex:1}}/>
               <button disabled={busy||!!shortcut} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
-              {manual?null:!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
+              {!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
                 <button className="os-primary" disabled={!goal.trim()||busy||disabled||!ready||blocked||listening||!!mismatched} onClick={()=>add()}>
                   <Icon name={!smart&&(data.held||working)?'plus':'play'}/>{smart?'交给 DSH':data.held||working?'加入队列':'直接执行'}</button>}
             </footer>
@@ -377,9 +375,9 @@ function Launcher({sessionId,navigate,port}) {
             <button className="os-permissions" disabled={busy||listening} onClick={()=>inspect(true)}>权限检查</button>
             <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
           </div>
-          {manual&&<Draft key={goal} plan={suggestion} blocked={data.blocked}/>}
+          {suggestion&&!plan&&<Draft key={goal} plan={suggestion} blocked={data.blocked}/>}
           {shortcut&&<p>快捷工具 · {shortcut==='document'?'使用飞书 CLI 当前账号创建空白文档':'打开东方财富并查询腾讯行情'}。不会调用模型。<button onClick={()=>{choose(undefined);setGoal('')}}>返回视觉规划</button></p>}
-          {!manual&&(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
+          {(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
             <div>{blocked?'DSH 尚未允许请求键鼠控制':actual==='control'?'点击和输入需要 Mac 辅助功能权限':'请允许屏幕录制或辅助功能，才能定位控件'}
               {blocked&&<small>请在「自动电脑操作」的偏好设置中开启键鼠请求。</small>}</div>
             {blocked&&navigate&&<button disabled={listening} onClick={openDSH}>打开 DSH 设置</button>}

@@ -1,5 +1,7 @@
+import {runSearch} from './web-task.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { direct, outcomes } from './intent.mjs'
+import { tutorial } from './tutorial.mjs'
+import { annotationIntent, direct, outcomes, personalPlan, searchTask, lessonPlan, webContinuation } from './intent.mjs'
 import { runRoutine } from './routines.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -9,12 +11,14 @@ import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, ready, prepare } from './ollama.mjs'
 import { market,catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
+import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
-export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false, onAnswer, trace) {
-  const plan=direct(job)
-  if (plan && ['draft','manual'].includes(plan.routine))return runRoutine(plan,null,signal)
-  if (!plan && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
+export async function runDesktop(job, signal, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
+  const search=submitted && !job.remote && !job.duplex && job.kind==="conversation" && job.mode==="control" && searchTask(job.goal)
+  const lesson=!annotationIntent(job.goal) && !search && submitted && !job.remote && !job.duplex && job.kind==='conversation' && lessonPlan(job.goal)
+  const plan=lesson||search?null:submitted?personalPlan(job):direct(job)
+  if (!plan && !search && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
   const bridge = new Bridge()
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
@@ -25,14 +29,32 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
     return bridge.send(start && submitted ? {...request, submitted:true} : request, combined)
   }
   try {
+    if(job.duplex && submitted && !job.remote && job.mode==='control') {
+      attach(bridge)
+      return await withModel(combined,api=>runDuplex(api,bridge,send,job,combined,progress,trace))
+    }
     let answer
     const activity=async fields=>{
       if(fields.note.startsWith('模型反馈'))answer=fields.note
       await send({op:'activity',...fields})
     }
-    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity,onAnswer,trace},combined,progress)
-    const result=plan?await runRoutine(plan,send,combined):job.remote?await run(null):await withModel(combined,run)
-    const note=answer||outcomes[result.status]||'任务已结束'
+    const follow=submitted && !job.remote && job.mode==='control' && !plan && !lesson && webContinuation(job.goal)
+    const run=api=>runLocal(api,send,{...job,...(follow&&{goal:follow.remaining,navigate:follow.page}),
+      rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
+    const launching = ['wechat','application','webpage','calculator'].includes(plan?.routine)
+    if (launching) trace('act',{step:1,action:'open'})
+    let result
+    if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
+    else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
+    else if(plan)result=await runRoutine(plan,send,combined)
+    else result=job.remote?await run(null):await withModel(combined,run)
+    if((search||lesson) && result.answer)onAnswer?.(result.answer)
+    if (launching) {
+      if (result.completed>0) progress(result.completed,'open')
+      if(result.answer)onAnswer?.(result.answer)
+      trace('verify',{step:1,completed:result.completed,interrupted:!['opened','navigated','calculated'].includes(result.status)})
+    }
+    const note=result.answer||answer||outcomes[result.status]||'任务已结束'
     if(!combined.aborted){
       try {
         await activity({step:result.completed,limit:job.limit,engine:plan?'快捷工具':job.remote?.model??catalog.find(m=>m.id===job.model)?.name??job.model,note})
@@ -47,9 +69,9 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
 export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace } = {}) {
   const ui = transport ?? spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
-  const dir = join(homedir(),'Library/Application Support',Personal?'MySkydive':'dsh-openskydive')
+  const dir = join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Personal':'dsh-openskydive')
   const settings = join(dir,'model.json')
-  let personal
+  let personal, liveBridge
   let queue
   let preparing = false
   const write = message => {
@@ -57,7 +79,10 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   }
   const workspace=Workspace?new Workspace(dir,write,lifetime.signal):null
   let model = demo ? defaultModel : selectedModel(settings)
-  const update = (state, error = '') => write({ ...state, error, ready: ready(model), model, models:(workspace?market:catalog).map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
+  const update = (state, error = '') => {
+    personal?.desktopUpdate?.(state.jobs)
+    write({ ...state, error, ready: ready(model), model, models:(workspace?market:catalog).map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
+  }
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
@@ -79,12 +104,39 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         queue = new TaskQueue({
           storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
           run: demo?.run ?? ((job,signal,progress,trace) => job.execution ? workspace.execute(job,signal,progress,trace) : runDesktop(job,signal,progress,blocked,!!Personal,
-            Personal ? answer=>{job.answer=answer} : undefined,trace)), update
+            Personal ? answer=>{job.answer=answer} : undefined,trace,lesson=>write({lesson}),bridge=>{liveBridge=bridge})), update
         })
-        if(Personal)personal=new Personal(dir,write,()=>queue.jobs)
+        if(Personal){
+          personal=new Personal(dir,write,()=>queue.jobs)
+          personal.interrupt=async()=>{
+            for(const queued of queue.jobs.filter(j=>j.state==='queued' && personal.pending.has(j.id)))queue.command({op:'cancel',id:queued.id})
+            const current=queue.jobs.find(j=>j.state==='running' && personal.pending.has(j.id))
+            if(current){
+              queue.command({op:'cancel',id:current.id})
+              await queue.idle
+            }
+          }
+          personal.desktop=goal=>{
+            if(blocked())return {error:'系统输入已禁用'}
+            if(queue.held)return {error:'任务队列已暂停，请在任务看板继续'}
+            if(queue.active && !queue.jobs.some(j=>j.state==='running' && personal.pending.has(j.id)))return {error:'桌面正在执行其他任务'}
+            const lesson=lessonPlan(goal)
+            const mode=annotationIntent(goal)?'guide':searchTask(goal)?'control':lesson?(lesson.demo?'control':'guide'):
+              /^(?:请|帮我)?(?:读一下屏幕|看看屏幕)/u.test(goal)?'read':'control'
+            const modelID=workspace?.vision??model
+            if(!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
+            // A chat model selection does not authorize sending screen data to it.
+            return {id:queue.add({goal,mode,model:modelID,kind:'conversation'})}
+          }
+        }
         if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
+      } else if(personal && command.op==='liveText'){
+        if(!liveBridge?.liveText(command.text))refresh('请在实时协作开始或继续后再发送')
+      } else if(personal && command.op==='interruptChat'){
+        await personal.handle({op:'stopChat'})
+        await personal.interrupt()
       } else if(workspace && /^(skill|plugin|model|environment|ask)/.test(command.op) && (await workspace.handle(command))!==false) {
         return
       } else if(personal && ['ask','clearChat','remember','forget','editMemory','stopChat'].includes(command.op)) {
@@ -100,9 +152,16 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         try { await prepare(lifetime.signal, undefined, model) }
         finally { preparing = false; refresh() }
       } else if (queue && !demo) {
+        if (command.op==='duplex' && Personal && workspace && !blocked()) {
+          if (!ready(workspace.vision)) return refresh('请先准备本地视觉模型')
+          if (queue.active || queue.held) return refresh('请先结束当前任务并解除队列暂停')
+          queue.startLive(workspace.vision)
+          return
+        }
         if (command.op === 'add') {
           const vision=workspace?.vision??model
           if (!direct(command) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
+          if(Personal)command.kind='conversation'
           command.model = vision
         }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')

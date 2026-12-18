@@ -1,10 +1,9 @@
 import { join } from 'node:path'
-import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { Skills, History, migrate, readPackage, parseSkill } from './library.mjs'
 import { environment, PluginHost, runtime } from './runtimes.mjs'
 import { market, defaultModel, selectedModel, selectModel } from './models.mjs'
-import { verifyModel, uninstallModel, ready, prepare } from './ollama.mjs'
+import { verifyModel, uninstallModel, ready, prepare, directory as ollamaDirectory } from './ollama.mjs'
 
 const actions = {
   health: '运行状态',
@@ -52,7 +51,7 @@ export class Workspace {
     try {
       this.busy = '准备本机推理引擎'
       this.publish()
-      await runtime('ollama', join(homedir(), 'Library/Caches/MySkydive/ollama-0.40.23'))
+      await runtime('ollama', ollamaDirectory)
       const seed = existsSync(new URL('../seed', import.meta.url))
       if (seed && !ready(defaultModel) && !existsSync(join(this.dir, 'setup-complete'))) {
         await this.download(defaultModel)

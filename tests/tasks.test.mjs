@@ -4,6 +4,9 @@ import { mkdtempSync, statSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TaskQueue } from '../src/tasks.mjs'
+import { launchAssistant } from '../src/assistant.mjs'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 
 const update = () => {}
 const success = { status:'matched', completed:1 }
@@ -76,4 +79,37 @@ test('a model assertion alone requires user review', async () => {
   q.add({goal:'another manual request'})
   await q.idle
   assert.equal(q.jobs[1].state,'review')
+})
+
+test('native exit cancels the active helper and closes without starting pending work', { timeout: 3000 }, async () => {
+  const ui = new EventEmitter()
+  ui.stdout = new PassThrough()
+  ui.stdin = new PassThrough()
+  const running = Promise.withResolvers()
+  let queue
+  const app = launchAssistant({
+    transport: ui,
+    demo: {
+      start(q) {
+        queue = q
+        q.add({ goal: 'active' })
+        q.add({ goal: 'pending' })
+      },
+      run(job, signal) {
+        assert.equal(job.goal, 'active')
+        running.resolve()
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      },
+    },
+  })
+  ui.stdout.write('{"op":"ready"}\n')
+  await app.started
+  await running.promise
+  ui.stdout.end()
+  ui.emit('close')
+  await app.closed
+  assert.equal(queue.active, undefined)
+  assert.deepEqual(queue.jobs.map(j => j.state), ['cancelled', 'queued'])
 })

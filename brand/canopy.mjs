@@ -210,7 +210,7 @@ export function vector(theme, { tile = false, moving = false, frame = frames[0] 
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="' +
     box +
-    '">\n  <title>MySkydive</title>\n' +
+    '">\n  <title>OpenSkydive</title>\n' +
     (tile ? '  <rect x="-11" y="-11" width="124" height="124" rx="28" fill="' + background + '"/>\n' : '') +
     render(palettes[theme], frame, moving) +
     '\n</svg>\n'

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { intent } from './intent.mjs'
 import { checkModel } from './models.mjs'
 
 // Permissions live in this host instance, never in the transcript or on disk.
@@ -10,10 +9,10 @@ export class Cooperation {
 
   prepare({client,sessionId,goal,kind='long',mode,model,until='',desktop='',receiver}) {
     if (!client || typeof sessionId!=='string'||!sessionId||sessionId.length>256 ||
-        typeof goal!=='string'||!goal.trim()||goal.length>1500||intent(goal)||
+        typeof goal!=='string'||!goal.trim()||goal.length>1500||
         !['short','long'].includes(kind)||!['tools','read','control'].includes(mode)||
         typeof until!=='string'||until.length>160||typeof desktop!=='string'||desktop.length>1500||
-        intent(desktop)||typeof receiver!=='string'||receiver.length>240) throw Error('请检查会话和任务内容')
+        typeof receiver!=='string'||receiver.length>240) throw Error('请检查会话和任务内容')
     this.prune()
     if(this.records.size>=100){
       const old=[...this.records.values()].find(j=>['expired','stopped','ended','error'].includes(j.phase))

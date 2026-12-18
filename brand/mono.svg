@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-3 -3 108 108">
-  <title>MySkydive</title>
+  <title>OpenSkydive</title>
   <g transform="translate(0 0)">
     <g transform="rotate(-14 50 50)">
       <path id="left" fill="#16191D" d="M3 71 C3 48 16 29 36 22 Q40 21 37 25 C29 34 25 47 25 60 Q25 65 21 65 C16 65 12 69 8 74 Q3 80 3 71 Z"/>

@@ -40,7 +40,7 @@ enum Vault {
   static func query(_ id: UUID) -> JSON {
     [
       kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: id.uuidString,
-      kSecAttrService as String: "io.github.aninstein.myskydive.credentials",
+      kSecAttrService as String: "io.github.aninstein.openskydive.personal.credentials",
     ]
   }
   static func save(_ id: UUID, _ secret: String) throws {
@@ -103,12 +103,20 @@ final class Accounts: ObservableObject {
     }
     prepare(profile, action: e.action, retry: job)
   }
-  private let key = "myskydive.accounts"
+  private let key = "openskydive.accounts"
   init() {
-    if let bytes = UserDefaults.standard.data(forKey: key),
+    guard isPersonalApp else { return }
+    let defaults = UserDefaults.standard
+    let current = defaults.data(forKey: key)
+    // Import account metadata once. Credentials remain in the original app's Keychain.
+    if let bytes = current ?? defaults.persistentDomain(forName: "io.github.aninstein.myskydive")?["myskydive.accounts"] as? Data,
       let records = try? JSONDecoder().decode([Account].self, from: bytes)
     {
       items = records
+      if current == nil {
+        persist()
+        if !items.isEmpty { status = "已导入旧版账号，请重新绑定凭据或登录网站" }
+      }
     }
   }
   func persist() { UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key) }
@@ -369,7 +377,7 @@ struct AccountsView: View {
     }
     do {
       let path = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "MySkydive-" + UUID().uuidString + ".command")
+        "OpenSkydive-" + UUID().uuidString + ".command")
       let script = "#!/bin/sh\n/bin/rm -f \"$0\"\nexec /usr/bin/kinit '" + profile.principal + "'\n"
       try script.write(to: path, atomically: true, encoding: .utf8)
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)

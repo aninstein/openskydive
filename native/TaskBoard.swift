@@ -230,7 +230,7 @@ private struct TraceSheet: View {
               selected = nil
               model.emit("remove", id: job.id)
             }
-            if isPersonalApp {
+            if isPersonalApp && job.duplex != true {
               Button("沉淀技能") {
                 selected = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -246,13 +246,13 @@ private struct TraceSheet: View {
                 }
               }
             }
-            if job.execution == nil {
+            if job.execution == nil && job.duplex != true {
               Button("重新执行") {
                 selected = nil
                 model.emit("retry", id: job.id)
                 if !model.data.held && model.running == nil { model.hide() }
               }
-            } else {
+            } else if job.execution != nil {
               Button((job.failedHosts ?? []).isEmpty ? "重新授权" : "重试失败目标") {
                 selected = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

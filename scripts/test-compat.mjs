@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { PluginHost } from '../src/runtimes.mjs'
-const root = await mkdtemp(join(tmpdir(), 'mysky-host-'))
-const host = new PluginHost(root, () => {}, resolve('bin/MySkydive.app/Contents/Resources'))
+const root = await mkdtemp(join(tmpdir(), 'openskydive-host-'))
+const host = new PluginHost(root, () => {}, resolve('bin/OpenSkydive.app/Contents/Resources'))
 const name = 'dsh-openskydive'
 const pkg = resolve(process.argv[2] ?? name + '-1.0.1.tgz')
 try {

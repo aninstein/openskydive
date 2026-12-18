@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-export const executable = fileURLToPath(new URL(import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') ? '../../MacOS/MySkydive' : '../bin/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
+export const executable = fileURLToPath(new URL(import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') ? '../../MacOS/OpenSkydive' : '../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {
   const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })
@@ -12,6 +12,9 @@ export async function doctor(signal) {
 
 // A single outstanding request keeps the native process and the model in lockstep.
 export class Bridge {
+  // A takeover can arrive between requests, even during Ollama inference.
+  // A new frame after resume creates a new cancellation scope.
+  turn = new AbortController()
   constructor(command = executable, args = command === executable ? ['--service'] : []) {
     const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => child.once('close', () => {
@@ -28,6 +31,16 @@ export class Bridge {
     createInterface({ input: child.stdout }).on('line', line => {
       try {
         const data = JSON.parse(line)
+        if (data.event && this.onLive && ['video','onset','speech','pause','resume','end'].includes(data.event)) {
+          if(data.event==='pause'||data.event==='resume')this.livePaused=data.event==='pause'
+          this.onLive(data)
+          return
+        }
+        if (data.event === 'takeover' || data.event === 'sceneChanged') {
+          this.turn.abort(data.event)
+          return
+        }
+        if (data.frame && this.turn.signal.aborted) this.turn = new AbortController()
         if (typeof data.partial === 'string') return this.pending?.partial?.(data.partial)
         if (data.error) this.pending?.reject(new Error(data.error))
         else this.pending?.resolve(data)
@@ -35,6 +48,12 @@ export class Bridge {
         fail(new Error('OpenSkydive 原生助手返回了无效数据'))
       }
     })
+  }
+
+  liveText(text) {
+    if(!this.onLive || this.livePaused || this.ended || this.stopping)return false
+    this.child.stdin.write(JSON.stringify({op:'liveText',goal:text})+'\n')
+    return true
   }
 
   async send(request, signal, partial) {

@@ -54,7 +54,9 @@ test('the model cannot grant itself desktop access or reuse another session or t
   newTicket(c)
   c.finish({agent,turn:1},'ended')
   assert.throws(()=>c.take(agent))
-  assert.throws(()=>c.prepare({...fields,desktop:'打开微信'}))
+  newTicket(c,{mode:'control',goal:'打开微信',desktop:'打开微信'})
+  assert.equal(c.take(agent).desktop,'打开微信')
+  assert.throws(()=>c.take(agent))
 })
 
 test('cancelled and expired grants do not activate',()=>{
@@ -111,7 +113,7 @@ test('read-only mode rejects even a model returning a valid click',async()=>{
   assert.equal(result.completed,0)
 })
 
-test('WeChat has no send operation and no model-driven approval',async()=>{
+test('optional WeChat panel tools still require explicit confirmation',async()=>{
   const requests=[]
   const board=new EmbeddedBoard({file:null,connect:()=>({send:req=>requests.push(req),stop(){}})})
   const run=opts=>board.handle({client:'fake',op:'chatAccess',...opts})

@@ -88,7 +88,7 @@ def run_linux(profile, action, secret, local=False):
             raise ValueError("当前票据与绑定身份不符，请重新进行 kinit")
     if not local and not kerberos and not secret:
         raise ValueError("缺少 SSH 凭据")
-    with tempfile.TemporaryDirectory(prefix="mysky-run-") as folder:
+    with tempfile.TemporaryDirectory(prefix="openskydive-run-") as folder:
         root = Path(folder)
         env = {
             k: v

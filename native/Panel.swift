@@ -31,10 +31,45 @@ final class Controls: NSObject {
     let originalGoal: String
     var approved = false
     var paused = false
+    var generation = 0
+    var onPause: (() -> Void)?
+    var onResume: ((String) -> Void)?
+    var onEnd: (() -> Void)?
+    var liveCheck: (() throws -> Void)?
+    var commandEpoch: Int?
+    let announce = NSButton(checkboxWithTitle:"语音反馈",target:nil,action:nil)
+    func configureLive() {
+        enableInteraction(control:true)
+        speak.isHidden = true
+        headline.stringValue = "实时协作 · 本机收音与看屏"
+        phase.stringValue = "正在听 · 本机视觉"
+        announce.state = .off
+        announce.toolTip = "本机分段朗读看屏回答和执行反馈，建议佩戴耳机"
+        review.title = "确认"
+        speed.setLabel("常",forSegment:1)
+        extras?.insertArrangedSubview(announce,at:2)
+        status.toolTip = "说出新目标可打断。暂停会关闭麦克风和看屏。"
+    }
+    func cancelPreview() {
+        if previewing { previewing=false; primary.title="暂停" }
+    }
+    func pauseLive() {
+        guard !paused else { return }
+        cancelPreview()
+        pauseForCorrection(focus:false)
+    }
+    private let speak = NSButton()
+    private let correction = VoiceInput()
+    private var arbiter = InputArbiter(tolerance: .assistive)
+    private var takeoverMonitor: Any?
     var feedback: String?
     var previewing = false
     var lastEscape: TimeInterval = -1
+    let pointer=AgentCursor()
     var marker: NSPanel?
+    var demoPoint: CGPoint?
+    var visibleControls: [CGRect] = []
+    var coaching=false, lessonNext=false
     var monitor: Any?
     var lastActivity = ProcessInfo.processInfo.systemUptime
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
@@ -49,7 +84,7 @@ final class Controls: NSObject {
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let title = NSTextField(labelWithString: control ? "MySkydive   ·   操作桌面" : "MySkydive   ·   仅指引")
+        let title = NSTextField(labelWithString: control ? "OpenSkydive   ·   操作桌面" : "OpenSkydive   ·   仅指引")
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         let stop = NSButton(title: "停止", target: self, action: #selector(stopNow))
         stop.hasDestructiveAction = true
@@ -82,7 +117,13 @@ final class Controls: NSObject {
         details.isHidden = !submitted || shortcut != nil
         let logo = NSImageView(image:Brand.menu)
         logo.contentTintColor = .systemBlue
-        let row = NSStackView(views: [logo, submitted ? phase : title, NSView(), details, primary, stop])
+        speak.image = NSImage(systemSymbolName:"mic.fill", accessibilityDescription:"语音纠正")
+        speak.toolTip = "暂停并在本机听写新指令"
+        speak.isBordered = false
+        speak.isHidden = true
+        speak.target = self
+        speak.action = #selector(dictate)
+        let row = NSStackView(views: [logo, submitted ? phase : title, NSView(), speak, details, primary, stop])
         let options = NSStackView(views: [speed, review, NSView(), NSTextField(labelWithString: "双按 Esc 停止")])
         status.maximumNumberOfLines = 0
         status.lineBreakMode = .byWordWrapping
@@ -130,7 +171,7 @@ final class Controls: NSObject {
         for view in [row, headline, task, status, meter, options, edit] as [NSView] {
             view.widthAnchor.constraint(equalToConstant: 360).isActive = true
         }
-        panel.title = "MySkydive"
+        panel.title = "OpenSkydive"
         panel.isReleasedWhenClosed = false
         panel.contentView = stack
         panel.setContentSize(stack.fittingSize)
@@ -145,6 +186,70 @@ final class Controls: NSObject {
                 if let self, ProcessInfo.processInfo.systemUptime - self.lastActivity > 180 { self.stopNow() }
             }
         }
+    }
+
+    func enableInteraction(control: Bool) {
+        speak.isHidden = false
+        guard control else { return }
+        takeoverMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.mouseMoved,.leftMouseDown,.rightMouseDown,.otherMouseDown,
+                       .leftMouseDragged,.rightMouseDragged,.scrollWheel,.keyDown]
+        ) { [weak self] event in
+            guard let self, !self.paused, !self.previewing, !self.coaching, let cg = event.cgEvent else { return }
+            if self.liveCheck != nil && self.commandEpoch == nil {
+                // Normal navigation is expected while the agent only watches.
+                return
+            }
+            let kind: ObservedInput.Kind
+            switch event.type {
+            case .keyDown: kind = .keyDown
+            case .mouseMoved: kind = .mouseMove
+            case .leftMouseDragged,.rightMouseDragged: kind = .mouseDrag
+            case .scrollWheel: kind = .scroll
+            default: kind = .mouseDown
+            }
+            // No key contents are retained. Double Escape uses the existing monitor.
+            let input = ObservedInput(kind:kind, userData:cg.getIntegerValueField(.eventSourceUserData),
+                                      time:event.timestamp, x:cg.location.x, y:cg.location.y)
+            if self.arbiter.observe(input, agentBusy:true) == .interrupt {
+                self.pauseForCorrection(focus:false)
+            }
+        }
+    }
+
+    private func pauseForCorrection(focus: Bool) {
+        clearAnnotation()
+        pointer.hide()
+        paused = true
+        generation += 1
+        onPause?()
+        primary.title = "继续"
+        edit.isHidden = false
+        show("")
+        if focus {
+            panel.makeKey()
+            panel.makeFirstResponder(edit)
+        }
+    }
+
+    @objc private func dictate() {
+        guard !previewing else { return }
+        if !paused { pauseForCorrection(focus:false) }
+        correction.changed = { [weak self] text, error in
+            guard let self, self.paused else { return }
+            self.status.stringValue = text ?? (error.isEmpty ? "已暂停 · 可修改指令" : error)
+        }
+        correction.submit = { [weak self] intent in
+            guard let self, self.paused else { return }
+            switch intent {
+            case .stop: self.stopNow()
+            case let .task(text,_):
+                self.edit.stringValue = text
+                self.submit()
+            default: self.show("")
+            }
+        }
+        correction.toggle()
     }
 
     @objc func expand() {
@@ -173,7 +278,16 @@ final class Controls: NSObject {
         lastEscape = event.timestamp
     }
 
-    @objc func stopNow() { terminateHelper() }
+    @objc func stopNow() {
+        clearAnnotation()
+        pointer.hide()
+        if let onEnd {
+            onEnd()
+            panel.orderOut(nil)
+            return
+        }
+        terminateHelper()
+    }
 
     @objc func toggle() {
         lastActivity = ProcessInfo.processInfo.systemUptime
@@ -194,12 +308,7 @@ final class Controls: NSObject {
             panel.resignKey()
             approved = true
         } else if !paused {
-            paused = true
-            primary.title = "继续"
-            edit.isHidden = false
-            show("已暂停 · 修改任务后按回车，或直接继续")
-            panel.makeKey()
-            panel.makeFirstResponder(edit)
+            pauseForCorrection(focus:true)
             return
         } else {
             submit()
@@ -211,6 +320,7 @@ final class Controls: NSObject {
 
     @objc func submit() {
         guard paused else { return }
+        correction.cancel()
         feedback = String(edit.stringValue.prefix(500))
         if let feedback,!feedback.isEmpty {
             headline.stringValue = feedback
@@ -222,23 +332,31 @@ final class Controls: NSObject {
         paused = false
         primary.title = "暂停"
         show("已继续 · 等待最新画面")
+        if let onResume {
+            let note=feedback ?? ""
+            feedback=nil
+            onResume(note)
+        }
     }
 
     func show(_ message: String) {
         if !paused { status.stringValue = message }
-        else { status.stringValue = "已暂停 · 可输入或听写新指令" }
+        else { status.stringValue = liveCheck == nil ? "已暂停 · 可输入或听写新指令" : "已暂停收音与看屏 · 点继续后说出新指令" }
         let top = panel.frame.maxY
         panel.setContentSize(panel.contentView!.fittingSize)
         panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
     }
 
     func check() async throws {
+        try liveCheck?()
         while paused { try await Task.sleep(for: .milliseconds(50)) }
         if feedback != nil { throw Failure("用户已接管，请重新观察") }
     }
 
     func confirm(_ summary: String) async throws {
         guard review.state == .on else { return }
+        speak.isEnabled = false
+        defer { speak.isEnabled = true }
         previewing = true
         primary.title = "执行"
         guard summary.count <= 400 && summary.components(separatedBy: .newlines).count <= 10 else {
@@ -253,37 +371,5 @@ final class Controls: NSObject {
 
     func covers(_ point: CGPoint) -> Bool {
         panel.frame.contains(CGPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y))
-    }
-
-    func mark(_ point: CGPoint, label: String, seconds: Double) {
-        marker?.orderOut(nil)
-        let rect = CGRect(x: point.x - 140, y: CGDisplayBounds(CGMainDisplayID()).height - point.y - 64, width: 280, height: 128)
-        let window = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.level = .statusBar
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.ignoresMouseEvents = true
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hidesOnDeactivate = false
-        let dot = NSView(frame: CGRect(x: 123, y: 47, width: 34, height: 34))
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 17
-        dot.layer?.borderWidth = 3
-        dot.layer?.borderColor = NSColor.systemOrange.cgColor
-        dot.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.18).cgColor
-        window.contentView?.addSubview(dot)
-        if !label.isEmpty {
-            let caption = NSTextField(labelWithString: "  " + label + "  ")
-            caption.font = .boldSystemFont(ofSize: 14)
-            caption.textColor = .white
-            caption.drawsBackground = true
-            caption.backgroundColor = .black
-            caption.sizeToFit()
-            caption.frame.origin = CGPoint(x: max(0, 140-caption.frame.width/2), y: point.y < 60 ? 16 : 92)
-            window.contentView?.addSubview(caption)
-        }
-        marker = window
-        window.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak window] in window?.orderOut(nil) }
     }
 }

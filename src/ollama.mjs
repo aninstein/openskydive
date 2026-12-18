@@ -18,9 +18,9 @@ const digest = 'db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed
 const previous = join(homedir(), 'Library/Caches/dsh-spacedive')
 const bundled = import.meta.url.endsWith('/Contents/Resources/src/ollama.mjs')
 const resources=fileURLToPath(new URL('../',import.meta.url))
-const cache = bundled ? join(homedir(),'Library/Caches/MySkydive') : existsSync(join(previous, 'ollama-' + version, 'ollama'))
+const cache = bundled ? join(homedir(),'Library/Caches/OpenSkydive/Personal') : existsSync(join(previous, 'ollama-' + version, 'ollama'))
   ? previous : join(homedir(), 'Library/Caches/dsh-openskydive')
-const directory = join(bundled && existsSync(join(resources,'ollama-'+version)) ? resources : cache, 'ollama-' + version)
+export const directory = join(bundled && existsSync(join(resources,'ollama-'+version)) ? resources : cache, 'ollama-' + version)
 const binary = join(directory, 'ollama')
 const modelDir = join(cache, 'models')
 export const model = defaultModel // Reproducible Orbit Lab demo.
@@ -70,11 +70,11 @@ export async function withModel(signal, work) {
     proc.on('error', () => { exited = true })
     proc.once('close', () => { exited = true; resolve() })
   })
-  async function api(path, body) {
+  async function api(path, body, turn) {
     signal.throwIfAborted()
     if (exited) throw new Error('本地推理进程已退出')
     const res = await fetch('http://' + host + '/api/' + path, {
-      signal, redirect: 'error', method: body ? 'POST' : 'GET',
+      signal: turn ? AbortSignal.any([signal,turn]) : signal, redirect: 'error', method: body ? 'POST' : 'GET',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     })
     if (!res.ok) throw new Error('本地推理请求失败 HTTP ' + res.status)
@@ -116,7 +116,9 @@ export async function prepare(signal, progress = () => {}, model = selectedModel
   await mkdir(cache,{recursive:true,mode:0o700})
   await install(signal)
   if(bundled && !ready(model)){
-    for(const source of [join(previous,'models'),join(homedir(),'Library/Caches/dsh-openskydive/models'),join(resources,'seed')]){
+    const sources = ['MySkydive', 'OpenSkydive', 'dsh-spacedive', 'dsh-openskydive']
+      .map(name => join(homedir(), 'Library/Caches', name, 'models'))
+    for (const source of [...sources, join(resources, 'seed')]) {
       if(!complete(source,model))continue
       try {await importModel(source,modelDir,model,signal,status=>progress({status}));break}
       catch(error){signal.throwIfAborted();if(source===join(resources,'seed'))throw error}

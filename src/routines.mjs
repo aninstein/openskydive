@@ -56,7 +56,6 @@ export async function createDocument(signal, invoke=exec){
 
 export async function runRoutine(plan,send,signal,{create=createDocument,read=market}={}){
   signal.throwIfAborted()
-  if(['manual','draft'].includes(plan.routine))return {status:plan.routine,completed:0}
   const reply=await send({op:'routine',...plan})
   if(reply.status!=='opened')return reply
   signal.throwIfAborted()

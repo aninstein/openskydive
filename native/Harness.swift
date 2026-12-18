@@ -45,13 +45,23 @@ struct Note: Identifiable {
 
 struct SideMenu: View {
   @ObservedObject var model: AssistantModel
+  @State private var hoveringQuit = false
+  private var screenTitle: String { model.fullScreen ? "退出全屏" : "进入全屏" }
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
-      HStack(spacing: 10) {
-        Logo(size: 26)
-        if !model.compact { Text("MySkydive").font(.system(size: 17, weight: .medium)) }
-        Spacer()
-      }.padding(.leading, 12).padding(.bottom, 20)
+      HStack(spacing: 6) {
+        if !model.compact {
+          Logo(size: 26)
+          Text("OpenSkydive").font(.system(size: 16, weight: .medium))
+            .lineLimit(1).minimumScaleFactor(0.85)
+          Spacer(minLength: 0)
+        }
+        Button(action: model.toggleFullScreen) {
+          Image(systemName: model.fullScreen
+            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            .frame(width: 30, height: 30).contentShape(Rectangle())
+        }.help(screenTitle + "  ⌃⌘F").accessibilityLabel(screenTitle)
+      }.padding(.leading, 8).padding(.bottom, 16)
       nav("chat", "对话", "bubble.left")
       nav("tasks", "任务看板", "rectangle.split.3x1")
       nav("models", "模型", "cube")
@@ -79,13 +89,18 @@ struct SideMenu: View {
         Text(j.trace?.last?.title ?? "执行中").foregroundStyle(lime).padding(.horizontal, 12)
       }
       nav("settings", "设置", "gearshape")
-      if !model.compact {
-        Button {
-          model.emit("quit")
-        } label: {
-          Label("退出 MySkydive", systemImage: "power")
-        }.padding(.horizontal, 12).padding(.vertical, 7).foregroundStyle(faded)
-      }
+      Button {
+        NSApp.terminate(nil)
+      } label: {
+        HStack(spacing: 11) {
+          Image(systemName: "power").frame(width: 19)
+          if !model.compact { Text("退出 OpenSkydive") }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
+          .foregroundStyle(hoveringQuit ? Color.primary : faded)
+          .background(hoveringQuit ? rule : .clear, in: RoundedRectangle(cornerRadius: 8))
+          .contentShape(Rectangle())
+      }.onHover { hoveringQuit = $0 }
+        .help("退出 OpenSkydive  ⌘Q").accessibilityLabel("退出 OpenSkydive")
     }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, 20)
       .frame(width: model.compact ? 70 : 208).background(rail)
   }
@@ -273,14 +288,14 @@ struct HarnessView: View {
         Button("在 Finder 中查看") {
           NSWorkspace.shared.open(
             FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-              "Library/Application Support/MySkydive"))
+              "Library/Application Support/OpenSkydive/Personal"))
         }
       }
       Divider()
       title(
-        "MySkydive " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
+        "OpenSkydive " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
         "Apple Silicon · 原生桌面助理")
-      Link("项目与更新 ↗", destination: URL(string: "https://github.com/aninstein/myskydive")!)
+      Link("项目与更新 ↗", destination: URL(string: "https://github.com/aninstein/openskydive")!)
     }
   }
   var models: some View {
