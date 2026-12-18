@@ -14,6 +14,12 @@
 
 ![在 Erupt 原生数据字典中新增并保存记录](media/erupt.gif)
 
+## LiveClick 鼠标挑战
+
+[播放 411 分实录](media/liveclick.mp4) · [结算截图](media/liveclick-result.png) · [本地运行和计分规则](../examples/LiveClick/README.md)
+
+10 道题共 60 秒，包含纯文字题和按衣服颜色找玩偶的题目。本次由 Qwen3-VL 4B 选择点击策略，专用视觉控制器根据屏幕图像定位并点击目标。录屏保留了鼠标轨迹和游戏结算页。
+
 ## 浏览器操作
 
 **[用两条指令分别查找 SwiftUI 和 Python 文档 · 32 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)**

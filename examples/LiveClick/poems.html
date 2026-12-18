@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LiveClick · Chinese characters</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="game.css" />
+    <style>
+      body {
+        height: auto;
+        overflow: auto;
+        padding: clamp(26px, 4vw, 60px);
+        text-align: center;
+      }
+      body::after {
+        display: none;
+      }
+      nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: auto;
+        max-width: 1300px;
+      }
+      nav a {
+        font-weight: 650;
+        text-decoration: none;
+      }
+      article {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3vw;
+        margin: 3vw auto;
+      }
+      section {
+        padding: 2.5vw 1.4vw;
+        background: #fffef9;
+        border-radius: 30px;
+        box-shadow: 0 4px 0 #ecddc2;
+        outline: 2px dashed #eedfc5;
+        outline-offset: -10px;
+      }
+      h2 {
+        font-size: clamp(20px, 2vw, 36px);
+        margin: 0;
+      }
+      p {
+        color: #97735a;
+        margin: 0.45em 0 1.25em;
+        font-size: clamp(14px, 1.25vw, 21px);
+      }
+      .line {
+        display: flex;
+        justify-content: center;
+        margin: 0.8vw 0;
+        gap: 0.4vw;
+      }
+      .line .sprite {
+        width: 4.2vw;
+        filter: drop-shadow(0 2px 1px #6022001a);
+      }
+      @media (max-width: 800px) {
+        article {
+          flex-direction: column;
+          gap: 30px;
+          margin: 32px 0;
+        }
+        section {
+          padding: 28px 16px;
+          width: 100%;
+          max-width: 500px;
+        }
+        .line {
+          gap: 1vw;
+          margin: 2vw 0;
+        }
+        .line .sprite {
+          width: min(9.5vw, 52px);
+        }
+        nav {
+          font-size: 14px;
+        }
+      }
+      @media print {
+        nav {
+          display: none;
+        }
+        * {
+          print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav><a href="index.html">‹ Back to LiveClick</a><b></b></nav>
+    <article lang="zh-CN"></article>
+    <script src="language.js"></script>
+    <script src="poems.js"></script>
+    <script>
+      document.querySelector('nav b').textContent = t(
+        hanzi.length + ' Chinese characters',
+        '古诗字库 · ' + hanzi.length + ' 字'
+      )
+      document.querySelector('nav a').href = 'index.html' + langQuery
+      if (!en) {
+        document.title = 'LiveClick · 古诗字库'
+        document.querySelector('nav a').textContent = '‹ 返回测试'
+      }
+      for (const { name, author, lines } of poems) {
+        const section = document.createElement('section')
+        section.innerHTML = '<h2>' + name + '</h2><p>唐 · ' + author + '</p>'
+        for (const line of lines) {
+          const row = document.createElement('div')
+          row.className = 'line'
+          for (const c of line) {
+            const i = hanzi.indexOf(c)
+            const letter = document.createElement('span')
+            letter.className = 'sprite hanzi'
+            letter.style.cssText = '--x:' + (i % 10) + ';--y:' + Math.floor(i / 10)
+            letter.setAttribute('role', 'img')
+            letter.setAttribute('aria-label', c)
+            row.append(letter)
+          }
+          section.append(row)
+        }
+        document.querySelector('article').append(section)
+      }
+    </script>
+  </body>
+</html>
