@@ -30,6 +30,9 @@ enum VoiceIntent: Equatable {
 @MainActor
 final class VoiceInput {
     var changed: (String?, String) -> Void = { _,_ in }
+    // Single utterance dictation in the floating composer always stays on device.
+    var transcribe: ((String,Bool) -> Void)?
+    var capturing: Bool { engine?.isRunning == true || recordingCloud }
     var submit: (VoiceIntent) -> Void = { _ in }
     private let speech = AppleOnDeviceSpeech()
     private let locale = SpeechFallback.locale(voiceLanguage:"zh-CN")
@@ -69,7 +72,7 @@ final class VoiceInput {
         token = id
         changed("等待授权…", "")
         Task {
-            if isPersonalApp && UserDefaults.standard.bool(forKey:"cloudASR") {
+            if transcribe == nil && isPersonalApp && UserDefaults.standard.bool(forKey:"cloudASR") {
                 let granted = await AVCaptureDevice.requestAccess(for:.audio)
                 guard token == id else { return }
                 guard granted else { cancel("请在系统设置 → 隐私与安全性中允许麦克风。"); return }
@@ -125,13 +128,25 @@ final class VoiceInput {
                 guard let self, self.token == id else { return }
                 if error != nil { self.cancel("未识别到指令，请检查麦克风和普通话听写。"); return }
                 guard !text.isEmpty else { if final { self.cancel("没有听清，请再试一次。") }; return }
+                self.transcribe?(text,false)
                 self.changed(text, "")
                 self.silence?.cancel()
                 self.silence = Task {
-                    if !final { try? await Task.sleep(for:.milliseconds(1600)) }
+                    if !final {
+                        try? await Task.sleep(for:.milliseconds(self.transcribe == nil ? 1600 : 1200))
+                        guard !Task.isCancelled, self.token == id else {return}
+                        if self.transcribe != nil {
+                            // Flush recognition and wait for a final result. Never send a partial hypothesis.
+                            self.engine?.stop()
+                            self.request?.endAudio()
+                            self.changed(nil,"")
+                            return
+                        }
+                    }
                     guard !Task.isCancelled, self.token == id else { return }
                     self.cancel()
-                    self.submit(VoiceIntent(text))
+                    if let transcribe = self.transcribe { transcribe(text,true) }
+                    else { self.submit(VoiceIntent(text)) }
                 }
             }
         }

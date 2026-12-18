@@ -44,6 +44,7 @@ final class Service {
     private var live: LiveScreen?
     private var feedStartup: Task<Void,Error>?
     private var conversation: LiveConversation?
+    private var lastObservation = -Double.infinity
     private var liveEnabled = false
     private var observedRevision: UInt32?
     private var earliestFrame: Double = 0
@@ -123,9 +124,13 @@ final class Service {
             online:destination, shortcut:shortcut, submitted:submitted)
         bar = panel
         if !isPersonalApp && request.panel == nil { panel.serviceGlow = EdgeGlow() }
-        if submitted {
-            if let prefs = request.panel { panel.connect(prefs,live:request.op == "duplex") }
-            panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
+        panel.onRate = { [weak self] hz in self?.live?.setRate(hz) }
+        panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
+        if let prefs = request.panel {
+            panel.connect(prefs,live:request.op == "duplex")
+            if panel.hidden { panel.dismiss() } else { panel.display() }
+        } else {
+            panel.serveStandalone()
         }
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
         if submitted && shortcut == nil && request.op != "duplex" && request.routine != "webpage" {
@@ -186,7 +191,7 @@ final class Service {
                 }
             }
             live = feed
-            let task = Task { try await feed.start() }
+            let task = Task { try await feed.start(hz:bar?.recognitionHz ?? 8) }
             feedStartup = task
             defer { feedStartup = nil }
             try await task.value
@@ -296,7 +301,11 @@ final class Service {
         frame = nil
         obsolete = false
         observedRevision = nil
+        // Limit new observations, never reuse the last action's screenshot.
+        let delay = lastObservation + 1 / Double(panel.recognitionHz) - ProcessInfo.processInfo.systemUptime
+        if delay > 0 { try await Task.sleep(for:.seconds(delay)) }
         try await panel.waitUntilResumed()
+        lastObservation = ProcessInfo.processInfo.systemUptime
         try conversation?.check(request.epoch)
         try requireDesktop()
         guard let app = NSWorkspace.shared.frontmostApplication,

@@ -48,7 +48,7 @@ import AVFoundation
             while !Task.isCancelled {
                 guard let self, !self.ended else { return }
                 await self.sample()
-                try? await Task.sleep(for:.milliseconds(600))
+                try? await Task.sleep(for:.milliseconds([1200,600,300][self.panel.recognitionRate]))
             }
         }
     }

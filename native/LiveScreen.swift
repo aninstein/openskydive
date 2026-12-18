@@ -34,11 +34,11 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
 
     init(_ display: Display) { self.display = display }
 
-    @MainActor func start() async throws {
+    @MainActor func start(hz:Int = 8) async throws {
         let (filter, config) = try await display.captureSource()
         config.queueDepth = 3
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(hz))
         let feed = SCStream(filter: filter, configuration: config, delegate: self)
         try feed.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await feed.startCapture()
@@ -48,6 +48,12 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
         }
         stream = feed
         source = (filter, config)
+    }
+
+    @MainActor func setRate(_ hz:Int) {
+        guard let (_, config) = source, let stream else {return}
+        config.minimumFrameInterval = CMTime(value:1,timescale:Int32(hz))
+        stream.updateConfiguration(config) { _ in }
     }
 
     @MainActor func stop() {

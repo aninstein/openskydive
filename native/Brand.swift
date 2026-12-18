@@ -68,10 +68,13 @@ struct Logo: View {
     Group {
       if running && !reduceMotion {
         TimelineView(.animation(minimumInterval: 1.0 / 20)) { tick in
+          let phase = tick.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 1.3)
+          let jump = phase < 0.48 ? -6 * sin(.pi * phase / 0.48) :
+            phase < 0.72 ? -1.6 * sin(.pi * (phase - 0.48) / 0.24) : 0
           Image(
             nsImage: Brand.frame(dark: scheme == .dark, elapsed: tick.date.timeIntervalSince(start))
           )
-          .resizable()
+          .resizable().offset(y:jump)
         }.onAppear { start = Date() }
       } else {
         Image(nsImage: scheme == .dark ? Brand.dark : Brand.light).resizable()

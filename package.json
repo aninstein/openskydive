@@ -24,6 +24,8 @@
     "docs/EdgeGlow-LICENSE",
     "docs/guide.md",
     "docs/cli.md",
+    "docs/window-states.md",
+    "docs/media/float-*.png",
     "docs/media/permissions.gif",
     "docs/media/running-task.png",
     "NOTICE.md",
@@ -51,6 +53,7 @@
   },
   "scripts": {
     "build": "npm run build:client && bash scripts/build.sh",
+    "test:float": "node scripts/test-float.mjs",
     "test": "node --test tests/*.test.mjs",
     "doctor": "node scripts/doctor.mjs",
     "setup:local": "node scripts/setup-local.mjs",

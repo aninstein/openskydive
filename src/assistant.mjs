@@ -24,14 +24,14 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
   const plan=lesson||search?null:submitted?personalPlan(job):direct(job)
   if (!plan && !search && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
   const bridge = new Bridge()
-  if (submitted) attach(bridge)
+  attach(bridge)
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
   const combined = AbortSignal.any([signal, stopped.signal])
   const send = request => {
     if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
     const start = request.op === 'routine' || request.op === 'start' || request.op === 'duplex'
-    return bridge.send(start && submitted ? {...request, submitted:true, panel:bridge.preferences} : request, combined)
+    return bridge.send(start ? {...request, submitted, panel:bridge.preferences} : request, combined)
   }
   try {
     if(job.duplex && submitted && !job.remote && job.mode==='control') {
@@ -82,7 +82,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
     bridge.preferences = preferences
     bridge.onPanel = ({mode, panel, paused, question, waiting}) => {
       if(liveBridge !== bridge) return
-      if(panel) preferences = {...panel, recording:preferences?.recording ?? false}
+      if(panel) preferences = {...panel, recording:preferences?.recording ?? false, hidden:preferences?.hidden ?? false}
       write({panelEvent:mode, id:job.id, panel:preferences, paused, question, waiting})
     }
     bridge.closed.then(()=>{
@@ -207,7 +207,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           }
         } catch { message='未能更新 Ollama 商店，继续使用上次可用的列表。' }
         finally {syncing=false;write({catalogProgress:'',catalogMessage:message})}
-      } else if(personal && command.op==='panel'){
+      } else if(command.op==='panel'){
         if(command.action==='preferences'){
           preferences=command.panel
           if(liveBridge) liveBridge.preferences=preferences

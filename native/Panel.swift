@@ -25,15 +25,18 @@ struct PanelPreferences: Codable {
     var x, top: CGFloat
     var speed: Int
     var review, recording: Bool
+    var ball, hidden, autoSend: Bool?
+    var recognitionRate: Int?
     var fields: JSON {
-        ["expanded":expanded,"x":x,"top":top,"speed":speed,"review":review,"recording":recording]
+        ["expanded":expanded,"x":x,"top":top,"speed":speed,"review":review,"recording":recording,
+         "ball":ball ?? false,"hidden":hidden ?? false,"autoSend":autoSend ?? true,"recognitionRate":recognitionRate ?? 1]
     }
 }
 
 @MainActor
 final class Controls: NSObject, NSWindowDelegate {
     enum Page: Equatable {
-        case launch, settings, correction, question, confirmation, access(PrivacyAccess), result, lesson
+        case launch, question, confirmation, access(PrivacyAccess), result, lesson
     }
 
     let panel = FloatingPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
@@ -41,7 +44,7 @@ final class Controls: NSObject, NSWindowDelegate {
     // Keep the hit target fixed while the three canopy panels and dot move independently.
     private let canopy = NSHostingView(rootView:Logo(size:32))
     var animatingLogo:Bool { canopy.rootView.running }
-    let logo = NSButton(), fold = NSButton(), details = NSButton(), speak = NSButton()
+    let logo = CanopyButton(), more = NSButton(), fold = NSButton(), details = NSButton(), speak = NSButton()
     let primary = NSButton(), stop = NSButton()
     let headline = NSTextField(labelWithString: "")
     let status = NSTextField(labelWithString: "")
@@ -62,7 +65,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private let controllable: Bool
     private let shortcut: Bool
     private let initialNote: String
-    private var voiceAvailable: Bool
+    private let voiceAvailable: Bool
     private var recording = false
     private var message = ""
     private var round = 0, step = 0
@@ -70,15 +73,36 @@ final class Controls: NSObject, NSWindowDelegate {
     private var response: String?
     private var permissionCallback: (() -> Void)?
     private var result = ""
-    private(set) var expanded = false
+    var expanded:Bool { page == .result }
     private(set) var page: Page?
     private(set) var pending: Page?
     private(set) var started = false
     private var layingOut = false
     private var preferredScreen: NSScreen
     private var finished = false
-    private var transientDetail = false
-    private var autoExpandedStep: Int?
+    let composer = FloatingComposer()
+    private(set) var ball = false
+    private(set) var hidden = false
+    private var homeBusy = false
+    private var notification = ""
+    private var lastError = ""
+    private var recent = ""
+    private(set) var submitting: String?
+    private var pendingTimeout: Task<Void,Never>?
+    private var steps: [String] = []
+    private var clearNotice: Task<Void,Never>?
+    private var restoreItem: NSStatusItem?
+    private var anchor = NSPoint.zero
+    private var autoSend = true
+    private(set) var recognitionRate = 1
+    var recognitionHz: Int { [2,8,12][recognitionRate] }
+    var onRate: ((Int) -> Void)?
+    var onHide: (() -> Void)?
+    var onStop: (() -> Void)?
+    var onVisibility: ((Bool) -> Void)?
+    var onCancelTask: (() -> Void)?
+    var onCompose: ((String) -> String?)?
+    var contextTitle = "新任务"
     var approved = false
     var paused = false
     var generation = 0
@@ -86,14 +110,13 @@ final class Controls: NSObject, NSWindowDelegate {
     var onResume: ((String) -> Void)?
     var onEnd: (() -> Void)?
     var onHome: (() -> Void)?
-    var onCompose: ((String) -> Void)?
     var onPreferences: ((PanelPreferences) -> Void)?
     var pauseChanged: ((Bool) -> Void)?
     var onMicrophone: (() -> Void)?
     var liveCheck: (() throws -> Void)?
     var commandEpoch: Int? {
         didSet {
-            if (oldValue == nil) != (commandEpoch == nil) { changedPreferences() }
+            if (oldValue == nil) != (commandEpoch == nil) { updateButtons(); changedPreferences() }
         }
     }
     private let correction = VoiceInput()
@@ -108,11 +131,16 @@ final class Controls: NSObject, NSWindowDelegate {
     var lastActivity = ProcessInfo.processInfo.systemUptime
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
     var preferences: PanelPreferences {
-        PanelPreferences(expanded:expanded, x:panel.frame.maxX, top:panel.frame.maxY,
-                         speed:speed.selectedSegment, review:review.state == .on, recording:recording)
+        PanelPreferences(expanded:expanded, x:anchor.x, top:anchor.y,
+                         speed:speed.selectedSegment, review:review.state == .on, recording:recording,
+                         ball:ball,hidden:hidden,autoSend:autoSend,recognitionRate:recognitionRate)
     }
     var waiting: Bool { pending != nil && pending != .lesson && pending != .launch }
-    private var running: Bool { started && !paused && !waiting && !finished }
+    private var running: Bool {
+        !hidden && pending == nil && (home ? homeBusy : started && !paused && !finished &&
+            (liveCheck == nil || commandEpoch != nil))
+    }
+    private var hasRow: Bool { !home || homeBusy || pending != nil || !notification.isEmpty }
     private var home: Bool { onCompose != nil }
 
     init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true,
@@ -122,7 +150,7 @@ final class Controls: NSObject, NSWindowDelegate {
         editable = local || online != nil
         controllable = control
         self.shortcut = shortcut != nil
-        voiceAvailable = local && shortcut == nil
+        voiceAvailable = shortcut == nil
         let destination = online ?? (local ? "主屏截图和文字仅供本机模型使用。" :
             "将向调用方及其模型提供主屏文字和控件\(image ? "及整屏截图" : "")。")
         initialNote = shortcut ?? destination + (control ? "允许操作鼠标和键盘。" : "") + "请先隐藏敏感信息并切到目标窗口。"
@@ -143,8 +171,18 @@ final class Controls: NSObject, NSWindowDelegate {
         surface.layer?.cornerCurve = .continuous
         surface.layer?.masksToBounds = true
         surface.layer?.borderWidth = 0.7
+        surface.addSubview(composer)
+        composer.onSend = { [weak self] in self?.sendDraft() }
+        composer.onEscape = { [weak self] in if self?.page != nil { self?.expand() } }
+        composer.onEdit = { [weak self] in
+            guard let self else {return}
+            self.lastActivity = ProcessInfo.processInfo.systemUptime
+            if self.correction.active { self.correction.cancel() }
+            if !self.notification.isEmpty { self.notice("") }
+        }
+        logo.contextMenu = { [weak self] in self?.moreMenu() ?? NSMenu() }
         panel.contentView = surface
-        for (button, action) in [(logo,#selector(openHome)), (fold,#selector(expand)),
+        for (button, action) in [(logo as NSButton,#selector(toggleBall)), (more,#selector(showMore)), (fold,#selector(expand)),
                                  (details,#selector(settings)), (speak,#selector(dictate)),
                                  (primary,#selector(toggle)), (stop,#selector(stopNow)),
                                  (openDetail,#selector(revealDetail))] {
@@ -161,8 +199,14 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         canopy.sizingOptions = []
         surface.addSubview(canopy, positioned:.below, relativeTo:logo)
-        logo.toolTip = "返回 " + appDisplayName
-        logo.setAccessibilityLabel("返回 " + appDisplayName)
+        more.image = NSImage(size:NSSize(width:16,height:18),flipped:false) { _ in
+            NSColor.black.setFill()
+            for y in [2.0,8.0,14.0] { NSBezierPath(ovalIn:NSRect(x:6,y:y-1,width:3.5,height:3.5)).fill() }
+            return true
+        }
+        more.image?.isTemplate = true
+        more.toolTip = "更多"
+        more.setAccessibilityLabel("更多")
         icon(stop,"stop.fill","停止任务",.systemRed)
         stop.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.1).cgColor
         primary.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.12).cgColor
@@ -174,7 +218,7 @@ final class Controls: NSObject, NSWindowDelegate {
         dot.frame = CGRect(x:24,y:23,width:6,height:6)
         dot.cornerRadius = 3
         dot.backgroundColor = NSColor.systemOrange.cgColor
-        fold.layer?.addSublayer(dot)
+        logo.layer?.addSublayer(dot)
         for label in [headline,status,heading] {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
@@ -214,7 +258,10 @@ final class Controls: NSObject, NSWindowDelegate {
         review.state = submitted ? .off : .on
         for field in [task,edit] {
             field.maximumNumberOfLines = 1
-            field.bezelStyle = .roundedBezel
+            field.isBezeled = false
+            field.focusRingType = .none
+            field.backgroundColor = .controlBackgroundColor
+            field.drawsBackground = true
             field.controlSize = .large
             field.target = self
             field.action = #selector(applyPage)
@@ -226,14 +273,16 @@ final class Controls: NSObject, NSWindowDelegate {
         message = submitted ? "准备开始" : "等待启动"
         if !submitted { pending = .launch; page = .launch }
         let area = screen.visibleFrame
-        layout(right:area.maxX-16,top:area.maxY-16,area:area)
+        anchor = NSPoint(x:area.maxX-16,y:area.maxY-16)
+        if !CommandLine.arguments.contains("--self-test") { restorePreferences() }
+        if !submitted { ball = false }
+        resize()
         panel.delegate = self
         guard visible else { return }
-        panel.orderFrontRegardless()
         Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else {timer.invalidate();return}
-                if !self.paused && !self.waiting && ProcessInfo.processInfo.systemUptime - self.lastActivity > 180 { self.stopNow() }
+                if !self.hidden && !self.paused && !self.waiting && ProcessInfo.processInfo.systemUptime - self.lastActivity > 180 { self.stopNow() }
             }
         }
     }
@@ -249,29 +298,61 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func apply(_ prefs:PanelPreferences) {
-        expanded = prefs.expanded
+        ball = prefs.ball == true
+        recognitionRate = min(2,max(0,prefs.recognitionRate ?? 1))
+        autoSend = prefs.autoSend ?? true
         speed.selectedSegment = min(2,max(0,prefs.speed))
         review.state = prefs.review ? .on : .off
         let point = CGPoint(x:prefs.x-1,y:prefs.top-1)
         let screen = NSScreen.screens.first { $0.visibleFrame.contains(point) } ?? preferredScreen
         preferredScreen = screen
-        layout(right:prefs.x,top:prefs.top,area:screen.visibleFrame)
+        anchor = NSPoint(x:prefs.x,y:prefs.top)
+        resize()
     }
 
+    // Persist presentation only. Neither speech, drafts nor permission grants go into defaults.
+    private func restorePreferences() {
+        let defaults = UserDefaults.standard
+        if let values = defaults.dictionary(forKey:"float.style") {
+            ball = values["ball"] as? Bool ?? false
+            autoSend = values["autoSend"] as? Bool ?? true
+            recognitionRate = min(2,max(0,values["recognitionRate"] as? Int ?? 1))
+        }
+        if let point = defaults.string(forKey:positionKey) { anchor = NSPointFromString(point) }
+    }
+
+    private var positionKey:String {
+        "float.position." + String(describing:preferredScreen.deviceDescription[.init("NSScreenNumber")] ?? "main")
+    }
     @objc func changedPreferences() { onPreferences?(preferences) }
+    func savePreferences() {
+        guard !CommandLine.arguments.contains("--self-test") else {changedPreferences();return}
+        UserDefaults.standard.set(["ball":ball,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
+        UserDefaults.standard.set(NSStringFromPoint(anchor),forKey:positionKey)
+        changedPreferences()
+    }
 
     func windowDidMove(_ notification: Notification) {
-        if !layingOut { changedPreferences() }
+        guard !layingOut else {return}
+        preferredScreen = panel.screen ?? preferredScreen
+        anchor = NSPoint(x:panel.frame.maxX,y:panel.frame.maxY)
+        savePreferences()
     }
     func windowDidChangeScreen(_ notification: Notification) {
         if !layingOut, let screen = panel.screen, screen != preferredScreen {
             preferredScreen = screen
+            if let point = UserDefaults.standard.string(forKey:positionKey) { anchor = NSPointFromString(point) }
             resize()
         }
     }
 
     func connect(_ prefs:PanelPreferences, live:Bool) {
+        let needsConsent = !approved
         apply(prefs)
+        if needsConsent { review.state = .on; ball = false }
+        hidden = prefs.hidden == true
+        onHide = { reply(["event":"panel","mode":"hide"]) }
+        onStop = { reply(["event":"panel","mode":"stop"]) }
         onHome = { reply(["event":"panel","mode":"home"]) }
         onPreferences = { [weak self] preferences in
             guard let self else {return}
@@ -280,7 +361,6 @@ final class Controls: NSObject, NSWindowDelegate {
                      self.pending == .lesson || (live && self.commandEpoch == nil)])
         }
         if !live {
-            voiceAvailable = true
             onMicrophone = { reply(["event":"panel","mode":"microphone"]) }
             setRecording(prefs.recording)
         }
@@ -290,10 +370,11 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func receive(_ action:String, note:String?) {
         switch action {
-        case "show": panel.orderFrontRegardless()
-        case "hide": panel.orderOut(nil)
+        case "show": display()
+        case "hide": dismiss()
+        case "resume" where hidden: return
         case "recording","muted":
-            if liveCheck == nil { setRecording(action == "recording") }
+            if liveCheck == nil && !correction.active { setRecording(action == "recording") }
         case "pause" where started && !paused && !finished: toggle()
         case "resume" where paused: toggle()
         case "answer" where pending == .question:
@@ -309,7 +390,6 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func configureLive() {
-        voiceAvailable = true
         setRecording(true)
         title("实时协作")
         announce.state = .off
@@ -340,14 +420,18 @@ final class Controls: NSObject, NSWindowDelegate {
         if animatingLogo != running { canopy.rootView = Logo(size:32,running:running) }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         logo.layer?.backgroundColor = running && reduced ? NSColor.systemBlue.withAlphaComponent(0.12).cgColor : nil
-        let open = showingDetail
-        icon(fold,open ? "chevron.up" : "chevron.down",open ? "收起" : "展开详情",.secondaryLabelColor)
-        dot.isHidden = pending == nil || showingDetail
-        icon(details,"slider.horizontal.3","调节",page == .settings ? .systemBlue : .labelColor)
+        let open = page != nil
+        icon(fold,open ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
+             open ? "收起" : "展开详情")
+        logo.toolTip = ball ? "打开输入栏" : "收为悬浮球"
+        logo.setAccessibilityLabel(logo.toolTip)
+        dot.isHidden = !paused && pending == nil
+        icon(details,"slider.horizontal.3","调节")
         icon(speak,recording ? "circle.fill" : "mic.fill",recording ? "停止收音" :
-             (onMicrophone == nil ? "语音纠正" : "开启收音"), recording ? .systemRed : .labelColor)
-        speak.isEnabled = voiceAvailable && approved && !(paused && liveCheck != nil)
-        stop.isHidden = !started || finished
+             (home ? "语音输入" : "语音纠正"), recording ? .systemRed : .labelColor)
+        speak.isEnabled = voiceAvailable && approved && !finished && submitting == nil && pending == nil && !(paused && liveCheck != nil)
+        stop.isHidden = ball || (home ? !homeBusy : !started || finished)
+        primary.isHidden = ball || home || finished || !approved
         icon(primary,started && !paused && !finished ? "pause.fill" : "play.fill",
              !started || finished ? "运行" : paused ? "继续" : "暂停",.systemBlue)
         primary.isEnabled = !finished
@@ -374,14 +458,10 @@ final class Controls: NSObject, NSWindowDelegate {
         CATransaction.commit()
     }
 
-    private var showingDetail: Bool { expanded || page != nil || collapsedRequest || transientDetail }
-    private var collapsedRequest = false
     private func updateStatus() {
         let prefix = [round > 0 ? "第 \(round) 轮" : "",step > 0 ? "第 \(step) 步" : ""].filter{!$0.isEmpty}
         var text = message
-        if pending != nil && page == nil { text = "有待处理内容 · 点击查看" }
-        else if paused { text = "已暂停 · 点击修改指令" }
-        else if let pending {
+        if let pending {
             switch pending {
             case .question: text = "等待补充信息"
             case .confirmation: text = "等待确认操作"
@@ -390,6 +470,9 @@ final class Controls: NSObject, NSWindowDelegate {
             default: break
             }
         }
+        else if !notification.isEmpty { text = notification }
+        else if paused { text = "已暂停 · 可输入补充指令" }
+        else if running && prefix.isEmpty { text = "执行中 · " + text }
         status.stringValue = (prefix + [text.components(separatedBy:.newlines).joined(separator:" · ")]).joined(separator:" · ")
         status.textColor = waiting ? .systemOrange : .secondaryLabelColor
         status.toolTip = status.stringValue
@@ -398,49 +481,68 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     static func size(in area:NSRect, detail:Bool, dynamic:Bool) -> NSSize {
-        let height = min(area.height, max(340,(area.height * 2 / 3).rounded()))
-        let width = min(area.width, dynamic ? max(282,(height * 9 / 16).rounded()) : 336)
-        return NSSize(width:width,height:dynamic ? height : (detail ? 104 : 80))
+        NSSize(width:min(area.width,dynamic ? 430 : 444),
+               height:min(area.height,dynamic ? max(340,(area.height * 2 / 3).rounded()) : (detail ? 100 : 54)))
     }
 
     private func layout(right:CGFloat, top:CGFloat, area:NSRect) {
         layingOut = true
         defer { layingOut = false }
-        var size = Self.size(in:area,detail:showingDetail,dynamic:page != nil)
-        // Keep previews at phone size. Small forms only need enough room for their controls.
-        if let page, page != .result {
+        var size = Self.size(in:area,detail:hasRow,dynamic:page != nil)
+        if ball {
+            size = NSSize(width:50,height:50)
+        } else if let page {
             let target:CGFloat
             switch page {
-            case .settings: target = liveCheck == nil ? 360 : 394
-            case .launch: target = home ? 340 : (shortcut ? 310 : 460)
-            case .correction,.lesson: target = 348
+            case .result: target = min(500,300 + CGFloat((steps.count + result.count/28) * 18))
+            case .launch: target = shortcut ? 310 : 460
+            case .lesson: target = 348
             case .access: target = 400
             case .question: target = 374 + CGFloat(prompt.count / 22) * 20
-            default: target = 320 + CGFloat(prompt.count / 22) * 20
+            case .confirmation: target = 320 + CGFloat(prompt.count / 22) * 20
             }
             size.height = min(size.height,target)
         }
         let w = size.width, h = size.height
         panel.setFrame(NSRect(x:max(area.minX,min(area.maxX,right)-w),y:max(area.minY,min(area.maxY,top)-h),
                               width:w,height:h),display:true)
+        panel.contentView?.layer?.cornerRadius = ball ? 25 : 20
+        panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
         updateStatus()
-        logo.frame = NSRect(x:10,y:7,width:34,height:34)
-        canopy.frame = logo.frame.insetBy(dx:1,dy:1)
-        fold.frame = NSRect(x:46,y:7,width:32,height:34)
-        for (i,button) in [details,speak,primary,stop].enumerated() {
-            button.frame = NSRect(x:w-158+CGFloat(i)*38,y:7,width:34,height:34)
+        logo.frame = ball ? NSRect(x:0,y:0,width:50,height:50) : NSRect(x:6,y:6,width:42,height:42)
+        canopy.frame = NSRect(x:logo.frame.midX-16,y:logo.frame.midY-16,width:32,height:32)
+        dot.frame.origin = NSPoint(x:logo.frame.width-11,y:logo.frame.height-11)
+        for (i,button) in [more,fold,details].enumerated() {
+            button.isHidden = ball
+            button.frame = NSRect(x:w-40-CGFloat(i)*37,y:10,width:34,height:34)
         }
-        headline.frame = NSRect(x:16,y:48,width:w-32,height:22)
-        status.frame = NSRect(x:16,y:74,width:w-32,height:20)
+        let wide = page == .result
+        let form = page != nil && !wide
+        composer.isHidden = ball || form
+        if !composer.isHidden {
+            composer.placeholder = (home && !homeBusy) || headline.stringValue.isEmpty || wide ? "说说要做什么…" : headline.stringValue
+            composer.place(wide ? NSRect(x:14,y:h-88,width:w-28,height:74) :
+                            NSRect(x:50,y:8,width:w-170,height:38),expanded:wide)
+        }
+        speak.isHidden = ball || form || (wide && !recording)
+        speak.frame = NSRect(x:w-156,y:10,width:34,height:34)
+        if home && !homeBusy { headline.stringValue = wide ? contextTitle : "" }
+        headline.isHidden = ball || page == nil
+        headline.frame = NSRect(x:51,y:16,width:w-215,height:22)
+        status.isHidden = ball || !hasRow
+        status.frame = NSRect(x:17,y:65,width:w-122,height:21)
         openDetail.frame = status.frame
-        status.isHidden = !showingDetail
         openDetail.isHidden = status.isHidden || page != nil
-        for v in [scroll,divider,commit,secondary] as [NSView] { v.isHidden = page == nil }
+        primary.frame = NSRect(x:w-87,y:57,width:34,height:34)
+        stop.frame = NSRect(x:w-45,y:57,width:34,height:34)
+        scroll.isHidden = ball || page == nil
+        for v in [divider,commit,secondary] as [NSView] { v.isHidden = ball || !form }
         for v in body.subviews { v.isHidden = true }
-        guard let page else { return }
-        divider.frame = NSRect(x:16,y:104,width:w-32,height:1)
-        scroll.frame = NSRect(x:0,y:110,width:w,height:h-170)
+        guard !ball, let page else { return }
+        let header:CGFloat = hasRow ? 100 : 54
+        divider.frame = NSRect(x:16,y:header,width:w-32,height:1)
+        scroll.frame = NSRect(x:0,y:header,width:w,height:max(1,h-header-(wide ? 94 : 60)))
         var y:CGFloat = 12
         func add(_ v:NSView,_ height:CGFloat) {
             v.isHidden = false
@@ -450,17 +552,10 @@ final class Controls: NSObject, NSWindowDelegate {
         var info = "", action = "完成", other = "收起"
         switch page {
         case .launch:
-            heading.stringValue = home ? "发起任务" : "准备执行"
-            info = home ? "描述你想完成的事，也可以回到主窗口继续聊天。" : initialNote
+            heading.stringValue = "准备执行"
+            info = initialNote
             action = "运行"
-            other = home ? "收起" : "取消任务"
-        case .settings:
-            heading.stringValue = "执行调节"
-            info = "操作速度"
-        case .correction:
-            heading.stringValue = "修改指令"
-            info = editable ? "留空可按原目标继续。恢复时会重新查看当前页面。" : "补充指令将返回主 Agent。请勿填写敏感信息。"
-            action = "继续任务"
+            other = "取消任务"
         case .question:
             heading.stringValue = editable ? "补充信息" : "主 Agent 提问 · 回复将发送给调用方"
             info = prompt + "\n\n请勿填写密码、验证码或密钥。"
@@ -479,23 +574,20 @@ final class Controls: NSObject, NSWindowDelegate {
             heading.stringValue = "跟着指引操作"
             info = prompt
             action = "下一步"
-        case .result:
-            heading.stringValue = "任务详情"
-            info = result.isEmpty ? message : result
-            other = "主窗口"
+        case .result: info = detailText
         }
-        add(heading,25)
+        if !wide { add(heading,25) }
         explanation.stringValue = info
         explanation.preferredMaxLayoutWidth = w-32
         let fit = explanation.cell?.cellSize(forBounds:NSRect(x:0,y:0,width:w-32,height:10000)).height ?? 40
         add(explanation,max(22,ceil(fit)+4))
-        if page == .launch && (editable || home) { add(task,34) }
-        if page == .correction || page == .question {
-            edit.placeholderString = page == .question ? "输入补充信息" : "输入新的指令"
-            if page == .question && choice.numberOfItems > 0 { add(choice,32) }
+        if page == .launch && editable { add(task,34) }
+        if page == .question {
+            edit.placeholderString = "输入补充信息"
+            if choice.numberOfItems > 0 { add(choice,32) }
             else { add(edit,34) }
         }
-        if page == .settings || (page == .launch && !home && !shortcut) {
+        if page == .launch && !shortcut {
             add(speed,28)
             if controllable { add(review,24) }
             if liveCheck != nil { add(announce,24) }
@@ -508,33 +600,32 @@ final class Controls: NSObject, NSWindowDelegate {
         secondary.title = other
         commit.frame = NSRect(x:w-146,y:h-47,width:130,height:30)
         secondary.frame = NSRect(x:10,y:h-49,width:122,height:34)
-        secondary.isHidden = page == .settings
     }
 
     func resize() {
-        let area = (panel.screen ?? preferredScreen).visibleFrame
-        layout(right:panel.frame.maxX,top:panel.frame.maxY,area:area)
+        layout(right:anchor.x,top:anchor.y,area:preferredScreen.visibleFrame)
     }
 
     func moveAside(_ point: CGPoint) {
         guard covers(point),let area=NSScreen.screens.first?.visibleFrame else{return}
         let x = panel.frame.midX > area.midX ? area.minX + 16 : area.maxX - panel.frame.width - 16
+        layingOut = true
+        defer { layingOut = false }
         panel.setFrameTopLeftPoint(NSPoint(x:x,y:panel.frame.maxY))
     }
 
     private func present(_ next:Page?, required:Bool = false) {
         if required {
+            if correction.active { correction.cancel() }
             pending = next
             if waiting { pauseChanged?(true) }
         }
         page = next
-        transientDetail = false
-        collapsedRequest = false
         lastActivity = ProcessInfo.processInfo.systemUptime
         panel.resignKey()
         resize()
         scroll.contentView.scroll(to:.zero)
-        if required && onPreferences != nil { panel.orderFrontRegardless() }
+        if required && !hidden && panel.isVisible { panel.orderFrontRegardless() }
         changedPreferences()
     }
 
@@ -555,34 +646,188 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func expand() {
-        lastActivity = ProcessInfo.processInfo.systemUptime
-        if transientDetail && page == nil {
-            transientDetail = false
-            expanded = false
-        } else if page != nil {
-            present(nil)
-            collapsedRequest = pending != nil
-        } else if collapsedRequest {
-            collapsedRequest = false
-            expanded = false
-        } else { expanded.toggle() }
-        resize()
-        changedPreferences()
+        if page != nil { present(nil) } else { revealDetail() }
     }
 
     @objc func revealDetail() {
-        present(pending ?? (paused ? .correction : .result))
+        present(pending ?? .result)
+        if page == .result && panel.isVisible { focusDraft() }
     }
 
-    @objc func settings() {
-        present(page == .settings ? pending : .settings)
+    private func focusDraft() {
+        panel.makeKey()
+        panel.makeFirstResponder(composer.editor)
+    }
+
+    @objc func toggleBall() {
+        if !ball { stopListening() }
+        ball.toggle()
+        present(nil)
+        savePreferences()
+        if !ball && panel.isVisible { focusDraft() }
+    }
+
+    func stopListening() {
+        if correction.active { correction.cancel() }
+        else if recording { onMicrophone?() }
+    }
+
+    @objc func display() {
+        if hidden && !approved { pauseChanged?(false) }
+        hidden = false
+        if let restoreItem { NSStatusBar.system.removeStatusItem(restoreItem); self.restoreItem = nil }
+        resize()
+        panel.orderFrontRegardless()
+        onVisibility?(true)
+    }
+
+    func dismiss() {
+        hidden = true
+        stopListening()
+        if !home && !paused && !finished {
+            if approved { pauseForCorrection() }
+            else { pauseChanged?(true) }
+        }
+        panel.orderOut(nil)
+        onVisibility?(false)
+        updateButtons()
+    }
+
+    @objc func closeFloat() {
+        dismiss()
+        if let onHide { onHide(); return }
+        // A standalone MCP helper has no board. Keep a way to resume or cancel.
+        guard restoreItem == nil else {return}
+        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName:"parachute",accessibilityDescription:appDisplayName)
+            ?? NSImage(systemSymbolName:"play.circle",accessibilityDescription:appDisplayName)
+        let menu = NSMenu()
+        add(menu,"显示悬浮窗",#selector(display))
+        add(menu,"停止任务",#selector(stopNow))
+        item.menu = menu
+        restoreItem = item
+    }
+
+    @discardableResult private func add(_ menu:NSMenu,_ name:String,_ action:Selector,
+                                         checked:Bool = false,tag:Int = 0) -> NSMenuItem {
+        let item = menu.addItem(withTitle:name,action:action,keyEquivalent:"")
+        item.target = self
+        item.state = checked ? .on : .off
+        item.tag = tag
+        return item
+    }
+
+    private func moreMenu() -> NSMenu {
+        let menu = NSMenu()
+        if !recent.isEmpty && pending == nil { add(menu,"最近指令",#selector(recall)) }
+        add(menu,ball ? "打开输入栏" : "收为悬浮球",#selector(toggleBall))
+        if onHome != nil { add(menu,"打开主窗口",#selector(openHome)) }
+        menu.addItem(.separator())
+        add(menu,"关闭悬浮窗",#selector(closeFloat))
+        return menu
+    }
+    @objc private func recall() {
+        if ball { toggleBall() }
+        composer.value = recent
+        focusDraft()
+    }
+    @objc private func showMore() {
+        moreMenu().popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)
+    }
+
+    func settingsMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle:"识别速率",action:nil,keyEquivalent:"")
+        for (index,name) in ["慢 · 2 Hz","常速 · 8 Hz","快 · 12 Hz"].enumerated() {
+            add(menu,name,#selector(selectRate(_:)),checked:index == recognitionRate,tag:index)
+        }
+        menu.addItem(.separator())
+        let movement = NSMenu()
+        for (index,name) in ["慢","常速","快"].enumerated() {
+            add(movement,name,#selector(selectSpeed(_:)),checked:index == speed.selectedSegment,tag:index)
+        }
+        menu.addItem(withTitle:"操作速度",action:nil,keyEquivalent:"").submenu = movement
+        add(menu,"语音结束自动发送",#selector(toggleSend),checked:autoSend)
+        if controllable { add(menu,"执行前确认",#selector(toggleReview),checked:review.state == .on) }
+        if liveCheck != nil { add(menu,"语音反馈",#selector(toggleAnnounce),checked:announce.state == .on) }
+        menu.addItem(.separator())
+        add(menu,"关闭悬浮窗",#selector(closeFloat))
+        return menu
+    }
+
+    @objc func settings() { settingsMenu().popUp(positioning:nil,at:.zero,in:details) }
+    @objc func selectRate(_ item:NSMenuItem) {
+        recognitionRate = item.tag
+        onRate?(recognitionHz)
+        savePreferences()
+    }
+    @objc private func selectSpeed(_ item:NSMenuItem) { speed.selectedSegment = item.tag; changedPreferences() }
+    @objc private func toggleReview() { review.state = review.state == .on ? .off : .on; changedPreferences() }
+    @objc private func toggleSend() { autoSend.toggle(); savePreferences() }
+    @objc private func toggleAnnounce() { announce.performClick(nil) }
+
+    func notice(_ text:String, temporary:Bool = false) {
+        clearNotice?.cancel()
+        notification = redacted(text)
+        resize()
+        if temporary {
+            clearNotice = Task { [weak self] in
+                try? await Task.sleep(for:.milliseconds(2500))
+                if !Task.isCancelled { self?.notice("") }
+            }
+        }
+    }
+
+    func sendDraft() {
+        let value = composer.value.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !hidden, !ball, !value.isEmpty, !composer.editor.hasMarkedText() else {return}
+        if correction.active { correction.cancel() }
+        if pending != nil { revealDetail(); return }
+        guard submitting == nil else {return}
+        guard value.utf16.count <= (home ? 1500 : 500) else { notice(home ? "请缩短至 1500 字以内" : "补充指令限 500 字"); return }
+        if let onCompose {
+            guard !homeBusy else { notice("请等当前任务结束后再发送",temporary:true); return }
+            if let error = onCompose(value) { notice(error); return }
+            submitting = value
+            notice("正在提交…")
+            pendingTimeout = Task { [weak self] in
+                try? await Task.sleep(for:.seconds(15))
+                if !Task.isCancelled { self?.acknowledge(error:"未收到回执，请先核对主窗口") }
+            }
+            return
+        } else {
+            guard approved, started, !finished, !shortcut else { notice("当前任务暂不能接收补充指令"); return }
+            if !paused { pauseForCorrection() }
+            edit.stringValue = value
+            submit()
+        }
+        clearSubmitted(value)
+    }
+
+    func acknowledge(error:String = "") {
+        guard let value = submitting else {return}
+        pendingTimeout?.cancel()
+        submitting = nil
+        guard error.isEmpty else { notice(error); return }
+        homeBusy = true
+        title(value)
+        show("已收到")
+        clearSubmitted(value)
+    }
+
+    private func clearSubmitted(_ value:String) {
+        recent = redacted(value)
+        if composer.value.trimmingCharacters(in:.whitespacesAndNewlines) == value {
+            composer.value = ""
+        }
+        notice("")
+        present(nil)
     }
 
     @objc private func alternative() {
         switch page {
         case .access(let access): access.openSettings()
-        case .launch where !home, .confirmation: stopNow()
-        case .result: openHome()
+        case .launch, .confirmation: stopNow()
         default: expand()
         }
     }
@@ -596,18 +841,11 @@ final class Controls: NSObject, NSWindowDelegate {
                 panel.makeFirstResponder(task)
                 return
             }
-            if let onCompose {
-                present(nil)
-                task.stringValue = ""
-                onCompose(value)
-                return
-            }
             if editable && value != originalGoal { feedback = value }
             title(value)
             approved = true
             resolve(.launch)
             startRunning()
-        case .correction: submit()
         case .question:
             let value = (choice.titleOfSelectedItem ?? edit.stringValue).trimmingCharacters(in:.whitespacesAndNewlines)
             guard !value.isEmpty, value.utf16.count<=500 else { NSSound.beep(); return }
@@ -625,7 +863,6 @@ final class Controls: NSObject, NSWindowDelegate {
             resolve(.access(access))
             callback?()
         case .lesson: lessonNext = true; resolve(.lesson)
-        case .settings: present(pending)
         default: present(nil)
         }
     }
@@ -645,12 +882,13 @@ final class Controls: NSObject, NSWindowDelegate {
         pauseChanged?(true)
         onPause?()
         changedPreferences()
-        if pending == nil { present(.correction) } else { resize() }
+        resize()
     }
 
     @objc func toggle() {
         lastActivity = ProcessInfo.processInfo.systemUptime
-        if home || !approved {
+        guard !home, !hidden else { return }
+        if !approved {
             if page == .launch { applyPage() } else { present(pending ?? .launch) }
         } else if !started { startRunning() }
         else if !paused { pauseForCorrection() }
@@ -668,7 +906,7 @@ final class Controls: NSObject, NSWindowDelegate {
         paused = false
         changedPreferences()
         if !waiting { pauseChanged?(false) }
-        if page == .correction { present(nil) } else { resize() }
+        resize()
         show("已继续 · 等待最新画面")
         if let onResume {
             feedback = nil
@@ -679,44 +917,44 @@ final class Controls: NSObject, NSWindowDelegate {
     @objc func dictate() {
         guard speak.isEnabled else {return}
         lastActivity = ProcessInfo.processInfo.systemUptime
-        if let onMicrophone {onMicrophone();return}
         if correction.active { correction.cancel(); return }
-        correction.changed = { [weak self] text,error in
-            guard let self else {return}
-            self.setRecording(self.correction.active)
-            if !error.isEmpty {
-                self.show(error)
-                self.present(.result)
-            } else if let text {
-                self.speak.toolTip = "停止收音 · "+text
-            }
+        if recording || liveCheck != nil { onMicrophone?(); return }
+        if !home && !started { startRunning() }
+        if !home && !paused { pauseForCorrection() }
+        notice("")
+        let prefix = composer.value
+        correction.transcribe = { [weak self] text, final in
+            self?.transcription(prefix:prefix,text:text,final:final)
         }
-        correction.submit = { [weak self] intent in
+        correction.changed = { [weak self] _,error in
             guard let self else {return}
-            switch intent {
-            case .stop: self.stopNow()
-            case let .task(text,_):
-                if self.pending == .question {
-                    self.edit.stringValue = text
-                    self.present(.question)
-                } else if self.pending == nil {
-                    if !self.paused {self.pauseForCorrection()}
-                    self.edit.stringValue = text
-                    self.submit()
-                }
-            default: break
-            }
+            self.setRecording(self.correction.capturing)
+            if !error.isEmpty { self.notice(error) }
         }
         correction.toggle()
     }
 
+    func transcription(prefix:String,text:String,final:Bool) {
+        guard !hidden, !ball, submitting == nil else { return }
+        composer.value = prefix + text
+        if final && autoSend && !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            sendDraft()
+        }
+    }
+
     @objc func stopNow() {
         correction.cancel()
+        if home { onCancelTask?(); return }
         clearAnnotation()
         pointer.hide()
         if let onEnd {
             onEnd()
             panel.orderOut(nil)
+            return
+        }
+        if let onStop {
+            if !paused && !finished { pauseForCorrection() }
+            onStop()
             return
         }
         terminateHelper()
@@ -725,7 +963,15 @@ final class Controls: NSObject, NSWindowDelegate {
     func show(_ message: String) {
         self.message = redacted(message)
         updateStatus()
-        if page == .result { explanation.stringValue = result.isEmpty ? self.message : result }
+        if page == .result { explanation.stringValue = detailText }
+    }
+
+    private var detailText: String {
+        var parts = steps
+        if !result.isEmpty { parts.append(result) }
+        if parts.isEmpty && !home { parts.append(message) }
+        if parts.isEmpty { parts.append(homeBusy ? "等待任务进度…" : "输入任务，按回车发送。按 Shift + 回车换行。") }
+        return parts.joined(separator:"\n")
     }
 
     func activity(_ note:String, completed:Int, round:Int?, final:Bool) {
@@ -733,23 +979,25 @@ final class Controls: NSObject, NSWindowDelegate {
         step = completed + (final ? 0 : 1)
         finished = final
         show(note)
-        let previous = transientDetail
-        if final || step != autoExpandedStep { transientDetail = false }
-        if !final && !expanded && page == nil && step != autoExpandedStep &&
-            (note.contains("检测到重复") || note.contains("目标不明确") || note.contains("连续等待没有进展")) {
-            autoExpandedStep = step
-            transientDetail = true
-        }
-        if previous != transientDetail || final { resize() }
+        if steps.last != message { steps = Array((steps + [message]).suffix(10)) }
+        if final || page == .result { resize() }
         if final { changedPreferences() }
     }
 
-    func setIdle(_ name:String, detail:String, preview:String = "") {
+    func setIdle(_ name:String, detail:String, preview:String = "", busy:Bool = false,
+                 completion:String = "", error:String = "", history:[String] = [], stopped:Bool = false) {
+        let ended = homeBusy && !busy
+        if busy && !homeBusy && submitting == nil { notification = "" }
+        steps = history.suffix(10).map(redacted)
+        homeBusy = busy
         title(name)
-        let changed = result != redacted(preview)
         result = redacted(preview)
         show(detail)
-        if changed && page == .result { resize() }
+        defer { lastError = error }
+        if submitting != nil { resize() }
+        else if !error.isEmpty && error != lastError { notice(error) }
+        else if ended || !completion.isEmpty { notice(completion.isEmpty ? (stopped ? "已停止" : "已完成") : completion, temporary:true) }
+        else { resize() }
     }
 
     func lesson(_ text:String?) {

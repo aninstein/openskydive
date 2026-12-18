@@ -1,6 +1,6 @@
 # OpenSkydive
 
-**让 Codex、Claude Code、OpenCode 和 DSH 操作你的 Mac。** 通过 CLI 或 MCP，Agent 可以读取窗口内容、标注按钮、输入文字、点击并核对结果。你可以在浮窗里查看进度、暂停或接管。
+**让 Codex、Claude Code、OpenCode 和 DSH 操作你的 Mac。** 通过 CLI 或 MCP，Agent 可以读取窗口内容、标注按钮、输入文字、点击并核对结果。你可以在[悬浮窗](docs/window-states.md)里输入指令、查看进度、暂停或接管。
 
 [快速开始](#快速开始) · [全部演示](docs/demos.md) · [CLI 与 MCP 手册](docs/cli.md) · [独立桌面版](https://github.com/aninstein/openskydive-desktop) · [English](docs/README.en.md)
 

@@ -1,0 +1,148 @@
+import AppKit
+
+/// The artwork moves, the hit target stays fixed. An actual drag never sends a click.
+final class CanopyButton: NSButton {
+    var contextMenu: (() -> NSMenu)?
+    override func rightMouseDown(with event: NSEvent) {
+        if let menu = contextMenu?() { NSMenu.popUpContextMenu(menu, with:event, for:self) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let start = window.convertPoint(toScreen:event.locationInWindow)
+        let frame = window.frame
+        var dragged = false
+        while let next = window.nextEvent(matching:[.leftMouseDragged,.leftMouseUp]) {
+            let mouse = window.convertPoint(toScreen:next.locationInWindow)
+            let dx = mouse.x-start.x, dy = mouse.y-start.y
+            dragged = dragged || hypot(dx,dy) > 5
+            if dragged, let area = NSScreen.screens.first(where:{ $0.frame.contains(mouse) })?.visibleFrame {
+                window.setFrameOrigin(NSPoint(x:max(area.minX,min(area.maxX-frame.width, frame.minX+dx)),
+                                              y:max(area.minY,min(area.maxY-frame.height, frame.minY+dy))))
+            }
+            if next.type == .leftMouseUp {
+                if !dragged { performClick(nil) }
+                return
+            }
+        }
+    }
+}
+
+// One plain text document across sizes, including marked text and undo history.
+final class FloatingComposer: NSView, NSTextViewDelegate {
+    private let scroll = NSScrollView()
+    let editor = NSTextView()
+    let send = NSButton()
+    private let hint = NSTextField(labelWithString:"")
+    var onSend: (() -> Void)?
+    var onEscape: (() -> Void)?
+    var onEdit: (() -> Void)?
+    var value: String {
+        get { editor.string }
+        set {
+            editor.string = newValue
+            editor.setSelectedRange(NSRange(location:newValue.utf16.count,length:0))
+            editor.scrollRangeToVisible(editor.selectedRange())
+            refresh()
+        }
+    }
+    var placeholder = "说说要做什么…" { didSet { hint.stringValue = placeholder } }
+    private var wide = false
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        let focused = window?.firstResponder === editor
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(focused ? 0.10 : 0.065).cgColor
+        layer?.borderWidth = focused && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 0
+        layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+    }
+
+    init() {
+        super.init(frame:.zero)
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        layer?.cornerCurve = .continuous
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.focusRingType = .none
+        editor.focusRingType = .none
+        editor.isRichText = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.allowsUndo = true
+        editor.drawsBackground = false
+        editor.insertionPointColor = .systemBlue
+        editor.textColor = .labelColor
+        editor.font = .systemFont(ofSize:14)
+        editor.delegate = self
+        editor.setAccessibilityLabel("输入指令")
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.minSize = .zero
+        editor.maxSize = NSSize(width:100000,height:100000)
+        scroll.documentView = editor
+        hint.font = editor.font
+        hint.textColor = .secondaryLabelColor
+        hint.stringValue = placeholder
+        addSubview(hint)
+        addSubview(scroll)
+        send.isBordered = false
+        send.title = ""
+        send.image = NSImage(systemSymbolName:"arrow.up", accessibilityDescription:"发送")?
+            .withSymbolConfiguration(.init(pointSize:16,weight:.bold))
+        send.contentTintColor = .white
+        send.toolTip = "发送 (↩)"
+        send.setAccessibilityLabel("发送")
+        send.wantsLayer = true
+        send.layer?.cornerRadius = 15
+        send.target = self
+        send.action = #selector(submit)
+        addSubview(send)
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func place(_ rect:NSRect, expanded:Bool) {
+        guard rect != frame || wide != expanded else { return }
+        wide = expanded
+        frame = rect
+        scroll.frame = bounds.insetBy(dx:12,dy:9).divided(atDistance:rect.width-54,from:.minXEdge).slice
+        hint.frame = scroll.frame
+        hint.frame.size.height = 19
+        send.isHidden = !wide
+        send.frame = NSRect(x:rect.width-38,y:rect.height-38,width:30,height:30)
+        editor.isHorizontallyResizable = !wide
+        editor.isVerticallyResizable = true
+        editor.textContainer?.widthTracksTextView = wide
+        editor.textContainer?.containerSize = NSSize(width:wide ? scroll.bounds.width : 100000,height:100000)
+        editor.setFrameSize(scroll.bounds.size)
+        editor.sizeToFit()
+        editor.minSize = scroll.bounds.size
+        editor.scrollRangeToVisible(editor.selectedRange())
+    }
+
+    @objc private func submit() {
+        if !editor.hasMarkedText() && send.isEnabled { onSend?() }
+    }
+    private func refresh() {
+        hint.isHidden = !value.isEmpty
+        send.isEnabled = !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        send.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(send.isEnabled ? 1 : 0.32).cgColor
+    }
+    func textDidBeginEditing(_ notification:Notification) { needsDisplay = true }
+    func textDidEndEditing(_ notification:Notification) { needsDisplay = true }
+    func textDidChange(_ notification:Notification) { refresh(); onEdit?() }
+    func textView(_ textView:NSTextView, doCommandBy command:Selector) -> Bool {
+        guard !textView.hasMarkedText() else { return false }
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)):
+            if wide && NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                textView.insertText("\n",replacementRange:textView.selectedRange())
+            } else { submit() }
+            return true
+        case #selector(NSResponder.cancelOperation(_:)): onEscape?(); return true
+        default: return false
+        }
+    }
+}

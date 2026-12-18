@@ -16,7 +16,7 @@ openskydive config
 
 `install` 单独执行只准备 Qwen3-VL 4B 及运行时。已有相应模型时复用。也可以直接执行下面的项目安装，它会做同样的准备。仅安装 npm 包不会在后台下载数 GB 的模型。图形界面可以单独安装、停止、校验模型、切换本机视觉模型和检查权限。
 
-`openskydive config` 打开「本机模型」，可搜索、安装、校验、切换模型或配置在线 API。切换仅影响新任务。`openskydive settings` 打开「设置」，可控制桌面浮窗和跑马灯、检查系统权限、查看本机数据。`openskydive float` 单独显示浮窗。第一个进程随窗口常驻，后续调用聚焦同一实例。需要完全退出时，使用 macOS 菜单栏降落伞中的「退出 OpenSkydive」。运行时的任务浮窗、指针、暂停和接管仍由本机执行器提供。
+`openskydive config` 打开「本机模型」，可搜索、安装、校验、切换模型或配置在线 API。切换仅影响新任务。`openskydive settings` 打开「设置」，可控制桌面浮窗和跑马灯、检查系统权限、查看本机数据。`openskydive float` 单独显示[悬浮窗](window-states.md)，可输入指令、听写或接管任务。第一个进程随窗口常驻，后续调用聚焦同一实例。需要完全退出时，使用 macOS 菜单栏降落伞中的「退出 OpenSkydive」。运行时的任务浮窗、指针、暂停和接管仍由本机执行器提供。
 
 ```sh
 openskydive doctor

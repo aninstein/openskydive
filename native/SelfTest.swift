@@ -88,64 +88,117 @@ import AppKit
         reply(["applications":requestedApplications("打开计算器应用"),"jpeg": jpeg.base64EncodedString(), "width": screen.width, "height": screen.height])
         return
     }
-    let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
-    guard !submitted.panel.styleMask.contains(.titled),submitted.panel.canBecomeKey,
-          submitted.panel.isMovableByWindowBackground else {throw Failure("unexpected progress panel chrome")}
-    let compact=submitted.panel.frame
-    let actions=[submitted.details,submitted.speak,submitted.primary]
-    guard submitted.approved, !submitted.started, submitted.review.state == .off, submitted.task.isHidden,
-          !submitted.panel.isVisible, submitted.status.isHidden, !submitted.headline.isHidden, compact.width==336, compact.height==80,
-          !submitted.animatingLogo, submitted.fold.image != nil,
-          submitted.stop.isHidden, submitted.primary.toolTip=="运行",
-          actions.allSatisfy({$0.image != nil && $0.title.isEmpty && !$0.isHidden && $0.isEnabled})
-    else {throw Failure("unexpected compact controls \(compact)")}
-    func buttonPosition(_ button:NSButton)->CGFloat {
-        submitted.panel.frame.minX+button.convert(.zero as NSPoint,to:nil).x
+    let home = Controls(goal:"",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    var sent = [String]()
+    home.onCompose = { sent.append($0); return nil }
+    home.setIdle("",detail:"")
+    let compact = home.panel.frame
+    guard !home.panel.styleMask.contains(.titled),home.panel.canBecomeKey,
+          home.panel.isMovableByWindowBackground, !home.panel.isVisible,
+          home.headline.isHidden, home.status.isHidden, home.primary.isHidden, home.stop.isHidden,
+          compact.size == NSSize(width:444,height:54), !home.animatingLogo,
+          home.composer.editor.focusRingType == .none, home.composer.frame.contains(home.speak.frame),
+          home.fold.frame.minX > home.details.frame.minX, home.more.frame.minX > home.fold.frame.minX,
+          [home.fold,home.more,home.speak,home.details].allSatisfy({$0.image != nil && !$0.isHidden})
+    else {throw Failure("unexpected single row \(compact)")}
+    home.transcription(prefix:"草",text:"测试",final:false)
+    home.transcription(prefix:"草",text:"稿",final:false)
+    guard sent.isEmpty && home.composer.value == "草稿" else {throw Failure("partial transcript")}
+    home.logo.performClick(nil)
+    guard home.ball, home.panel.frame.size == NSSize(width:50,height:50),
+          home.composer.isHidden,home.more.isHidden else {throw Failure("ball")}
+    home.logo.performClick(nil)
+    home.fold.performClick(nil)
+    guard home.page == .result, !home.composer.send.isHidden, home.fold.image != nil,
+          home.composer.value == "草稿", home.panel.frame.height >= 300 else {throw Failure("expand")}
+    home.composer.onEscape?()
+    guard home.panel.frame == compact, home.composer.value == "草稿" else {throw Failure("escape lost draft")}
+    home.expand()
+    home.composer.value = "   "
+    home.sendDraft()
+    guard sent.isEmpty, home.page == .result else {throw Failure("empty send")}
+    home.composer.value = "第一行\n第二行"
+    home.composer.send.performClick(nil)
+    home.sendDraft()
+    guard home.submitting != nil,home.expanded else {throw Failure("must wait for receipt")}
+    home.acknowledge()
+    guard sent == ["第一行\n第二行"],home.composer.value.isEmpty,home.page == nil,
+          home.animatingLogo,home.panel.frame.height == 100,!home.stop.isHidden else {throw Failure("send")}
+    home.setIdle("",detail:"",preview:"完成")
+    guard !home.animatingLogo,home.stop.isHidden else {throw Failure("result")}
+    home.transcription(prefix:"搜索",text:"官方文档",final:true)
+    home.transcription(prefix:"搜索",text:"官方文档",final:true)
+    guard sent.count==2, sent.last=="搜索官方文档" else {throw Failure("dictation sent twice")}
+    home.acknowledge(error:"提交失败")
+    guard home.composer.value=="搜索官方文档" else {throw Failure("failed send lost transcript")}
+    home.onCompose = {_ in "请先准备模型"}
+    home.expand()
+    home.composer.value = "不要丢失"
+    home.sendDraft()
+    guard home.expanded,home.composer.value == "不要丢失" else {throw Failure("rejected draft")}
+    let model = AssistantModel()
+    var payload:JSON = [:]
+    model.chatOutput = { payload = $0 }
+    #if SKY_DESKTOP
+    model.personal.sessions = DesktopSessions(current:"a",list:[.init(id:"a",title:"当前项目",engine:"local",workspace:"")],
+                                            steps:[],connected:false)
+    guard model.submitFloating("测试") == nil, payload["sessionId"] as? String == "a",
+          payload["op"] as? String == "ask",model.floatingContext == "当前项目" else {throw Failure("desktop session")}
+    #else
+    if !isPersonalApp {
+        model.data.ready = true
+        guard model.submitFloating("测试") == nil, payload["goal"] as? String == "测试",
+              payload["op"] as? String == "add" else {throw Failure("CLI task")}
     }
-    let fixedPositions=actions.map(buttonPosition)
-    submitted.expand()
-    guard !submitted.status.isHidden, submitted.panel.frame.height==104, submitted.panel.frame.maxY==compact.maxY,
-          actions.map(buttonPosition)==fixedPositions else {throw Failure("expand panel")}
-    submitted.expand()
-    guard submitted.panel.frame.size==compact.size else {throw Failure("collapse panel")}
+    #endif
+    let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    guard submitted.approved, !submitted.started, submitted.review.state == .off, submitted.task.isHidden,
+          submitted.stop.isHidden, submitted.primary.toolTip=="运行" else {throw Failure("countdown")}
     submitted.setRecording(true)
     guard submitted.speak.contentTintColor == .systemRed, submitted.speak.toolTip=="停止收音",
-          !submitted.started, submitted.stop.isHidden, submitted.panel.frame.size==compact.size
-    else {throw Failure("microphone state")}
+          !submitted.started, submitted.stop.isHidden else {throw Failure("microphone state")}
     submitted.primary.performClick(nil)
     let running=submitted.panel.frame
     guard submitted.started, submitted.animatingLogo, !submitted.paused, !submitted.stop.isHidden,
           submitted.primary.toolTip=="暂停", submitted.stop.toolTip=="停止任务",
-          running==compact,actions.map(buttonPosition)==fixedPositions
-    else {throw Failure("run panel \(running)")}
+          running.height==100, running.maxY==compact.maxY else {throw Failure("run panel \(running)")}
     submitted.startRunning()
     submitted.setRecording(false)
     guard !submitted.paused, submitted.panel.frame==running, submitted.speak.toolTip=="语音纠正"
     else {throw Failure("stopping the microphone changed the task")}
     submitted.primary.performClick(nil)
     guard submitted.paused, !submitted.animatingLogo, submitted.generation==1, submitted.primary.toolTip=="继续",
-          submitted.page == .correction, !submitted.edit.isHidden, !submitted.stop.isHidden else {throw Failure("manual pause")}
+          submitted.page == nil, !submitted.stop.isHidden else {throw Failure("manual pause")}
     submitted.primary.performClick(nil)
     guard !submitted.paused, submitted.animatingLogo, submitted.feedback==nil, submitted.primary.toolTip=="暂停",
           submitted.panel.frame==running else {throw Failure("resume must preserve goal")}
-    let phone=Controls.size(in:NSRect(x:0,y:0,width:1440,height:900),detail:true,dynamic:true)
-    guard phone==NSSize(width:338,height:600) else { throw Failure("phone ratio") }
     submitted.activity("重新定位",completed:2,round:4,final:false)
-    submitted.fold.performClick(nil)
     guard submitted.status.stringValue=="第 4 轮 · 第 3 步 · 重新定位",
           submitted.headline.stringValue=="测试" else {throw Failure("progress row")}
     submitted.lesson("选择搜索框")
-    guard submitted.page == .lesson, submitted.panel.frame.height>104 else { throw Failure("automatic expansion") }
+    guard submitted.page == .lesson, !submitted.animatingLogo,submitted.panel.frame.height>104 else {throw Failure("lesson")}
     submitted.expand()
     guard submitted.page == nil, submitted.pending == .lesson, !submitted.status.isHidden else {throw Failure("pending request")}
     submitted.revealDetail()
     submitted.applyPage()
-    guard submitted.lessonNext, submitted.page == nil, submitted.expanded,
-          submitted.panel.frame.height==104 else {throw Failure("return to detail view")}
-    submitted.settings()
-    guard submitted.page == .settings else { throw Failure("settings") }
-    submitted.applyPage()
-    guard submitted.expanded, submitted.page == nil else {throw Failure("settings return")}
+    guard submitted.lessonNext, submitted.page == nil,submitted.panel.frame.height==100 else {throw Failure("return to progress")}
+    let menu = submitted.settingsMenu()
+    let delay = submitted.delay
+    submitted.selectRate(menu.item(at:3)!)
+    guard submitted.recognitionHz == 12, submitted.delay == delay else {throw Failure("recognition rate")}
+    submitted.toggleBall()
+    guard submitted.animatingLogo else {throw Failure("ball motion")}
+    submitted.toggleBall()
+    submitted.expand()
+    submitted.composer.value = "只看官网"
+    submitted.sendDraft()
+    guard submitted.feedback == "只看官网",submitted.page == nil,!submitted.paused else {throw Failure("correct task")}
+    submitted.composer.value = "保留"
+    submitted.receive("hide",note:nil)
+    submitted.lesson("等待")
+    submitted.receive("resume",note:nil)
+    guard submitted.hidden,submitted.paused,!submitted.panel.isVisible,!submitted.animatingLogo,
+          submitted.composer.value == "保留" else {throw Failure("hidden task resumed")}
     if Bundle.main.resourceURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Brand/light.json").path) }) == true {
         for dark in [false,true] {
             let start = Brand.frame(dark:dark,elapsed:0)
