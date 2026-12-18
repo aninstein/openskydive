@@ -9,8 +9,7 @@ CLI、MCP 和 [Desktop](https://github.com/aninstein/openskydive-desktop) 共用
 ```sh
 npm ci
 npm run build
-npm pack --ignore-scripts
-npm install -g ./openskydive-1.0.1.tgz
+npm install -g "./$(npm pack --ignore-scripts --silent)"
 openskydive install
 openskydive config
 ```
@@ -27,6 +26,10 @@ openskydive models use qwen3-vl:4b-instruct
 ```
 
 模型列表以文件为准。已有的其他模型会保留。千问视觉 2B、8B 和纯文本模型均按需安装。纯文本模型不能选作视觉模型。用 `openskydive models pull MODEL_ID` 下载指定条目。
+
+| 本机模型 | Ollama 商店 | 常规设置 |
+| --- | --- | --- |
+| ![管理本机模型](media/models.png) | ![按标签选择本地视觉版本](media/ollama.png) | ![浮窗、跑马灯和权限](media/settings.png) |
 
 ### 推荐模型与 Ollama 商店
 
@@ -70,6 +73,16 @@ openskydive models store --refresh  # 从 Ollama 更新目录
 | Valen-Decision-1.5 0.8B | 103.1 ms | 9.7 | 16/19 | 7.9 px |
 
 这七项提供权重安装、完整性校验、来源链接和 Finder 定位。暂缺对应的 Mac 推理适配器，标为「仅权重」，不能作为当前视觉引擎。安装器从 [清单](../src/weights.json) 指定的 Hugging Face 修订下载数据文件，不执行上游代码。每个文件通过大小和摘要校验后，才将完整目录移入 `~/Library/Application Support/OpenSkydive/Weights`。CLI 和 Desktop 共用这些权重。使用前请查阅各模型的许可。
+
+## 直接用命令行标注
+
+用 `openskydive settings` 检查权限，准备一个带搜索框的窗口。在另一个终端运行以下命令，按浮窗提示切回目标窗口。
+
+```sh
+openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索框"}'
+```
+
+`guide` 只允许标注。若本机模型无法识别目标，请检查窗口是否可见，或缩小指令范围。需要输入或点击时，须明确授权 `control` 模式。
 
 ## 主 Agent 接入
 

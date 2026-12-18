@@ -1,83 +1,60 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/dark.svg">
-  <img src="brand/light.svg" alt="OpenSkydive" width="80" height="80">
-</picture>
-
 # OpenSkydive
 
-让 Codex、Claude Code、OpenCode 和 DSH 通过 CLI 或 MCP 观察和操作 Mac。主 Agent 读取项目技能、规划任务、核对结果。OpenSkydive 在本机识别屏幕、标出目标、执行操作，并通过浮窗让你随时暂停或接管。
+**让 Codex、Claude Code、OpenCode 和 DSH 操作你的 Mac。** 通过 CLI 或 MCP，Agent 可以读取窗口内容、标注按钮、输入文字、点击并核对结果。你可以在浮窗里查看进度、暂停或接管。
 
-[安装](#安装) · [接入主 Agent](docs/cli.md) · [模型市场录屏](docs/media/catalog-tour.mp4) · [English](docs/README.en.md)
+[快速开始](#快速开始) · [全部演示](docs/demos.md) · [CLI 与 MCP 手册](docs/cli.md) · [独立桌面版](https://github.com/aninstein/openskydive-desktop) · [English](docs/README.en.md)
 
-| 想做什么 | 打开哪个应用 |
+> 用 Chrome 打开谷歌首页，搜索 SwiftUI，然后打开第一条搜索结果，边操作边讲解。
+
+![实机录屏。箭头指向输入框，搜索建议展开后重新定位按钮，圈出并打开 Apple 开发者文档。](docs/media/browser.gif)
+
+**[下载 32 秒原速录屏](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)** · 上图以两倍速展示第一轮。完整视频还包含第二轮查找 Python 文档的过程。两轮都由本机执行器操作 Chrome。
+
+## 能帮你做什么
+
+- **带你找到入口。** 说「用箭头指出搜索框，先别点」，指针会移到目标附近，输入和点击由你完成。
+- **替你操作窗口。** 说「切到练习窗口，按每轮出现的单词选按钮」，它会逐轮读取画面，点击对应按钮，最后检查完成提示。
+- **按项目规则办事。** 比如复核订单时，主 Agent 从项目技能中读取核对规则，把工单编号和限制条件交给 OpenSkydive。遇到同名记录，Agent 可以通过浮窗请你确认。
+
+| 跨应用完成三轮选词 | 调整参数，实时查看图案变化 |
 | --- | --- |
-| 给现有 Agent 增加桌面工具，管理本机视觉模型和系统权限 | **OpenSkydive**，运行 `openskydive config` |
-| 在独立窗口里持续对话，切换会话、管理记忆和技能 | [**OpenSkydive Desktop**](https://github.com/aninstein/openskydive-desktop) |
+| ![LiveWord 三轮选词和完成回执](docs/media/visual-practice.gif) | ![本地视觉模型选择九片花瓣、青瓷配色和光带](docs/media/orbit.gif) |
+| [13 秒实测回放](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4) | [22 秒 Orbit Lab 录屏](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4) |
 
-[![OpenSkydive 实录，刷新推荐模型、查找本地视觉版本、打开设置](docs/media/catalog-tour.gif)](docs/media/catalog-tour.mp4)
+对话、记忆和技能由你已有的 Agent 管理。想直接在一个 Mac 应用里聊天、切换会话和复用技能，可以用 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。
 
-## 安装
+## 快速开始
 
-使用 Apple Silicon Mac、macOS 14 或更新版本、Xcode 命令行工具、Node.js 22.19+ 和 npm。以下命令从源码打包并安装到本机。
+需要 Apple Silicon Mac、macOS 14 或更新版本、Xcode 命令行工具、Node.js 22.19+ 和 npm。
+
+**1. 从源码安装 CLI**
 
 ```sh
 git clone https://github.com/aninstein/openskydive.git
 cd openskydive
 npm ci
 npm run build
-npm pack --ignore-scripts
-npm install -g ./openskydive-1.0.1.tgz
-openskydive install
-openskydive config
+npm install -g "./$(npm pack --ignore-scripts --silent)"
 ```
 
-首次执行 `openskydive install` 只准备运行时和 Qwen3-VL 4B，需联网下载数 GB 文件。已有模型会保留。按需授予屏幕录制和辅助功能权限。窗口运行期间可以从另一个终端打开以下页面。
-
-| 命令 | 用途 |
-| --- | --- |
-| `openskydive config` | 本机模型、下载校验、在线 API |
-| `openskydive store` | 直接进入 Ollama 商店 |
-| `openskydive settings` | 浮窗、屏幕边缘跑马灯、权限与本机数据 |
-| `openskydive float` | 显示操作浮窗 |
-| `openskydive doctor` | 检查本机运行状态 |
-
-## 接入主 Agent
-
-在要使用工具的项目目录执行安装命令。以下以 Codex 为例，其他宿主可将 `--codex` 换成 `--claude`、`--opencode` 或 `--dsh`。
+**2. 在要使用的项目根目录接入 Agent**
 
 ```sh
-openskydive install --codex --dry-run
 openskydive install --codex
+openskydive doctor
 ```
 
-在已信任的项目里重新打开会话，试着交代一个可核对的任务。
+使用其他 Agent 时，把 `--codex` 换成 `--claude`、`--opencode` 或 `--dsh`。安装会写入当前项目的 MCP 配置和[调用说明](skills/openskydive/SKILL.md)，首次只下载 Qwen3-VL 4B 和运行时，需数 GB 空间。可先加 `--dry-run` 预览。[查看各宿主的启动方式](docs/cli.md#主-agent-接入)
 
-> 按项目的订单复核技能检查当前页面。只标出与工单编号一致的订单详情入口，不要点击。如果有多个候选，先问我。
+**3. 试着标出搜索框**
 
-本机模式在 Mac 上分析画面。逐步协作模式经你同意后可将主屏控件和 OCR 文字交给主 Agent。开始前请收起敏感内容。发送、删除、付款和登录等操作请自行接管。[查看调用参数、权限与接管流程](docs/cli.md)
+运行 `openskydive settings` 检查屏幕录制和辅助功能权限。重新打开项目会话，准备一个带搜索框的网页，发送下面这句话。
 
-## 模型与设置
+> 用 OpenSkydive 在本机找到当前网页的搜索框，用箭头指出位置，不要点击或输入。如果有多个搜索框，先问我。
 
-**推荐模型** 按 [GitHub 清单](src/model-catalog.json) 排序。点「刷新推荐列表」更新本地文件，点文件名可复制路径或在 Finder 中定位。刷新失败时继续使用现有清单。标有「下载权重」的七款模型支持下载与校验，驱动桌面还需要对应的推理适配器。
+## 模型与隐私
 
-![本机模型按已安装和可安装分组，示例电脑另装了 Qwen3-VL 2B](docs/media/models.png)
+- `openskydive config` 打开推荐模型和在线 API 配置。`openskydive store` 浏览 Ollama 的本地视觉版本。[查看模型市场演示](docs/demos.md#模型市场) · [编辑推荐清单](docs/cli.md#编辑本地推荐清单)
+- 本机模式在 Mac 上分析画面。逐步协作模式经你同意后，可把主屏控件和识别出的文字交给主 Agent。开始前请收起敏感窗口，遇到登录、付款、发送或删除时请接管。
 
-**Ollama 商店** 从 [Ollama 本地视觉目录](https://ollama.com/search?c=local&c=vision) 获取可选版本。搜索名称、选择标签、确认大小后再点「安装」。两个目录都可离线浏览，刷新清单不会下载模型。
-
-| 选择视觉模型 | 管理桌面显示与权限 |
-| --- | --- |
-| ![Ollama 商店](docs/media/ollama.png) | ![设置](docs/media/settings.png) |
-
-截图中的 2B 为这台电脑此前安装的模型。已安装列表按本机文件生成。[编辑清单与查看基准](docs/cli.md#推荐模型与-ollama-商店)
-
-## 桌面操作实录
-
-[![Qwen3-VL 选择花瓣、配色和光带，JavaScript 实时重绘](docs/media/orbit.gif)](docs/media/openskydive.mp4)
-
-[早期面板的原速录屏](docs/media/openskydive.mp4)中，模型在 [Orbit Lab](examples/OrbitLab) 依次选中「9 瓣」「青瓷」「光带」。练习仅接受窗口内点击，常规桌面操作会移动系统鼠标。
-
-## 开发与文档
-
-运行 `npm test` 检查模型清单、会话、工具、队列和权限边界。`npm run build` 生成 `bin/compat/OpenSkydive.app`。独立对话应用请从 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop) 构建。旧版个人助手和 DSH 兼容模式保留各自的说明。
-
-[架构](docs/agent-architecture.md) · [旧版个人助手](docs/personal.md) · [DSH 兼容插件](docs/compat.md) · [使用手册](docs/guide.md) · [实时演示](docs/realtime.md) · [技术对比](docs/comparison.md) · [产品方案](docs/plan.md) · [第三方声明](NOTICE.md) · [GPL v3](LICENSE)
+[架构](docs/agent-architecture.md) · [DSH 兼容插件](docs/compat.md) · [旧版个人助手](docs/personal.md) · [第三方声明](NOTICE.md) · [GPL v3](LICENSE)

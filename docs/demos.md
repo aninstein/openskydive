@@ -1,0 +1,53 @@
+# OpenSkydive 演示
+
+[返回首页](../README.md) · [浏览器操作](#浏览器操作) · [视觉模型](#视觉模型) · [模型市场](#模型市场) · [失败与重试](#失败与重试) · [离线评测](#离线评测)
+
+每段动图都来自对应视频。MP4 保留完整画面时序，浏览器录屏已遮住地址栏和无关窗口。早期录屏中的任务面板与当前版本有差异。
+
+## 浏览器操作
+
+**[用两条指令分别查找 SwiftUI 和 Python 文档 · 32 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)**
+
+![箭头标出输入框，搜索后打开 SwiftUI 文档](media/browser.gif)
+
+第一轮开启教学，第二轮直接执行。每轮只通过打包版的 `ask` 入口提交一次请求。执行器读取 Chrome 的辅助功能控件，在建议列表展开后重新定位搜索按钮，最后核对目标页。这里验证的是本机网页操作，未经过 Codex 或 Claude Code。
+
+[看文字提示、虚拟指针和箭头标注](https://github.com/aninstein/openskydive-desktop#在页面上指出下一步) · [下载 27 秒桌面指引录屏](https://github.com/aninstein/openskydive-desktop/raw/refs/heads/main/docs/media/guide.mp4)
+
+## 视觉模型
+
+**[跨窗口完成三轮选词 · 13 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4)**
+
+![LiveWord 每轮更新目标词和按钮，右侧显示任务进度](media/visual-practice.gif)
+
+从 DSH Web 面板提交任务后，本机 Qwen3-VL 4B 切到 LiveWord 测试窗口，依次选择 SNOW、MOON 和 STAR，直到窗口显示 `Round complete`。视频由定时截取的练习窗口与进度浮窗并排回放。
+
+**[让模型操作 Orbit Lab · 22 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)**
+
+![选择花瓣数量、颜色与效果后实时重绘](media/orbit.gif)
+
+Qwen3-VL 依次选择「9 瓣」「青瓷」「光带」。每次点击都会改变 [Orbit Lab](../examples/OrbitLab) 的参数，JavaScriptCore 随即重绘图案。这个练习的点击范围限制在示例窗口内。
+
+## 模型市场
+
+**[从 CLI 打开原生窗口 · 19 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/catalog-tour.mp4)**
+
+![刷新推荐列表，在 Ollama 商店搜索 qwen3，再进入独立的设置页面](media/catalog-tour.gif)
+
+运行 `openskydive config` 可以查看已安装的模型，手动刷新推荐清单，或从文件名菜单复制本地路径。`openskydive store` 直接打开视觉模型商店。截图中的 2B 是演示电脑此前安装的模型。[查看配置与离线规则](cli.md#推荐模型与-ollama-商店)
+
+## 失败与重试
+
+**[搜索建议挡住了按钮，接下来怎么办 · 70 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser-retries.mp4)**
+
+![搜索建议展开后按钮移位，改用回车提交](media/browser-retries.gif)
+
+这段早期测试由多个独立任务组成。建议列表改变了按钮位置，原来的点击中断。随后单独下达回车指令才进入结果页。视频也保留了点击后重复尝试和语音权限不足的情况。
+
+## 离线评测
+
+**[连续对话、打断与两种页面布局 · 68 秒，有旁白](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/offline-review.mp4)**
+
+![在图书搜索和快递查询两种测试布局中定位输入框与按钮](media/offline-review.gif)
+
+这里使用语音识别事件回放和模拟控件树，展示本机模型如何根据不同布局定位目标。真人麦克风打断和真实网页点击需要另外测试。[了解评测条件](realtime.md)
