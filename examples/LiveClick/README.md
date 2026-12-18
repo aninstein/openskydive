@@ -8,17 +8,41 @@ python3 -m http.server 4179 --bind 127.0.0.1
 
 [English](http://127.0.0.1:4179/?lang=en) · [中文](http://127.0.0.1:4179/?lang=zh)
 
-## Running a test
+[Watch a 15-prompt run](../../docs/media/liveclick.mp4) · [Scorecard](../../docs/media/liveclick-result.png) · [Drag and hold details](../../docs/media/liveclick-gestures.png)
 
-Start the test and follow the prompt in the center. Click matching objects up to three times each. Targets stay in place until their scheduled expiry. Three dots show progress. Amber dots indicate the 500 ms wait before another hit on the same target. For doll prompts, match the clothing color across both designs. The Chinese characters remain in both versions. A round lasts 60 seconds and includes 10 prompts. Each prompt lasts six seconds and presents five targets with scheduled lifetimes of 6, 5, 4, 3 and 2 seconds.
+## Test format
 
-| Scheduled time | Standard | Doll and color |
+Each run has 15 prompts. Reserve three drags and two holds, draw ten more prompts independently (70% click, 15% drag, 15% hold), then shuffle all 15. The three reserved paths cover a straight line, a single bend and an S-curve. At least one uses an endpoint and one uses a dashed line. Every shape can use either release task.
+
+Click prompts last 6 seconds, drags 3 seconds and holds 4 seconds. The timer uses the generated schedule. Expect about 70 seconds per run (47–77 seconds). The clock keeps running after a release. Targets, tracks and rings appear at random positions away from the controls.
+
+## Scoring
+
+The maximum is the sum of all 15 prompt maxima, including unplayed prompts after an early stop. The score rate is earned points divided by this sum. Compare score rates across several completed runs and review the underlying metrics. The weights are design choices, not empirical measures of model difficulty. Older ten-prompt results used different weights.
+
+| Drag path | Endpoint | Dashed line |
 |---|---:|---:|
-| 2–3 seconds | 3 | 4 |
-| 4–5 seconds | 2 | 3 |
-| 6 seconds | 1 | 2 |
+| Straight | 50 | 70 |
+| Single bend | 60 | 80 |
+| S-curve | 70 | 90 |
 
-There are seven standard prompts and three color prompts. Each hit earns the same points on the same target. Seven prompts show an example. Three use text alone, one each for an animal or fruit, a letter or Chinese character, and a doll color. Each valid hit on a text-only prompt adds one point to the table value, including repeats. The maximum score is 420 for 150 hits on 50 targets. Hits on the wrong object and clicks on empty space count as misses, with no point deduction. Accuracy is hits divided by hits plus misses. Allow 500 ms between hits on one target and 100 ms when switching targets. Rejected attempts do not restart the timer. Test history retains the last 20 results in this browser under `liveclick.history.v2`, including early stops. The previous one-hit result remains readable. Opening via a file path and opening via HTTP may use different storage.
+Follow the track and release at or beyond 96% for endpoint credit. Precision prompts show only a dashed target line at a uniformly random integer from 20% through 80% of the path length. With absolute error e in percentage points, earn M − round(M × e / 10) for e ≤ 3, otherwise zero. M is the corresponding dashed-line maximum.
+
+Hold inside the ring for 1, 1.5, 2 or 2.5 seconds for up to 32, 36, 40 or 44 points respectively. With absolute error e in milliseconds, earn M − round(M × e / 1000) for e ≤ 500, otherwise zero. Each gesture allows one attempt. Leaving the path or ring, cancellation or timeout scores zero. History records the goal, actual release, signed error and score.
+
+## Click scoring
+
+Each prompt shows five matching targets with lifetimes of 6, 5, 4, 3 and 2 seconds. For dolls, match clothing color across both designs. Chinese characters remain in both languages. About 30% of click prompts use only text (rounded to the nearest prompt).
+
+| Lifetime | Standard | Doll and color |
+|---|---:|---:|
+| 2–3 seconds | 4 | 5 |
+| 4–5 seconds | 3 | 4 |
+| 6 seconds | 2 | 3 |
+
+Add one point per hit when there is no example. A standard prompt is worth 3 × (2 + 3 + 3 + 4 + 4) = 48. Each extra condition adds up to 15 points, for a maximum of 63 or 78. Each object stays in place and pays the same value up to three times. Dots show successful hits. Wait 500 ms before hitting the same object again and 100 ms when switching. Rejected attempts do not restart the timer. Misses affect accuracy only.
+
+The last 20 results, including early stops, are kept in this browser under `liveclick.history.v2`. Older results remain readable. File and HTTP origins can have separate history.
 
 ## Reading the measurements
 
@@ -33,9 +57,18 @@ For a visual mouse test, give the model screenshots and pointer controls only. T
 
 ## 中文说明
 
-双击 index.html 即可离线使用，右上角可以切换中文。每轮 60 秒共 10 题，每题 6 秒。按中央提示点击周围的目标。玩偶题按衣服颜色判断。每题 5 个目标，每个在原位保留至到期，最多得分三次，每次同分。原定停留 2～3 秒得 3 分，4～5 秒得 2 分，6 秒得 1 分，玩偶题每次额外加 1 分。每轮 7 道带示例题和 3 道纯文字题。纯文字题包括动物或水果、字母或汉字、指定衣服颜色的玩偶各一题。每次有效命中额外加 1 分，可与玩偶题加分叠加。满分 420 分。同一目标间隔至少 500 毫秒，切换目标至少 100 毫秒。点错或点空影响准确率，不扣分。停止或结束后积分清零，浏览器保存最近 20 轮。
+双击 index.html 可离线使用，右上角可切换中文。每轮 15 题，先安排 3 道滑轨和 2 道长按，另 10 题分别按点击 70%、滑轨 15%、长按 15% 独立抽取，最后整体洗牌。点击、滑轨、长按每题分别为 6、3、4 秒，平均每轮约 70 秒。每轮满分按全部 15 题加总，提前停止仍按整轮计算得分率。[15 题实录](../../docs/media/liveclick.mp4)中，评测专用视觉控制器配合本机模型拿到 819 / 820 分。[查看滑轨和长按的松手偏差](../../docs/media/liveclick-gestures.png)。
 
-历史记录按实际出现的目标计算覆盖率，按至少命中过一次的目标计算三次命中完成率。首次命中耗时和复点间隔均取中位数。展开评测说明可比较带示例与纯文字、单条件与双条件、短时与长时目标，查看过早和超限点击次数。
+| 题型 | 满分 | 计算方式 |
+|---|---:|---|
+| 点击 | 48 / 63 / 78 | 每题 5 个目标，停留 2～3、4～5、6 秒的每次命中分别得 4、3、2 分。按衣服颜色找玩偶、纯文字无示例各加 1 分，可叠加 |
+| 终点滑轨 | 50 / 60 / 70 | 直线、单弯、S 形依次增加。沿轨道走完至少 96% 再松手 |
+| 定点滑轨 | 70 / 80 / 90 | 每种轨道都可出定点题。按弧长在 20%～80% 均匀抽取整数，操作时仅画虚线。每偏差 1 个百分点扣本题满分的 10%，超过 3 个百分点得 0 分 |
+| 长按 | 32 / 36 / 40 / 44 | 按住圆环 1、1.5、2、2.5 秒。每早或晚 0.1 秒扣本题满分的 10%，超过 0.5 秒得 0 分 |
+
+点击题约三成为纯文字题。每个物品留在原位至到期，最多计分三次，每次同分。同一目标间隔至少 500 毫秒，切换目标至少 100 毫秒。点错或点空影响准确率，不扣分。滑轨和长按每题只有一次机会，按实际偏差计算扣分并四舍五入。中断、偏离轨道、离开圆环或超时未松手均不得分。
+
+停止或结束后积分清零，本机保存最近 20 轮。历史记录显示每题得分与满分、滑轨和长按的目标值、松手值和有方向的偏差。点击题可比较带示例与纯文字、单条件与双条件、短时与长时目标的覆盖率和首次命中耗时。计分权重是设计值，建议结合多轮完整测试的得分率与分项指标解读。
 
 ## Artwork
 

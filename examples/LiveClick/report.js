@@ -6,7 +6,7 @@ function reportMetrics(rows) {
   const m = measure(rows)
   const metrics = [
     [
-      t('Target coverage', '目标覆盖率'),
+      t('Click target coverage', '点击目标覆盖率'),
       percent(m.found, m.shown),
       t(
         `Found ${m.found} of ${m.shown} targets. Repeat hits count only once.`,
@@ -81,23 +81,42 @@ function reportMetrics(rows) {
     </details>`
 }
 
+function scoreDetails(totals) {
+  if (!totals) return ''
+  const groups = [
+    [t('Click', '点击'), totals.click],
+    [t('Drag', '滑轨'), totals.drag],
+    [t('Hold', '长按'), totals.hold],
+  ]
+  if (!groups.every(([, g]) => [g?.earned, g?.count, g?.max].every(Number.isInteger))) return ''
+  return `<details id="score-details">
+    <summary>${t('Score calculation', '得分计算')}</summary>
+    <table><thead><tr><th>${t('Action', '题型')}</th><th>${t('Prompts', '题数')}</th><th>${t('Points', '得分')}</th><th>${t('Maximum', '满分')}</th></tr></thead>
+    <tbody>${groups.map(([name, g]) => `<tr><td>${name}</td><td>${g.count}</td><td>${g.earned}</td><td>${g.max}</td></tr>`).join('')}</tbody></table>
+    <p class="interpret">${t('Score rate divides total points by the maximum across all 15 prompts. Unplayed prompts earn zero if you stop early.', '得分率为三类实得分之和除以全部 15 题的满分。提前停止时，未作答的题按 0 分计。')}</p>
+  </details>`
+}
+
 function record(justFinished = false, index = 0) {
   const title = t('Test history', '历史记录')
   const run = results[index]
   if (!run) {
     panel(
       title,
-      `<p>${t('No results yet. Each run measures target coverage, first-hit time, accuracy and repeat clicks.', '还没有记录。每轮会评测目标覆盖率、首次命中耗时、点击准确率和连续点击表现。')}</p><button class="primary" id="again">${t('Start test', '开始测试')}</button>`
+      `<p>${t('No results yet. Complete a test to see click, drag and hold measurements.', '还没有记录。测试后可查看点击表现、拖动位置和长按误差。')}</p><button class="primary" id="again">${t('Start test', '开始测试')}</button>`
     )
     $('again').onclick = start
     return
   }
   const { rows, date, score, complete, temporary } = run
+  const clicks = rows.filter((row) => !row.kind)
+  const total = Number.isInteger(run.totalPrompts) ? run.totalPrompts : 10
+  const hasMax = Number.isInteger(run.maxScore) && run.maxScore > 0
   const status = complete ? t('Test complete', '测试完成') : t('Test stopped', '提前停止')
   const legacy = run.version !== 2
-  const label = legacy
-    ? t('Previous rules · One hit per target', '旧版规则 · 每个目标只计分一次')
-    : t('Up to 3 hits per target', '每个目标最多计分 3 次')
+  const label = hasMax
+    ? t('Score rate ', '得分率 ') + ((100 * score) / run.maxScore).toFixed(1) + '%'
+    : t('Previous scoring rules', '旧版计分规则')
   panel(
     justFinished ? status : title,
     `
@@ -107,10 +126,12 @@ function record(justFinished = false, index = 0) {
       <button id="newer" ${index === 0 ? 'disabled' : ''}>${t('Newer ›', '后一轮 ›')}</button>
     </div>
     <div class="bigscore"><span class="sprite upper star"></span><span id="total"></span></div>
-    <p class="run-caption">${justFinished ? '' : status + ' · '}${rows.length} / 10 ${t('prompts', '题')} · ${label}</p>
-    ${legacy ? '' : reportMetrics(rows)}
-    <details id="breakdown" ${legacy ? 'open' : ''}>
-      <summary>${t('Score by prompt', '每题得分')}</summary>
+    <p class="run-caption">${justFinished ? '' : status + ' · '}${rows.length} / ${total} ${t('prompts', '题')} · ${label}</p>
+    ${legacy || !clicks.length ? '' : reportMetrics(clicks)}
+    ${scoreDetails(run.totals)}
+    ${gestureDetails(rows)}
+    <details id="breakdown" ${clicks.length ? '' : 'hidden'} ${legacy ? 'open' : ''}>
+      <summary>${t('Click prompts', '点击题得分')}</summary>
       <table><thead><tr><th>${t('Target', '目标')}</th>${legacy ? '' : '<th>' + t('Found', '找到') + '</th>'}
       <th>${t('Hits', '命中')}</th><th>${t('Misses', '点错')}</th><th>${t('Points', '得分')}</th></tr></thead><tbody id="rows"></tbody></table>
     </details>
@@ -118,14 +139,22 @@ function record(justFinished = false, index = 0) {
     <button class="primary" id="again">${t('Run again', '重新测试')}</button>`,
     true
   )
-  $('total').textContent = score + t(score === 1 ? ' pt' : ' pts', ' 分')
-  $('date').textContent = new Date(date).toLocaleString(document.documentElement.lang, { hour12: false })
+  $('total').textContent =
+    (hasMax ? fraction(score, run.maxScore) : score) + t(score === 1 ? ' pt' : ' pts', ' 分')
+  $('date').textContent = new Date(date).toLocaleString(document.documentElement.lang, {
+    hour12: false,
+  })
   for (const row of rows) {
+    if (row.kind) {
+      addGestureRow(row)
+      continue
+    }
     const tr = $('rows').insertRow()
     const target = items[row.sheet]?.[row.index]
     const values = [target ? targetLabel(target) : '—']
     if (!legacy) values.push(fraction(measure([row]).found, row.targets.length))
-    for (const value of [...values, row.hit, row.wrong, row.points]) tr.insertCell().textContent = value
+    for (const value of [...values, row.hit, row.wrong, rowScore(row)])
+      tr.insertCell().textContent = value
     if (row.textOnly) {
       const note = document.createElement('small')
       note.className = 'text-bonus'
@@ -136,4 +165,40 @@ function record(justFinished = false, index = 0) {
   $('older').onclick = () => record(false, index + 1)
   $('newer').onclick = () => record(false, index - 1)
   $('again').onclick = start
+}
+
+function rowScore(row) {
+  return Number.isInteger(row.maxPoints) ? fraction(row.points, row.maxPoints) : row.points
+}
+
+function gestureDetails(rows) {
+  const actions = rows.filter((row) => row.kind)
+  if (!actions.length) return ''
+  const earned = actions.filter((row) => row.outcome === 'hit').length
+  return `<details id="motor-results">
+    <summary>${t('Drag and hold', '拖动与长按')} · ${earned} / ${actions.length} ${t('scored', '次得分')}</summary>
+    <table><thead><tr><th>${t('Action', '操作')}</th><th>${t('Goal', '要求')}</th><th>${t('Release', '松手时')}</th><th>${t('Error', '偏差')}</th><th>${t('Points', '得分')}</th></tr></thead>
+    <tbody id="motor-rows"></tbody></table>
+    <div class="interpret">${t('Drag tasks test path following and stopping accuracy. Hold tasks test timing without moving the mouse. A plus sign means the release was past the target or late.', '拖动考察沿轨道移动和定点停靠，长按考察静止时的计时控制。正号代表超过指定位置或松手偏晚，负号代表未到指定位置或松手偏早。')}</div>
+  </details>`
+}
+function addGestureRow(q) {
+  const tr = $('motor-rows').insertRow()
+  const hold = q.kind === 'hold'
+  const goal = hold ? secondsText(q.goal) : q.goal + '%'
+  const statuses = {
+    missed: t('No attempt', '未操作'),
+    cancelled: t('Interrupted', '中断'),
+    outside: hold ? t('Left ring', '移出圆环') : t('Off track', '偏离轨道'),
+  }
+  const released = Number.isFinite(q.actual) && ['hit', 'miss'].includes(q.outcome)
+  const delta = q.actual - q.goal
+  const rounded = hold ? Math.round(delta) : Number(delta.toFixed(2))
+  const diff = (rounded > 0 ? '+' : '') + rounded + (hold ? ' ms' : t(' pp', ' 个百分点'))
+  const actual = released ? gestureValue(q, q.actual) : statuses[q.outcome]
+  const name =
+    gestureName(q.kind) +
+    (!hold && q.goal < 100 && q.kind !== 'precision' ? t(' · Precision', ' · 定点') : '')
+  for (const value of [name, goal, actual, released ? diff : '—', rowScore(q)])
+    tr.insertCell().textContent = value
 }

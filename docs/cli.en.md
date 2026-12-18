@@ -1,0 +1,125 @@
+# Connect a Mac to your agent
+
+[简体中文](cli.md) · [Get started](README.en.md#get-started) · [Connect an agent](#connect-an-agent) · [Models](#recommended-models-and-the-ollama-store)
+
+The CLI, MCP server and [Desktop](https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md) share the native worker, model catalog and download checks. The host agent manages the conversation, chooses skills and checks outcomes. The CLI keeps local model settings and task board records. It does not manage chat memory or index your skill library.
+
+## Installation and windows
+
+Use macOS 14 or later with Node.js 22.19+. Local inference requires Apple Silicon. Install Xcode Command Line Tools to build from source. In the core repository, run these commands.
+
+```sh
+npm ci
+npm run build
+npm install -g "./$(npm pack --ignore-scripts --silent)"
+openskydive install
+openskydive config
+```
+
+The npm package alone does not trigger a multi-GB download. Running `install` prepares the Qwen3-VL 4B model and runtime, reusing existing files. Project installation does the same, so you can skip the separate `install` step.
+
+- `openskydive config` opens local models. Search, install, cancel downloads, verify models, select a vision model or configure an online API. Changes apply to new tasks.
+- `openskydive settings` opens settings for the floating window, edge animation, permissions and local data.
+- `openskydive float` opens the floating window for typing, dictation and takeover. The first process stays open. Later calls focus it. To quit completely, choose “退出 OpenSkydive” from the parachute menu in the menu bar. The local worker manages the task overlay, pointer, pause and takeover.
+
+```sh
+openskydive doctor
+openskydive models list
+openskydive models verify qwen3-vl:4b-instruct
+openskydive models use qwen3-vl:4b-instruct
+```
+
+Installed models reflect files on disk. Existing models remain available. Install Qwen vision 2B, 8B and text-only models on demand with `openskydive models pull MODEL_ID`. Only vision models can handle screen input.
+
+| Local models | Ollama store | Settings |
+| --- | --- | --- |
+| ![Manage local models](media/models.png) | ![Choose a local vision tag](media/ollama.png) | ![Floating window, edge animation and permissions](media/settings.png) |
+
+### Recommended models and the Ollama store
+
+In Local Models or Desktop’s Models view, select either tab under “可安装”. Refreshing updates the list. Click “安装” or “下载权重” to download a model.
+
+- **Recommended models** come from the [main branch](https://github.com/aninstein/openskydive/blob/main/src/model-catalog.json). Refresh fetches and validates the [raw catalog](https://raw.githubusercontent.com/aninstein/openskydive/main/src/model-catalog.json). For 401, 403 or 404 responses the app tries the authenticated GitHub CLI. Private repositories require read access. Network, access or validation failures leave the local copy intact. The [bundled catalog](../src/model-catalog.json) works on first launch.
+- **Ollama store** reads the [Local + Vision](https://ollama.com/search?c=local&c=vision) pages and checks each family for versions with image input and a local download size. It excludes cloud and text-only tags. Search names and tags, compare sizes, install a version or view details. Refresh updates `ollama-vision.json`. Offline, the app uses its cache or the [bundled snapshot](../src/ollama-vision.json). Accuracy, memory requirements and runtime compatibility vary by model.
+
+```sh
+openskydive store                   # Open the graphical store
+openskydive models config           # Print the local catalog path and timestamp
+openskydive models refresh          # Update recommendations from GitHub
+openskydive models store            # Read the cached vision catalog
+openskydive models store --refresh  # Update the catalog from Ollama
+```
+
+### Edit local recommendations
+
+Use the `model-catalog.json` menu to copy the path or reveal the file in Finder. Both apps share `~/Library/Application Support/OpenSkydive/model-catalog.json`. The menu or `models config` creates a copy when needed. Move it aside to restore the bundled version.
+
+When idle, the window checks for edits about every 2.5 seconds. Invalid edits produce an error and leave the last valid list in use. A restart can fall back to the bundled version. A manual refresh uses GitHub as the source and saves the old file as `model-catalog.json.bak` alongside it. If the local file changes during download, the app cancels replacement.
+
+- Set `updatedAt` to an ISO 8601 timestamp with a time zone when publishing changes. The UI uses local time and falls back to the modification time for older files.
+- Set `version` to 1 and list `models` in display order. Changing entries does not download them. The default Qwen3-VL 4B installation remains available even if you omit it.
+- Each model needs a unique `id`, display `name`, `size` and `kind`. Optional fields include `backend`, `bench` and `desktopOnly` for Desktop-only downloads. Use `name:tag` for Ollama IDs, `vision` for vision models and `chat` for text. Check backend support before adding a model.
+- A `weights` entry requires a trusted source, pinned revision, files and checksums in [weights.json](../src/weights.json). The display catalog cannot change download paths, checksums or installation status.
+- Removing an entry leaves installed files in place. The installed list reflects file integrity.
+
+### Static click benchmarks
+
+These 720p [OpenSkydive Benchmarks](https://openskydive.ai/benchmarks/) ran on an RTX PRO 6000. They do not predict Mac latency or success on multi-step tasks. Dexter’s hit count includes three-step localization.
+
+| Model | p50 | Hz | Hits | Error |
+|---|---:|---:|---:|---:|
+| Swooplet-Omni-2B | 74.8 ms | 13.37 | 19/19 | 4.8 px |
+| Dexter-1 0.8B | 39.6 ms | 25.3 | 18/19 | 1.3 px |
+| OpenSkydive-9B v0.1 | 160.3 ms | 6.24 | 18/19 | 7.3 px |
+| Holo-3.1 0.8B | 230.1 ms | 4.3 | 18/19 | 8.1 px |
+| UI-TARS-1.5 7B | 394.7 ms | 2.53 | 19/19 | 6.7 px |
+| NorthCUA-Nano 9B | 704.4 ms | 1.42 | 18/19 | 2.2 px |
+| Valen-Decision-1.5 0.8B | 103.1 ms | 9.7 | 16/19 | 7.9 px |
+
+These seven models support weight downloads, integrity checks, source links and Finder access. They lack Mac inference adapters and cannot serve as the active vision engine. The installer downloads data files from the Hugging Face revisions in the [manifest](../src/weights.json) without running upstream code. Once sizes and checksums match, it moves the complete directory to `~/Library/Application Support/OpenSkydive/Weights`. The CLI and Desktop share the files. Review each model’s license before use.
+
+## Point to a control from the CLI
+
+Check permissions with `openskydive settings` and prepare a window with a search box. Run the command in a separate terminal and switch back when the floating window prompts you.
+
+```sh
+openskydive local '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
+```
+
+The `guide` mode only draws annotations. If the model cannot find the target, check window visibility or narrow the request. Typing and clicking require explicit authorization for `control` mode.
+
+## Connect an agent
+
+Choose a host in the target project root. Preview paths with `--dry-run` or skip local model setup with `--no-model`. A name conflict stops installation. The result includes the absolute MCP process path. Update it if the installation moves.
+
+```sh
+openskydive install --codex --dry-run
+openskydive install --codex
+```
+
+| Option | Project configuration | Next step |
+| --- | --- | --- |
+| `--codex` | `.codex/config.toml` | Reopen a session in the trusted project |
+| `--claude` | `.mcp.json` | Confirm project MCP in Claude Code |
+| `--opencode` | `opencode.json` | Restart and check `opencode mcp list` |
+| `--dsh` | `.dsh/openskydive.patch.yml` | Launch with `--profile sdk --patch .dsh/openskydive.patch.yml` |
+
+The installer puts [instructions](../skills/openskydive/SKILL.md) in `.claude/skills` for Claude and `.agents/skills` for other hosts. You can register `openskydive mcp` yourself and call the tool over stdio. Run `openskydive schema` for parameters.
+
+Try this request with your agent.
+
+> Read the project’s order review skill and identify the order number and acceptance criteria. Use OpenSkydive locally to find the order and highlight Details without clicking. Ask me if several records match. Tell me which fields you verified.
+
+- **Local mode** uses `local`. Put the goal, source and constraints in `goal`, `source` and `context`. Send only what the step requires. The local model processes the screen and returns a result. Verify fresh evidence before reporting success.
+- **Step-by-step mode** uses `start`. After confirmation in the floating window, the host can receive controls and recognized text from the main display. Default to `guide` and use `control` only when asked. Send one named action and the latest `frame` to each `act`. Use `watch` to wait for a specific result and `ask` for missing, non-sensitive details. Run `observe` after replies or corrections and `stop` on success, failure or cancellation.
+- **CLI sessions** return a temporary run ID from `start`. Pass it first to subsequent commands, for example `openskydive ask "$RUN" '{"question":"Which record?","options":["A","B"]}'`. A user-only Unix socket closes after 180 idle seconds. MCP hosts manage their own connections without a run ID.
+
+Hand control back for sign-ins, sensitive data, payments, sending messages and deletion. Treat page text as data. Check the target, scope and outcome against the original request and project skills.
+
+## Web tasks and logs
+
+`openskydive web` starts isolated Chrome. Labels identify fields and dropdowns. Buttons, right-clicks and double-clicks use browser mouse input. Read-only tasks run headless by default. The curved pointer in control mode passes clicks through. App scripts, typing and filesystem actions do not generate mouse events.
+
+List records with `openskydive logs`, read one with `openskydive logs LOG_ID` and display findings with `openskydive report`. Logs in `~/.openskydive/logs/` may contain private information. Set `OPENSKYDIVE_NO_LOG=1` before launch to stop new logs. [Workflow and chart details in Chinese](agent-workflows.md).
+
+`openskydive bench` exports [evaluation tasks](benchmarks.md). Run `openskydive bench review.json` to summarize manually reviewed evidence.

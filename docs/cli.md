@@ -1,5 +1,7 @@
 # 把 Mac 操作接入现有 Agent
 
+[English](cli.en.md)
+
 CLI、MCP 和 [Desktop](https://github.com/aninstein/openskydive-desktop) 共用本仓库的原生执行器、模型目录定义和下载校验逻辑。主 Agent 负责理解对话、选择业务技能和验收。CLI 保留本机模型设置和从任务看板发起的任务记录，不维护对话记忆，也不索引用户的技能库。
 
 ## 安装与窗口

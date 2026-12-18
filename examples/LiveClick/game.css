@@ -918,3 +918,303 @@ dialog.report {
     margin-inline: auto;
   }
 }
+
+@media (max-height: 580px) {
+  #home h1 {
+    max-width: 61vh;
+  }
+}
+
+/* The interaction stays clear of the clock and the stop button. */
+.motor #goal {
+  top: var(--prompt-y, 50%);
+  width: max-content;
+  max-width: 91%;
+  padding: 1.7vmin 3.2vmin 2.2vmin;
+}
+.motor #prompt {
+  white-space: normal;
+}
+#gesture {
+  --knob: clamp(36px, 5.2vmin, 50px);
+  position: absolute;
+  width: min(90vw, max(215px, min(41vw, 48vh, 455px)));
+  height: calc(clamp(75px, 13.25vh, 123px) + 78px);
+  touch-action: none;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#gesture.timing {
+  width: min(90vw, 244px);
+  height: calc(clamp(76px, 12vmin, 122px) + 62px);
+}
+#gesture button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition: none;
+  border-radius: 50%;
+  background: #fffdf6;
+  touch-action: none;
+  cursor: grab;
+  z-index: 1;
+  box-shadow:
+    0 4px 0 #e2c097,
+    0 7px 14px #77491d2b;
+  -webkit-touch-callout: none;
+}
+#gesture button * {
+  pointer-events: none;
+}
+#gesture button[aria-disabled='true'] {
+  cursor: default;
+}
+.rail {
+  position: absolute;
+  inset: 16px calc(var(--knob) * 0.6) 62px;
+}
+.rail-art {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+}
+.rail-art path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rail-rim {
+  stroke: #fffdf7;
+  stroke-width: 14;
+  filter: drop-shadow(0 3px 2px #97643345);
+}
+.rail-base,
+.rail-filled {
+  stroke: #e9b170;
+  stroke-width: 9;
+}
+.rail-filled {
+  stroke: #48b793;
+}
+.rail-stitches {
+  stroke: #fff9e9;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 6;
+}
+.handle {
+  width: var(--knob);
+  height: var(--knob);
+  border: 3px solid #f4b771;
+}
+.handle .sprite {
+  width: 80%;
+}
+#gesture.engaged .handle {
+  cursor: grabbing;
+  border-color: #46ac8b;
+}
+.destination {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+}
+.destination:not(.precision) {
+  width: calc(var(--knob) * 0.84);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #198160;
+  background: #def7e9;
+  outline: 2px dashed #38a580;
+  outline-offset: 3px;
+  font-weight: 800;
+  font-size: clamp(16px, 2.6vmin, 25px);
+}
+.precision {
+  height: calc(var(--knob) * 1.65);
+  border-left: 3px dashed #16765b;
+  transform: translate(-50%, -50%) rotate(var(--angle));
+  pointer-events: none;
+}
+#gesture.in-zone .destination {
+  background: #38bf8b52;
+}
+.gesture-status {
+  position: absolute;
+  bottom: 1%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  min-width: 8em;
+  padding: 0.51em 1.1em;
+  border: 1px solid #eddcc3;
+  border-radius: 40px;
+  background: #fffdf8;
+  font-size: clamp(16px, 2.25vmin, 26px);
+  font-weight: 700;
+  box-shadow: 0 2px 0 #ebd9be;
+}
+#gesture .hold-pad {
+  left: 50%;
+  top: calc(50% - 30px);
+  width: clamp(76px, 12vmin, 122px);
+  aspect-ratio: 1;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: clamp(17px, 2.8vmin, 29px);
+  box-shadow:
+    0 4px 0 #e2c097,
+    0 9px 24px #855d3429;
+}
+.hold-pad svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke-width: 7;
+  transform: rotate(-90deg);
+}
+.sweep {
+  stroke: #fa7449;
+}
+.ready .sweep {
+  stroke: #24a579;
+}
+.late .sweep {
+  stroke: #cb4230;
+}
+#gesture.engaged .hold-pad {
+  background: #fff0d9;
+}
+#gesture.engaged .ready {
+  background: #e0f7ec;
+}
+#gesture.engaged .late {
+  background: #ffe0d8;
+}
+#gesture.in-zone .gesture-status,
+#gesture.earned .gesture-status {
+  color: #167556;
+  background: #edfff4;
+  border-color: #9adbc3;
+}
+#gesture.failed .gesture-status {
+  color: #b6331c;
+  background: #fff1e8;
+  border-color: #f6c3ae;
+}
+#gesture.failed .handle {
+  border-color: #db6547;
+}
+#gesture.earned .handle {
+  border-color: #42ad85;
+}
+@media (max-height: 550px) {
+  #gesture {
+    height: 124px;
+    --knob: 34px;
+  }
+  #gesture.timing {
+    height: 110px;
+  }
+  .motor #goal {
+    padding: 6px 12px;
+  }
+  .motor .repeat-hint {
+    margin: 2px auto 4px;
+  }
+  .rail {
+    inset: 12px 22px 48px;
+  }
+  .gesture-status {
+    font-size: 14px;
+    padding: 0.32em 0.86em;
+  }
+  #gesture .hold-pad {
+    top: 33px;
+    width: 64px;
+    font-size: 15px;
+  }
+}
+.report #motor-results th:first-child,
+.report #motor-results td:first-child {
+  width: auto;
+}
+.report #score-details .interpret,
+.report #motor-results .interpret {
+  margin: 10px 0;
+}
+#motor-results td {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 500px) {
+  #motor-results table {
+    font-size: 11px;
+  }
+  #motor-results td {
+    padding: 7px 2px;
+  }
+  .run-nav {
+    gap: 5px;
+  }
+}
+
+/* Keep decorations away from the controls on small or embedded pages. */
+@media (max-aspect-ratio: 3/4) {
+  .decor-dolls-0 {
+    left: 15%;
+    top: 18%;
+  }
+  .decor-toys-2 {
+    left: 84%;
+    top: 17%;
+  }
+  .decor-dolls-1 {
+    left: 84%;
+    top: 83%;
+  }
+  .decor-upper-4 {
+    left: 15%;
+    top: 82%;
+  }
+  .decor-upper-0,
+  .decor-lower-27 {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 3/4) and (max-height: 650px) {
+  .decor-dolls-0,
+  .decor-toys-2,
+  .decor-upper-26,
+  .decor-toys-10 {
+    display: none;
+  }
+  .decor-dolls-1,
+  .decor-upper-4 {
+    display: none;
+  }
+  .decor-toys-0,
+  .decor-toys-9 {
+    top: 91%;
+  }
+}
+@media (min-aspect-ratio: 3/4) and (max-aspect-ratio: 6/5) {
+  .decor-dolls-0 {
+    left: 11%;
+    top: 23%;
+  }
+  .decor-toys-2 {
+    left: 89%;
+    top: 24%;
+  }
+}
+@media (min-aspect-ratio: 6/5) and (max-aspect-ratio: 8/5) {
+  .decor-toys-2 {
+    left: 82%;
+  }
+}
+@media (max-height: 450px) {
+  .decor-upper-26 {
+    display: none;
+  }
+}

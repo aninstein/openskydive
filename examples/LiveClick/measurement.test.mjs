@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
-const code = readFileSync(new URL('measurement.js', import.meta.url), 'utf8')
+const code = ['measurement.js', 'gestures.js']
+  .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
+  .join('\n')
 function setup() {
   const store = new Map()
   const localStorage = {
@@ -11,16 +13,20 @@ function setup() {
     setItem: (key, value) => store.set(key, value),
     removeItem: (key) => store.delete(key),
   }
-  return runInNewContext(code + '\n;({newQuestion,points,registerHit,measure,readHistory,saveRun})', {
-    localStorage,
-  })
+  return runInNewContext(
+    code +
+      '\n;({newQuestion,points,registerHit,measure,readHistory,saveRun,newGesture,gradeGesture,railY,followsRail,railGeometry,questionKinds,precisionGoal,schedule})',
+    {
+      localStorage,
+    }
+  )
 }
 
 test('text-only adds one point per accepted hit across all lifetimes and both difficulties', () => {
   const { points, newQuestion, registerHit, saveRun, readHistory } = setup()
   for (const hard of [false, true]) {
     for (const seconds of [2, 3, 4, 5, 6]) {
-      const base = [3, 3, 2, 2, 1][seconds - 2] + Number(hard)
+      const base = [4, 4, 3, 3, 2][seconds - 2] + Number(hard)
       assert.equal(points(seconds, hard), base)
       assert.equal(points(seconds, hard, true), base + 1)
     }
@@ -31,7 +37,7 @@ test('text-only adds one point per accepted hit across all lifetimes and both di
   for (const time of [0, 100, 500, 1000, 1500]) {
     registerHit(question, target, time, points(2, true, question.textOnly), 100)
   }
-  assert.equal(question.points, 15)
+  assert.equal(question.points, 18)
   saveRun([question, newQuestion({ sheet: 'upper', i: 2 })], false, question.points)
   const [saved] = readHistory()
   assert.equal(saved.rows[0].textOnly, true)
@@ -80,4 +86,151 @@ test('history keeps the 20 most recent runs including incomplete rounds', () => 
   assert.equal(runs[0].complete, false)
   assert.equal(runs[0].rows[0].index, 20)
   assert.equal(runs.at(-1).rows[0].index, 1)
+})
+
+test('straight, bend and S tracks require the endpoint and only pay once', () => {
+  const { newGesture, gradeGesture } = setup()
+  for (const [kind, expected] of [
+    ['straight', 50],
+    ['bend', 60],
+    ['s', 70],
+  ]) {
+    const q = newGesture(kind, {})
+    assert.equal(gradeGesture(q, 96, true), expected)
+    assert.equal(gradeGesture(q, 100, true), 0)
+    assert.equal(q.points, expected)
+    assert.equal(gradeGesture(newGesture(kind, {}), 95.99, true), 0)
+    assert.equal(gradeGesture(newGesture(kind, {}), 100, false), 0)
+  }
+})
+
+test('curved tracks reject shortcuts between matching endpoints', () => {
+  const { railY, followsRail } = setup()
+  for (const kind of ['straight', 'bend', 's']) {
+    const point = (x) => ({ x, y: railY(kind, x / 600, 200) })
+    for (let x = 0; x < 600; x += 20)
+      assert(followsRail(kind, point(x), point(x + 20), 600, 200, 30))
+    assert.equal(followsRail(kind, point(0), point(600), 600, 200, 30), kind === 'straight')
+  }
+})
+
+test('precision uses the same arc length for the line and score on every shape', () => {
+  const { newGesture, gradeGesture, railGeometry, precisionGoal } = setup()
+  assert.equal(
+    precisionGoal(() => 0),
+    20
+  )
+  assert.equal(
+    precisionGoal(() => 0.999999),
+    80
+  )
+  for (const [kind, max] of [
+    ['straight', 70],
+    ['bend', 80],
+    ['s', 90],
+  ]) {
+    const geometry = railGeometry(kind, 356, 108)
+    for (let goal = 20; goal <= 80; goal++) {
+      assert(Math.abs(geometry.percentAt(geometry.fractionAt(goal)) - goal) < 1e-8)
+      for (const sign of [-1, 1]) {
+        for (const error of [0, 1, 2, 3, 3.01, 15]) {
+          const q = newGesture(kind, {}, goal)
+          const expected = error <= 3 ? max - Math.round((max * error) / 10) : 0
+          assert.equal(gradeGesture(q, goal + sign * error, true), expected)
+        }
+      }
+    }
+  }
+})
+
+test('hold scores release time symmetrically, including the 500 ms boundary', () => {
+  const { newGesture, gradeGesture, saveRun, readHistory } = setup()
+  for (const [goal, max] of [
+    [1000, 32],
+    [1500, 36],
+    [2000, 40],
+    [2500, 44],
+  ]) {
+    for (const sign of [-1, 1]) {
+      for (const offset of [0, 100, 250, 400, 500, 501]) {
+        const expected = offset <= 500 ? max - Math.round((max * offset) / 1000) : 0
+        assert.equal(
+          gradeGesture(newGesture('hold', null, goal), goal + sign * offset, true),
+          expected
+        )
+      }
+    }
+  }
+  const q = newGesture('hold', null, 2000)
+  assert.equal(gradeGesture(q, 2000, false), 0)
+  assert.equal(q.outcome, 'outside')
+  saveRun([q], false, 0)
+  const [run] = readHistory()
+  assert.equal(run.rows[0].actual, 2000)
+  assert.equal(run.rows[0].goal, 2000)
+})
+
+test('five guaranteed prompts plus ten independent draws, including threshold values', () => {
+  const { questionKinds } = setup()
+  for (const [draw, counts] of [
+    [0, [10, 3, 2]],
+    [0.69999, [10, 3, 2]],
+    [0.7, [0, 13, 2]],
+    [0.84999, [0, 13, 2]],
+    [0.85, [0, 3, 12]],
+    [0.99999, [0, 3, 12]],
+  ]) {
+    const kinds = questionKinds(() => draw)
+    assert.equal(kinds.length, 15)
+    assert.deepEqual(
+      ['click', 'drag', 'hold'].map((k) => kinds.filter((x) => x === k).length),
+      counts
+    )
+  }
+  const random = [0, 0.7, 0.85, 0.8, 0, 0.2, 0.9, 0, 0.5, 0.6]
+  const kinds = questionKinds(() => random.shift() ?? 0.25)
+  assert.deepEqual(
+    ['click', 'drag', 'hold'].map((k) => kinds.filter((x) => x === k).length),
+    [6, 5, 4]
+  )
+})
+
+test('full and stopped runs use the whole schedule for score rate and retain all 15 rows', () => {
+  const { newQuestion, newGesture, saveRun, readHistory, schedule } = setup()
+  const simple = newQuestion({ sheet: 'toys' })
+  const hard = newQuestion({ sheet: 'dolls' })
+  const text = newQuestion({ sheet: 'toys' }, true)
+  const both = newQuestion({ sheet: 'dolls' }, true)
+  assert.deepEqual(
+    [simple, hard, text, both].map((q) => q.maxPoints),
+    [48, 63, 63, 78]
+  )
+  const qs = [
+    simple,
+    hard,
+    text,
+    both,
+    ...Array.from({ length: 8 }, () => newGesture('s', {}, 35)),
+    ...Array.from({ length: 3 }, () => newGesture('hold', null, 1000)),
+  ]
+  assert.equal(schedule(qs), 60000)
+  assert.equal(qs[0].start, 0)
+  assert.equal(qs[14].end, 60000)
+  simple.points = 24
+  hard.points = 12
+  saveRun(qs, true, 36)
+  saveRun(qs, false, 36, 2)
+  const [partial, full] = readHistory()
+  assert.equal(full.rows.length, 15)
+  assert.equal(partial.rows.length, 2)
+  assert.equal(partial.totalPrompts, 15)
+  assert.equal(full.maxScore, 48 + 63 + 63 + 78 + 8 * 90 + 3 * 32)
+  assert.equal(partial.maxScore, full.maxScore)
+  assert.equal(partial.totals.click.earned, 36)
+  assert.equal(full.totals.drag.max, 720)
+  assert.equal(full.totals.hold.count, 3)
+  assert.equal(
+    Object.values(full.totals).reduce((sum, g) => sum + g.earned, 0),
+    full.score
+  )
 })

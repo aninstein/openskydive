@@ -1,8 +1,24 @@
-# OpenSkydive
+<p align="center">
+  <a href="http://www.harnessmono.com/"><img src="brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
+</p>
 
-**让 Codex、Claude Code、OpenCode 和 DSH 操作你的 Mac。** 通过 CLI 或 MCP，Agent 可以读取窗口内容、标注按钮、输入文字、点击并核对结果。你可以在[悬浮窗](docs/window-states.md)里输入指令、查看进度、暂停或接管。
+<h1 align="center">OpenSkydive</h1>
 
-[快速开始](#快速开始) · [全部演示](docs/demos.md) · [CLI 与 MCP 手册](docs/cli.md) · [独立桌面版](https://github.com/aninstein/openskydive-desktop) · [English](docs/README.en.md)
+<p align="center">
+  <a href="http://www.harnessmono.com/">官网</a> · <a href="http://www.harnessmono.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">CLI 与 MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop">独立桌面版</a> · <a href="docs/README.en.md">English</a>
+</p>
+
+OpenSkydive 是一款开源的实时语音 Mac 桌面助手，能帮你搜索、点击、输入并核对结果。你可以把它接入 Codex、Claude Code 等 Agent，也可以直接使用独立桌面版。
+
+## LiveClick · 15 道鼠标挑战
+
+**本局 819 / 820 分。** 8 道点击题里，40 个目标各命中三次，零误点。4 道滑轨和 3 道长按全部得分。唯一扣分的一题要求在 44% 处松手，实际停在 44.1%。
+
+[![从点击汉字切换到沿 S 形滑轨拖动西瓜，再按住圆环 1 秒](docs/media/liveclick.gif)](docs/media/liveclick.mp4)
+
+[**完整录屏 · 1 分 17 秒**](docs/media/liveclick.mp4) · [结算截图](docs/media/liveclick-result.png) · [滑轨与长按明细](docs/media/liveclick-gestures.png) · [挑战规则](examples/LiveClick/README.md)
+
+本机 Qwen3-VL 4B 选择操作策略，评测专用控制器根据截图识别目标、轨道和圆环，通过 macOS 鼠标事件执行。控制器未随应用发布。动图节选自同一局的第 6 至 14 秒。
 
 ## 从 git clone 到 Erupt 后台填表
 
@@ -13,14 +29,6 @@
 **[播放系统录屏 · 2 分 40 秒](docs/media/erupt.mp4)** · [重启后重新登录核对 · 17 秒](docs/media/erupt-recheck.mp4) · [分段时间与评测条件](docs/benchmarks.md#录屏与核验)
 
 01:47 查看 Docker Desktop，01:58 开始注册，02:17 进入后台填表。视频由 macOS 分窗口录制并剪辑。模型在限定的评测工具中选择操作。注册入口是本地扩展，登录页和数据字典是 Erupt 原生界面。
-
-## LiveClick 鼠标挑战
-
-[观看完整录屏 · 约 1 分钟](docs/media/liveclick.mp4) · [查看结算截图](docs/media/liveclick-result.png) · [运行挑战](examples/LiveClick/README.md)
-
-这一局拿到 **411 / 420 分**。50 个目标中找到 49 个，每个都点满三次，147 次有效点击，零误点。首次命中耗时中位数为 233 毫秒。
-
-本机 Qwen3-VL 4B 根据规则选择点击间隔和目标优先级。为这次评测编写的视觉控制器用练习局截图、文字识别和图案匹配定位目标，通过 macOS 鼠标事件点击。成绩反映两者配合的表现，控制器未随应用发布。
 
 ## 浏览器操作
 
@@ -49,7 +57,7 @@
 | ![LiveWord 三轮选词和完成回执](docs/media/visual-practice.gif) | ![本地视觉模型选择九片花瓣、青瓷配色和光带](docs/media/orbit.gif) |
 | [13 秒实测回放](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4) | [22 秒 Orbit Lab 录屏](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4) |
 
-对话、记忆和技能由你已有的 Agent 管理。想直接在一个 Mac 应用里聊天、切换会话和复用技能，可以用 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。
+通过 CLI 或 MCP 接入时，对话、记忆和技能由你已有的 Agent 管理。你可以在[悬浮窗](docs/window-states.md)里查看进度，随时暂停或接管。想直接在一个 Mac 应用里聊天、切换会话和复用技能，可以用 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。[了解实时语音协作](docs/realtime.md#实时协作)
 
 ## 快速开始
 
@@ -84,7 +92,6 @@ openskydive doctor
 
 - `openskydive config` 打开推荐模型和在线 API 配置。`openskydive store` 浏览 Ollama 的本地视觉版本。[查看模型市场演示](docs/demos.md#模型市场) · [编辑推荐清单](docs/cli.md#编辑本地推荐清单)
 - CLI 和 MCP 默认把任务摘要写到 `~/.openskydive/logs/`。文字可能含私人信息。启动进程前可设 `OPENSKYDIVE_NO_LOG=1` 关闭新日志。
-
 - 本机模式在 Mac 上分析画面。逐步协作模式经你同意后，可把主屏控件和识别出的文字交给主 Agent。开始前请收起敏感窗口，遇到登录、付款、发送或删除时请接管。
 
 [架构](docs/agent-architecture.md) · [DSH 兼容插件](docs/compat.md) · [旧版个人助手](docs/personal.md) · [第三方声明](NOTICE.md) · [GPL v3](LICENSE)

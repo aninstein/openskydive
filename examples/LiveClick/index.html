@@ -10,6 +10,7 @@
     <script src="language.js" defer></script>
     <script src="poems.js" defer></script>
     <script src="measurement.js" defer></script>
+    <script src="gestures.js" defer></script>
     <script src="report.js" defer></script>
     <script src="game.js" defer></script>
   </head>
@@ -52,8 +53,8 @@
         <button id="stop" class="pill" hidden><i></i><span data-zh="停止">Stop</span></button>
       </div>
       <div id="progress" class="pill" hidden>
-        <svg><use href="#watch" /></svg><b id="time">01:00</b><span class="divider"></span
-        ><span id="step">1 / 10</span>
+        <svg><use href="#watch" /></svg><b id="time">00:00</b><span class="divider"></span
+        ><span id="step">1 / 15</span>
       </div>
       <div class="tools">
         <a class="pill" id="lang" href="?lang=zh" data-zh="EN">中文</a>
@@ -74,9 +75,9 @@
       <section id="home">
         <h1><img src="assets/liveclick.webp" alt="LiveClick" draggable="false" /></h1>
         <div class="meta">
-          <svg><use href="#watch" /></svg><span data-zh="60 秒">60 seconds</span
+          <svg><use href="#watch" /></svg><span data-zh="约 70 秒">~70 seconds</span
           ><span class="divider"></span><svg><use href="#cards" /></svg
-          ><span data-zh="10 道题">10 prompts</span>
+          ><span data-zh="15 道题">15 prompts</span>
         </div>
         <button id="start" class="primary">
           <svg viewBox="0 0 24 24">
@@ -100,6 +101,7 @@
           </div>
           <div class="track"><div id="life"></div></div>
         </div>
+        <div id="gesture" hidden></div>
         <div id="field"></div>
       </section>
     </main>

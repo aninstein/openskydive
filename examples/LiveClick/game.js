@@ -33,7 +33,14 @@ const toys = [
   '樱桃',
 ]
 const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
-const sets = { dolls, outfits, toys, upper: letters, lower: letters.map((c) => c.toLowerCase()), hanzi }
+const sets = {
+  dolls,
+  outfits,
+  toys,
+  upper: letters,
+  lower: letters.map((c) => c.toLowerCase()),
+  hanzi,
+}
 function makeItem(sheet, i) {
   const name = sets[sheet][i]
   let label = name
@@ -56,14 +63,6 @@ const groups = [
   items.lower,
   items.hanzi,
 ]
-function shuffle(list) {
-  const result = list.slice()
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
-}
 const pick = (array) => array[Math.floor(Math.random() * array.length)]
 
 // Decorative pieces have independent desktop and portrait positions.
@@ -99,13 +98,12 @@ for (const [sheet, i, x, y, size, r, mx, my] of decor) {
 }
 for (const key in columns) new Image().src = 'assets/' + key + '.webp'
 
-const ROUND = 6000,
-  COUNT = 10
 const field = $('field')
 let active = false,
   questions,
   step,
   started,
+  duration,
   score,
   lastClick,
   frame
@@ -141,20 +139,42 @@ $('audio').onclick = () => {
   beep(720)
 }
 
+let gesture = null
+const hint = document.querySelector('.repeat-hint')
+const clickHint = hint.textContent
 function newQuestions() {
-  const [animals, fruit, , upper, lower, chinese] = groups.map(shuffle)
+  const kinds = questionKinds()
+  const [animals, fruit, , upper, lower, chinese] = groups.map((group) => shuffle(group))
   const dressed = shuffle(items.dolls).slice(0, 3)
   const extra = shuffle([animals[1], fruit[1], chinese[1]]).slice(0, 2)
-  const targets = shuffle([animals[0], fruit[0], upper[0], lower[0], chinese[0], ...extra])
-  // Keep the mix of prompt formats comparable across runs.
-  const textOnly = new Set([
-    pick(targets.filter((item) => item.sheet === 'toys')),
-    pick(targets.filter((item) => item.sheet !== 'toys')),
-    pick(dressed),
+  const targets = shuffle([
+    animals[0],
+    fruit[0],
+    upper[0],
+    lower[0],
+    chinese[0],
+    ...extra,
+    ...dressed,
   ])
-  // Space the three two-condition prompts out across the minute.
-  for (const pos of [2, 5, 8]) targets.splice(pos + Math.floor(Math.random() * 2), 0, dressed.pop())
-  return targets.map((target) => newQuestion(target, textOnly.has(target)))
+  const clickCount = kinds.filter((k) => k === 'click').length
+  const textOnly = new Set(
+    shuffle(targets.slice(0, clickCount)).slice(0, Math.round(clickCount * 0.3))
+  )
+  let click = 0
+  const shapes = Object.keys(trackScores)
+  const guaranteed = shuffle(shapes)
+  // Include all three paths and both release tasks without fixing their order.
+  const precision = shuffle([true, false, Math.random() < 0.5])
+  return kinds.map((kind) => {
+    if (kind === 'click') {
+      const target = targets[click++]
+      return newQuestion(target, textOnly.has(target))
+    }
+    if (kind === 'hold') return newGesture('hold', null, pick(holdGoals))
+    const shape = guaranteed.pop() ?? pick(shapes)
+    const precise = precision.pop() ?? Math.random() < 0.5
+    return newGesture(shape, pick(items.toys), precise ? precisionGoal() : 100)
+  })
 }
 
 // Randomly sample one point per cell. Keep the header and central prompt clear.
@@ -190,10 +210,34 @@ function layout() {
     }
   slots = shuffle(spots)
 }
-function populate(index) {
+function clearPrompt() {
+  gesture?.destroy()
+  gesture = null
+  $('gesture').replaceChildren()
   field.replaceChildren()
+  wave = []
+}
+
+function populate(index) {
+  clearPrompt()
   step = index
-  const { target, textOnly } = questions[index]
+  const q = questions[index]
+  $('step').textContent =
+    t('Prompt ', '第 ') + (index + 1) + ' / ' + questions.length + t('', ' 题')
+  $('game').classList.toggle('motor', Boolean(q.kind))
+  $('gesture').hidden = !q.kind
+  field.hidden = Boolean(q.kind)
+  beep(525)
+  if (q.kind) {
+    gesture = mountGesture(q, started + q.end, (delta) => {
+      score += delta
+      $('score').textContent = score
+      beep(delta ? 785 : 185)
+    })
+    return
+  }
+  hint.textContent = clickHint
+  const { target, textOnly } = q
   const versions = dressedToys.filter((t) => matches(t, target))
   const instruction = t('Click ', '点击') + targetLabel(target)
   $('prompt').textContent = instruction
@@ -201,16 +245,14 @@ function populate(index) {
     const preview = versions.length ? versions.map((t) => t.art).join('') : target.art
     $('prompt').insertAdjacentHTML('afterbegin', preview)
   }
-  $('step').textContent = t('Prompt ', '第 ') + (index + 1) + t(' / 10', ' / 10 题')
   layout()
-  wave = []
   function add(item, seconds, at) {
     wave.push({ item, at, seconds, until: at + seconds * 1000 })
   }
   // One of each lifespan. The final target appears with at least two seconds left.
   const [first, second] = shuffle(versions)
-  for (const secs of [6, 5, 4, 3, 2]) {
-    const latest = ROUND - secs * 1000
+  for (const secs of lifetimes) {
+    const latest = q.end - q.start - secs * 1000
     add(
       versions.length ? (secs % 2 ? second : first) : target,
       secs,
@@ -231,10 +273,9 @@ function populate(index) {
       ('Il'.includes(target.name) && 'Il'.includes(item.name))
     )
     const seconds = n % 5 === 0 ? 6 : 2 + Math.floor(Math.random() * 5)
-    add(item, seconds, n % 3 === 1 ? 0 : Math.random() * (ROUND - seconds * 1000))
+    add(item, seconds, n % 3 === 1 ? 0 : Math.random() * (q.end - q.start - seconds * 1000))
   }
   wave = shuffle(wave)
-  beep(525)
 }
 function place(piece) {
   const spot = slots.pop()
@@ -263,7 +304,7 @@ function show(piece) {
 field.onclick = (event) => {
   if (!active || event.target !== field) return
   const now = performance.now()
-  if (now - lastClick < clickDelay || now - started >= (step + 1) * ROUND) return
+  if (now - lastClick < clickDelay || now - started >= questions[step].end) return
   lastClick = now
   questions[step].empty++
   questions[step].wrong++
@@ -281,7 +322,7 @@ function feedback(x, y, delta) {
 }
 function hit(piece) {
   const now = performance.now()
-  const age = now - started - step * ROUND
+  const age = now - started - questions[step].start
   if (!active || age >= piece.until || piece.done || !piece.element.isConnected) return
   const q = questions[step],
     button = piece.element
@@ -323,13 +364,15 @@ function hit(piece) {
 function tick(now) {
   if (!active) return
   const elapsed = Math.max(0, now - started)
-  if (elapsed >= COUNT * ROUND) return finish(true)
-  const current = Math.floor(elapsed / ROUND)
+  if (elapsed >= duration) return finish(true)
+  const current = questions.findIndex((q) => elapsed < q.end)
   if (step !== current) populate(current)
-  const age = elapsed % ROUND
-  const left = Math.ceil((COUNT * ROUND - elapsed) / 1000)
-  $('time').textContent = left === 60 ? '01:00' : '00:' + String(left).padStart(2, '0')
-  $('life').style.transform = 'scaleX(' + (1 - age / ROUND) + ')'
+  const q = questions[current]
+  const age = elapsed - q.start
+  const left = Math.ceil((duration - elapsed) / 1000)
+  $('time').textContent = '0' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0')
+  $('life').style.transform = 'scaleX(' + (1 - age / (q.end - q.start)) + ')'
+  gesture?.tick(now)
   for (const piece of wave) {
     if (piece.done || age < piece.at) continue
     if (age >= piece.until) {
@@ -341,6 +384,7 @@ function tick(now) {
 }
 window.addEventListener('resize', () => {
   if (!active) return
+  if (gesture) return gesture.resize()
   layout()
   const visible = wave.filter((p) => p.element && !p.done)
   field.replaceChildren()
@@ -359,6 +403,7 @@ function start() {
   $('panel').close()
   toggleGame(true)
   questions = newQuestions()
+  duration = schedule(questions)
   score = 0
   lastClick = -Infinity
   step = -1
@@ -368,8 +413,8 @@ function start() {
 function finish(complete) {
   if (!active) return
   cancelAnimationFrame(frame)
-  saveRun(questions.slice(0, step + 1), complete, score)
-  field.replaceChildren()
+  clearPrompt()
+  saveRun(questions, complete, score, step + 1)
   toggleGame(false)
   score = 0
   if (complete) [525, 660, 785].forEach((note, i) => beep(note, i * 0.11, 0.23))
@@ -396,12 +441,14 @@ $('help').onclick = () => {
     t('How to play', '玩法说明'),
     `
     <div class="how">
-      <p>${t('LiveClick tests mouse control in real time. Follow the prompt in the center and click every matching object around it. Each of the 10 prompts lasts 6 seconds and has 5 targets.', 'LiveClick 用于测试实时模型的鼠标点击能力。根据中央提示点击四周符合要求的物品。每轮 10 题，每题 6 秒，会陆续出现 5 个目标。')}</p>
-      <p>${t('Match dolls by clothing color. Each target stays in place. Score up to 3 times on it, at least 0.5 seconds apart. Each hit earns the same points. The three dots show progress.', '玩偶题看衣服颜色。命中后目标留在原位，最多得分 3 次，每次分值相同。三颗圆点表示已命中次数，间隔至少 0.5 秒才能再得分。')}</p>
+      <p>${t('15 prompts in random order. Each test includes 3 drags and 2 holds. Each of the other 10 prompts has a 70% chance of a click, 15% of a drag and 15% of a hold.', '每轮 15 题，顺序随机。先安排 3 道滑轨、2 道长按，剩余 10 题各自独立抽取，点击 70%、滑轨 15%、长按 15%。')}</p>
+      <p><strong>${t('Drag · 3 s', '滑轨 · 3 秒')}</strong> · ${t('Follow the track. Reach at least 96% to score 50, 60 or 70 points for a straight line, single bend or S-curve. If you see a dashed line, release with the object centered on it. This adds 20 to the maximum on any shape. Each percentage point of error along the path costs 10% of that maximum. Beyond ±3 points you score zero.', '沿直线、单弯或 S 形轨道拖到终点（至少 96%），分别得 50、60、70 分。遇到虚线时，将物品中心对准虚线后松手。三种轨道的定点题上限均增加 20 分。按轨道长度计算，每偏差 1 个百分点扣本题满分的 10%，超过 ±3 个百分点得 0 分。')}</p>
+      <p><strong>${t('Hold · 4 s', '长按 · 4 秒')}</strong> · ${t('Hold inside the ring for 1, 1.5, 2 or 2.5 seconds for up to 32, 36, 40 or 44 points. Each 0.1 s of error costs 10% of the maximum. Beyond ±0.5 s you score zero. Drags and holds allow one attempt. Leaving the track or ring scores zero.', '按住圆环 1、1.5、2 或 2.5 秒，满分依次为 32、36、40、44 分。每早或晚 0.1 秒扣本题满分的 10%，超过 ±0.5 秒得 0 分。滑轨和长按均只有一次机会，偏离轨道或移出圆环得 0 分。')}</p>
+      <p><strong>${t('Click · 6 s', '点击 · 6 秒')}</strong> · ${t('Find 5 targets. Match dolls by clothing color. Click each target up to 3 times, at least 0.5 s apart. Each hit on it earns the same points. Dots show progress.', '每题找 5 个目标，玩偶题看衣服颜色。每个目标最多点 3 次，每次同分，间隔至少 0.5 秒。圆点表示已命中次数。')}</p>
     </div>
     <table><thead><tr><th>${t('Time on screen', '停留时间')}</th><th>${t('Standard', '普通题')}</th><th>${t('Doll + color', '颜色＋玩偶')}</th></tr></thead>
     <tbody>${[2, 4, 6].map((s) => `<tr><td>${s === 6 ? '6' : s + '–' + (s + 1)} ${t('sec', '秒')}</td><td>${points(s, false)}</td><td>${points(s, true)}</td></tr>`).join('')}</tbody></table>
-    <p class="how"><strong>${t('Text-only bonus', '纯文字题加分')}</strong> · ${t('Three prompts omit the example image. Add 1 point to the table value for every hit on those prompts, including repeats. The maximum score is 420.', '每轮有 3 题不显示示例图。每次有效命中都在表中分值上再加 1 分，重复命中也加分。满分 420 分。')}</p>
+    <p class="how"><strong>${t('Text-only bonus', '纯文字题加分')}</strong> · ${t('Without an example, add 1 point per hit, including repeats. A click prompt is worth up to 48, 63 or 78 points. History shows points earned versus the full test maximum. Deductions round to the nearest point.', '没有示例图时，每次命中再加 1 分，复点也加分。点击题满分为 48、63 或 78 分。历史记录显示实得分和整轮满分。各题扣分按四舍五入取整。')}</p>
     <p class="mini">${t('Wait 0.1 s when switching targets. Misses affect accuracy only. Scores reset after each test. This browser keeps the last 20 results.', '切换目标最少间隔 0.1 秒。点错或点空只影响准确率。结束后积分清零，本机保留最近 20 轮。')}</p>
     <a href="poems.html${langQuery}" class="link">${t('View Chinese characters', '查看古诗字库')} ›</a>
     <button class="primary" id="okay">${t('Got it', '知道了')}</button>`

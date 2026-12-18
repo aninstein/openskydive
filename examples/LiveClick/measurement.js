@@ -5,12 +5,64 @@ const clickDelay = 100
 const maxHistory = 20
 const historyKey = 'liveclick.history.v2'
 
+const promptCount = 15
+const lifetimes = [6, 5, 4, 3, 2]
+const holdGoals = [1000, 1500, 2000, 2500]
+const trackScores = { straight: 50, bend: 60, s: 70 }
+
+function shuffle(list, random = Math.random) {
+  const result = list.slice()
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    ;[result[i], result[j]] = [result[j], result[i]]
+  }
+  return result
+}
+
+function questionKinds(random = Math.random) {
+  const kinds = ['drag', 'drag', 'drag', 'hold', 'hold']
+  while (kinds.length < promptCount) {
+    const draw = random()
+    kinds.push(draw < 0.7 ? 'click' : draw < 0.85 ? 'drag' : 'hold')
+  }
+  return shuffle(kinds, random)
+}
+
+function precisionGoal(random = Math.random) {
+  return 20 + Math.floor(random() * 61)
+}
+
+function schedule(questions) {
+  let elapsed = 0
+  for (const q of questions) {
+    q.start = elapsed
+    elapsed += !q.kind ? 6000 : q.kind === 'hold' ? 4000 : 3000
+    q.end = elapsed
+  }
+  return elapsed
+}
+
 function newQuestion(target, textOnly = false) {
-  return { target, textOnly, hit: 0, wrong: 0, points: 0, empty: 0, early: 0, extra: 0, targets: [] }
+  const maxPoints = lifetimes.reduce(
+    (sum, seconds) => sum + hitLimit * points(seconds, target?.sheet === 'dolls', textOnly),
+    0
+  )
+  return {
+    target,
+    textOnly,
+    maxPoints,
+    hit: 0,
+    wrong: 0,
+    points: 0,
+    empty: 0,
+    early: 0,
+    extra: 0,
+    targets: [],
+  }
 }
 
 function points(seconds, hard, textOnly = false) {
-  const base = seconds <= 3 ? 3 : seconds <= 5 ? 2 : 1
+  const base = seconds <= 3 ? 4 : seconds <= 5 ? 3 : 2
   return base + Number(hard) + Number(textOnly)
 }
 
@@ -73,7 +125,7 @@ function readHistory() {
           Number.isInteger(run.score) &&
           Array.isArray(run.rows) &&
           run.rows.length &&
-          run.rows.length <= 10 &&
+          run.rows.length <= promptCount &&
           run.rows.every(
             (row) =>
               Number.isInteger(row?.hit) &&
@@ -93,13 +145,34 @@ function readHistory() {
 }
 
 let results = readHistory()
-function saveRun(questions, complete, score) {
-  const rows = questions.map(({ target, ...data }) => ({
-    sheet: target.sheet,
-    index: target.i,
+function saveRun(questions, complete, score, shown = questions.length) {
+  const totals = {
+    click: { count: 0, earned: 0, max: 0 },
+    drag: { count: 0, earned: 0, max: 0 },
+    hold: { count: 0, earned: 0, max: 0 },
+  }
+  for (const q of questions) {
+    const group = totals[!q.kind ? 'click' : q.kind === 'hold' ? 'hold' : 'drag']
+    group.count++
+    group.earned += q.points
+    group.max += q.maxPoints
+  }
+  const maxScore = totals.click.max + totals.drag.max + totals.hold.max
+  const rows = questions.slice(0, shown).map(({ target, ...data }) => ({
+    sheet: target?.sheet,
+    index: target?.i,
     ...data,
   }))
-  const run = { version: 2, date: Date.now(), complete, score, rows }
+  const run = {
+    version: 2,
+    totalPrompts: questions.length,
+    maxScore,
+    totals,
+    date: Date.now(),
+    complete,
+    score,
+    rows,
+  }
   results = [run, ...results].slice(0, maxHistory)
   try {
     localStorage.setItem(historyKey, JSON.stringify(results))
@@ -107,4 +180,32 @@ function saveRun(questions, complete, score) {
   } catch {
     run.temporary = true
   }
+}
+
+// One pointer gesture is scored once, on release. Positions use percentage points.
+function newGesture(kind, target, goal = 100) {
+  const maxPoints =
+    kind === 'hold' ? 32 + 4 * holdGoals.indexOf(goal) : trackScores[kind] + (goal < 100 ? 20 : 0)
+  return { ...newQuestion(target), kind, goal, maxPoints, actual: null, outcome: 'missed' }
+}
+
+function gradeGesture(q, actual, onTrack) {
+  if (q.outcome !== 'missed') return 0
+  q.actual = actual
+  const error = Math.abs(actual - q.goal)
+  const max = q.maxPoints
+  if (!onTrack) {
+    q.outcome = 'outside'
+    return 0
+  }
+  if (q.kind === 'hold') {
+    // Milliseconds. The boundary itself still earns credit.
+    q.points = error <= 500 ? max - Math.round((max * error) / 1000) : 0
+  } else if (q.goal < 100) {
+    q.points = error <= 3 ? max - Math.round((max * error) / 10) : 0
+  } else {
+    q.points = actual >= 96 ? max : 0
+  }
+  q.outcome = q.points ? 'hit' : 'miss'
+  return q.points
 }
