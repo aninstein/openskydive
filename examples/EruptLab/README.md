@@ -4,7 +4,7 @@
 
 ## 首页系统录屏
 
-[主片与分段说明](../../docs/benchmarks.md#录屏与核验) 展示 macOS 真实终端、IDEA、Docker 命令和有界面的 Chrome。临时评测工具在公开源码副本中配置了 `Build Erupt`，调用 Maven 的 `-pl erupt-deploy/erupt-docker -am -DskipTests clean package`。给启动类补上 `@EruptScan`，并在本地邀请注册后分配仅供演示的数据字典角色，转入原生登录页。录屏由 ScreenCaptureKit 分窗口采集。
+[主片与分段说明](../../docs/benchmarks.md#录屏与核验) 展示 macOS 真实终端、IDEA、Docker Desktop 和 Chrome。临时评测工具在公开源码副本中配置了 `Build Erupt`，调用 Maven 的 `-pl erupt-deploy/erupt-docker -am -DskipTests clean package`。给启动类补上 `@EruptScan`，并在本地邀请注册后分配仅供演示的数据字典角色，转入原生登录页。镜像从 Colima 导入 Docker Desktop，模型在容器详情中核对运行状态和端口。录屏由 ScreenCaptureKit 分窗口采集。
 
 本目录保留的 `run.mjs` 是早期个人资料回归测试。它没有桌面录制、IDEA 操作或数据字典角色，运行它会得到旧版浏览器演示。新版系统录屏用到的临时本机工具未打包为通用命令。
 

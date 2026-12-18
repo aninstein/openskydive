@@ -6,13 +6,13 @@
 
 ## 从 git clone 到 Erupt 后台填表
 
-本机 Qwen3‑VL 4B 在终端克隆 Erupt，在 IntelliJ IDEA 里点击构建，等 48 个 Maven 模块打包成功后启动 Docker 容器。随后它注册测试账号，登录 Erupt 原生后台，在「系统管理 → 数据字典」里新增「订单阶段」，保存并刷新核对。
+本机 Qwen3‑VL 4B 在终端克隆 Erupt，在 IntelliJ IDEA 里点击构建，等 48 个 Maven 模块打包成功后部署容器。它在 Docker Desktop 点开容器确认状态为 `Running`，随后注册并登录 Erupt，在「系统管理 → 数据字典」里新增「配送方式」，保存并刷新核对。
 
 [![打开 Erupt 数据字典，填写编码、名称和备注，保存后刷新列表](docs/media/erupt.gif)](docs/media/erupt.mp4)
 
-**[播放系统录屏 · 2 分 23 秒](docs/media/erupt.mp4)** · [重启后重新登录核对 · 17 秒](docs/media/erupt-recheck.mp4) · [分段时间与评测条件](docs/benchmarks.md#录屏与核验)
+**[播放系统录屏 · 2 分 40 秒](docs/media/erupt.mp4)** · [重启后重新登录核对 · 17 秒](docs/media/erupt-recheck.mp4) · [分段时间与评测条件](docs/benchmarks.md#录屏与核验)
 
-从 01:40 开始看注册和填表。录屏按应用窗口分段剪辑。注册使用本地扩展，容器运行状态通过终端里的 `docker ps` 核对。模型在限定的评测工具中选择操作。
+01:47 查看 Docker Desktop，01:58 开始注册，02:17 进入后台填表。视频由 macOS 分窗口录制并剪辑。模型在限定的评测工具中选择操作。注册入口是本地扩展，登录页和数据字典是 Erupt 原生界面。
 
 ## 浏览器操作
 
