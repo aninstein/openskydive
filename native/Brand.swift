@@ -51,7 +51,8 @@ enum Brand {
     guard let loop = cache[name], loop.duration > 0, !loop.images.isEmpty else {
       return dark ? Self.dark : light
     }
-    let phase = max(0, elapsed).truncatingRemainder(dividingBy: loop.duration) / loop.duration
+    // Begin at the end of the opening hold so short tasks show motion too.
+    let phase = (max(0, elapsed) / loop.duration + 0.18).truncatingRemainder(dividingBy: 1)
     return loop.images[min(Int(phase * Double(loop.images.count)), loop.images.count - 1)]
   }
 }

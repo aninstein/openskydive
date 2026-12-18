@@ -13,6 +13,9 @@ struct PersonalState: Decodable {
     let cloud, pinned: Int
     let expires: Double
   }
+  #if SKY_DESKTOP
+  var sessions: DesktopSessions?
+  #endif
   var messages: [Message] = []
   var memories: [Memory] = []
   var status = ""
@@ -30,10 +33,21 @@ struct PersonalView: View {
   var body:some View {
     VStack(spacing:0) {
       HStack(spacing:12) {
+        #if SKY_DESKTOP
+        DesktopHeader(model:model)
+        #else
         Text("对话").font(.system(size:20,weight:.semibold))
+        #endif
         Spacer()
+        #if SKY_DESKTOP
+        DesktopModel(model:model)
+        #else
         Button(model.online?.model ?? model.data.selected?.name ?? "模型"){model.section="models"}
           .buttonStyle(.plain).foregroundStyle(faded).lineLimit(1)
+        #endif
+        Button(action:model.hide) {
+          Image(systemName:"rectangle.compress.vertical").font(.system(size:17))
+        }.buttonStyle(.plain).help("收起到浮窗").accessibilityLabel("收起到浮窗")
         Menu {
           Button(model.miniVisible ? "关闭浮窗":"显示浮窗"){if model.miniVisible {model.dismissMini()} else {model.revealMini()}}
           Button("收起",action:model.hide)
@@ -43,7 +57,7 @@ struct PersonalView: View {
         } label:{Image(systemName:"ellipsis.circle").font(.system(size:18))}
           .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("对话选项")
       }.padding(.horizontal,28).padding(.vertical,20)
-      .alert("删除本机的所有对话？",isPresented:$clearing){
+      .alert("清空当前对话？",isPresented:$clearing){
         Button("取消",role:.cancel){}
         Button("清空",role:.destructive){model.reader.stop();model.emit("clearChat")}
       }message:{Text("保留单独添加的记忆和桌面任务。")}
@@ -66,9 +80,15 @@ struct PersonalView: View {
         }
         if let job=model.running {
           HStack {
-            ProgressView().controlSize(.small)
+            if model.panelPaused { Image(systemName:"pause.fill") }
+            else { ProgressView().controlSize(.small) }
             Text(model.lesson.isEmpty ? job.goal+" · "+(job.trace?.last?.detail ?? job.label) : model.lesson).lineLimit(3)
             Spacer()
+            if model.panelJob == job.id {
+              Button(model.panelPaused ? "继续" : "暂停") {
+                model.panelAction(model.panelPaused ? "resume" : "pause")
+              }
+            }
             Button(live ? "结束协作":"停止操作"){model.emit("cancel",id:job.id)}
           }.foregroundStyle(lime)
         }
@@ -83,7 +103,11 @@ struct PersonalView: View {
         ForEach([model.personal.warning,model.notice,model.data.error].filter{!$0.isEmpty && $0 != "实时协作中"},id:\.self){
           Text($0).foregroundStyle(.orange).lineLimit(3)
         }
+        #if SKY_DESKTOP
+        DesktopProgress(model:model)
+        #else
         if model.online != nil { Text("文字使用在线模型。连续语音和桌面执行使用本机模型。").font(.caption).foregroundStyle(.orange) }
+        #endif
         composer
       }.frame(maxWidth:780).padding(.horizontal,32).padding(.bottom,24)
     }.onAppear{editing=true}

@@ -34,6 +34,7 @@ final class VoiceInput {
     private let speech = AppleOnDeviceSpeech()
     private let locale = SpeechFallback.locale(voiceLanguage:"zh-CN")
     private var token: UUID?
+    var active: Bool { token != nil }
     private var engine: AVAudioEngine?
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?

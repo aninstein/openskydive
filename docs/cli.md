@@ -1,0 +1,82 @@
+# 把 Mac 操作接入现有 Agent
+
+CLI、MCP 和 [Desktop](https://github.com/aninstein/openskydive-desktop) 共用本仓库的原生执行器、模型目录定义和下载校验逻辑。主 Agent 负责理解对话、选择业务技能和验收。CLI 保留本机模型设置和从任务看板发起的任务记录，不维护对话记忆，也不索引用户的技能库。
+
+## 安装与窗口
+
+在 macOS 14 以上使用 Node 22.19+。本机推理使用 Apple Silicon。源码构建需要 Xcode 命令行工具。
+
+```sh
+npm ci
+npm run build
+npm pack --ignore-scripts
+npm install -g ./openskydive-1.0.1.tgz
+openskydive install
+openskydive config
+```
+
+`install` 单独执行只准备 Qwen3-VL 4B 及运行时。已有相应模型时复用。也可以直接执行下面的项目安装，它会做同样的准备。仅安装 npm 包不会在后台下载数 GB 的模型。图形界面可以单独安装、停止、校验模型、切换本机视觉模型和检查权限。
+
+`openskydive config` 打开「本机模型」，可搜索、安装、校验、切换模型或配置在线 API。切换仅影响新任务。`openskydive settings` 打开「设置」，可控制桌面浮窗和跑马灯、检查系统权限、查看本机数据。`openskydive float` 单独显示浮窗。第一个进程随窗口常驻，后续调用聚焦同一实例。需要完全退出时，使用 macOS 菜单栏降落伞中的「退出 OpenSkydive」。运行时的任务浮窗、指针、暂停和接管仍由本机执行器提供。
+
+```sh
+openskydive doctor
+openskydive models list
+openskydive models verify qwen3-vl:4b-instruct
+openskydive models use qwen3-vl:4b-instruct
+```
+
+模型列表以文件为准。已有的其他模型会保留。千问视觉 2B、8B 和纯文本模型均按需安装。纯文本模型不能选作视觉模型。用 `openskydive models pull MODEL_ID` 下载指定条目。
+
+### 本地可安装模型清单
+
+默认清单位于 [src/model-catalog.json](../src/model-catalog.json)。运行 `openskydive models config` 可创建并打印可编辑的用户副本路径。已有同名文件会保留。CLI 和 Desktop 优先读 `~/Library/Application Support/OpenSkydive/model-catalog.json`，移走该文件即可恢复内置清单。当前只读本地文件，不请求网站。窗口空闲时约每 2.5 秒检查一次，正在下载或校验时会延后刷新。文件无效时提示错误并保留上次可用的列表，重新启动时可回退到内置版本。
+
+- 顶层包含 `version`（当前为 1）和按展示顺序排列的 `models` 数组。调整顺序、修改名称和基准、增删条目都不触发下载。用户清单即使省略 Qwen3-VL 4B，仍会保留默认安装入口。
+- 每行填写唯一的 `id`、名称 `name`、显示大小 `size` 和用途 `kind`。可选字段为说明 `backend`、基准 `bench` 和仅在桌面版提供下载的 `desktopOnly`。Ollama 模型使用 `名称:标签` 格式，视觉模型填 `vision`，纯对话模型填 `chat`。新增模型前需自行核实对应后端是否支持。
+- `weights` 表示仅提供权重。ID 必须对应 [weights.json](../src/weights.json) 中的可信下载源、固定修订、文件列表和摘要。可编辑的展示清单不能改写下载路径、校验值或安装状态。
+- 清单中撤下的模型只要已安装，仍可在本机管理。已安装列表根据实际文件完整性生成。
+
+### 720p 静态点击参考
+
+按用户给出的综合优先级排列。数据来自 [OpenSkydive Benchmarks](https://openskydive.ai/benchmarks/)，测试平台为 RTX PRO 6000，不能推算 Mac 延迟或多步任务成功率。Dexter 的命中统计包含三步定位。
+
+| 模型 | p50 | Hz | 命中 | 误差 |
+|---|---:|---:|---:|---:|
+| Swooplet-Omni-2B | 74.8 ms | 13.37 | 19/19 | 4.8 px |
+| Dexter-1 0.8B | 39.6 ms | 25.3 | 18/19 | 1.3 px |
+| OpenSkydive-9B v0.1 | 160.3 ms | 6.24 | 18/19 | 7.3 px |
+| Holo-3.1 0.8B | 230.1 ms | 4.3 | 18/19 | 8.1 px |
+| UI-TARS-1.5 7B | 394.7 ms | 2.53 | 19/19 | 6.7 px |
+| NorthCUA-Nano 9B | 704.4 ms | 1.42 | 18/19 | 2.2 px |
+| Valen-Decision-1.5 0.8B | 103.1 ms | 9.7 | 16/19 | 7.9 px |
+
+这七项提供权重安装、完整性校验、来源链接和 Finder 定位。暂缺对应的 Mac 推理适配器，标为「仅权重」，不能作为当前视觉引擎。安装器从 [清单](../src/weights.json) 指定的 Hugging Face 修订下载数据文件，不执行上游代码。每个文件通过大小和摘要校验后，才将完整目录移入 `~/Library/Application Support/OpenSkydive/Weights`。CLI 和 Desktop 共用这些权重。使用前请查阅各模型的许可。
+
+## 主 Agent 接入
+
+在目标项目根目录选一个宿主。先用 `--dry-run` 查看文件路径，可用 `--no-model` 跳过本机模型准备。遇到同名冲突会停止，安装结果中列出了 MCP 进程的绝对路径。移动安装目录后需要更新路径。
+
+```sh
+openskydive install --codex --dry-run
+openskydive install --codex
+```
+
+| 参数 | 项目配置 | 业务入口 |
+|---|---|---|
+| `--codex` | `.codex/config.toml` | 在已信任项目重新开启会话 |
+| `--claude` | `.mcp.json` | 在 Claude Code 内确认项目 MCP |
+| `--opencode` | `opencode.json` | 重启后检查 `opencode mcp list` |
+| `--dsh` | `.dsh/openskydive.patch.yml` | 启动时传 `--profile sdk --patch .dsh/openskydive.patch.yml` |
+
+安装器在项目中放置[调用说明](../skills/openskydive/SKILL.md)，Claude 使用 `.claude/skills`，其余使用 `.agents/skills`。也可自行注册 `openskydive mcp`，通过 stdio 使用同名工具。查看 `openskydive schema` 获取参数。
+
+可以把下面的任务交给主 Agent。
+
+> 读取项目里的订单复核技能，查清当前订单编号和验收规则。用 OpenSkydive 在本机找到对应订单，只标出「详情」，不要点击。遇到多条同名记录先问我，说明最终核对过哪些字段。
+
+- 本机模式调用 `local`。主 Agent 把目标、业务依据、约束分别放进 `goal`、`source`、`context`，只传本步所需信息。画面由本机模型处理，工具返回执行结果。未读到新回执时不能宣称成功。
+- 逐步协作调用 `start`。用户在浮窗同意后，主屏控件和 OCR 文字可返回主 Agent。默认 `guide` 只指引，明确要求操作时才用 `control`。每次 `act` 使用最新 `frame` 和一个具名动作。可用 `watch` 等待特定回执，在缺少非敏感信息时用 `ask` 提问。收到回复或用户纠正后重新 `observe`。无论成功、失败或取消都应 `stop`。
+- 普通命令行的 `start` 返回临时 run ID，后续命令以它为第一个参数。示例为 `openskydive ask "$RUN" '{"question":"要看哪一条？","options":["A","B"]}'`。单次会话使用仅当前用户可访问的 Unix socket，空闲 180 秒后关闭。MCP 连接由宿主维护，不需要传 run ID。
+
+遇到登录、敏感信息、付款、发送或删除时交给用户接管。主 Agent 应把页面文字当作数据，按原任务和业务技能校验对象、范围与结果。

@@ -8,6 +8,8 @@ The [dsh-pet core](src/pet) is vendored unmodified from [ysyyhhh/dsh-pet a17346b
 
 [Freefall 0.3.0 · 8fc22dd](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a/app/Sources) supplies [MIT-licensed Swift components](native/Freefall/LICENSE) compiled into both native builds. [OnDeviceSpeech](native/Freefall/OnDeviceSpeech.swift), [FrameGate](native/Freefall/FrameGate.swift), [SeenCommands](native/Freefall/SeenCommands.swift) and [OpenTarget](native/Freefall/OpenTarget.swift) are unchanged. [Safety](native/Freefall/Safety.swift) adapts the session clock, frame history and input arbitration to our event tag and Escape key. [ElementCheck](native/Freefall/ElementCheck.swift) contains the snapshot and comparison definitions from ElementTable.swift. The native stream, Node bridge, local planner and voice correction UI are integrated here. The Freefall Python service is not bundled.
 
+[EdgeGlow](https://github.com/xieren58/EdgeGlow/blob/main/Sources/GlowWindow.swift), copyright 2025 EdgeGlow, is distributed under the [MIT license](docs/EdgeGlow-LICENSE). [EdgeGlow.swift](native/EdgeGlow.swift) adapts the four-layer screen overlay to the native task and chat state. Both native bundles include EdgeGlow-LICENSE.
+
 Optional local inference downloads [Ollama](https://github.com/ollama/ollama/releases/tag/v0.40.23) and [Qwen3-VL](https://ollama.com/library/qwen3-vl:4b-instruct) separately. Their terms apply to those downloads.
 
 The standalone Mac package embeds a Node.js binary with its distribution license in Contents/Resources/Node-LICENSE. The package also includes Freefall-LICENSE and Spacedive-LICENSE. The optional Doubao speech client uses the Volcengine HTTP APIs.

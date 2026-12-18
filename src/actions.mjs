@@ -5,6 +5,7 @@ export const actionSchema = {
   type: 'object', required: ['kind'], additionalProperties: false,
   properties: {
     kind: { type: 'string', enum: kinds },
+    tool: {type:'string',enum:['pointer','arrow','ring','text','highlight']},
     target: { type: 'string', description: 'Exact unique control or OCR label instead of x,y.' },
     x: int, y: int, toX: int, toY: int, dy: int, ms: int,
     text: { type: 'string', description: 'Text to type, mark caption, or app bundle ID to open.' },

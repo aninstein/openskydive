@@ -260,3 +260,25 @@ test('speech onset cancels pending cues and the next utterance only marks the re
   event({event:'end'})
   await run
 })
+
+test('manual pause preserves the active voice command and continues on a fresh target',async()=>{
+  const pending=Promise.withResolvers()
+  const {event,run,calls}=setup(()=>assert.fail(),req=>{
+    if(req.op==='act')return req.frame==='first'?pending.promise:{...screen,completed:1}
+    return screen
+  })
+  await tick()
+  event(start(1))
+  event(words('圈出下一步',true))
+  await tick()
+  event({event:'pause',epoch:1})
+  await tick()
+  assert.equal(calls.filter(r=>r.op==='act').length,1)
+  event({event:'resume',epoch:1})
+  pending.resolve({...screen,frame:'fresh',stale:true,completed:0,controls:[{...screen.controls[0],at:[100,120]}]})
+  await tick()
+  assert.deepEqual(calls.filter(r=>r.op==='act').map(r=>[r.epoch,r.frame,r.actions[0].x]),[
+    [1,'first',200],[1,'fresh',100]])
+  event({event:'end'})
+  assert.deepEqual(await run,{status:'live-ended',completed:1})
+})

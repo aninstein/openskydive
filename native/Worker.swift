@@ -1,6 +1,13 @@
 import Foundation
 
-let isPersonalApp = Bundle.main.bundleIdentifier == "io.github.aninstein.openskydive.personal"
+#if SKY_DESKTOP
+let personalBundle = "io.github.aninstein.openskydive.desktop"
+let personalFolder = "OpenSkydive/Desktop"
+#else
+let personalBundle = "io.github.aninstein.openskydive.personal"
+let personalFolder = "OpenSkydive/Personal"
+#endif
+let isPersonalApp = Bundle.main.bundleIdentifier == personalBundle
     && !CommandLine.arguments.contains("--service")
 
 func startWorker() throws -> Process {
@@ -11,6 +18,9 @@ func startWorker() throws -> Process {
     process.environment = ProcessInfo.processInfo.environment.filter {
         ["HOME","USER","PATH","LANG","TMPDIR","LC_ALL","TZ","KRB5CCNAME","KRB5_CONFIG"].contains($0.key)
     }
+    #if SKY_DESKTOP
+    configureDesktopWorker(process)
+    #endif
     let input = Pipe(), output = Pipe()
     process.standardInput = input
     process.standardOutput = output

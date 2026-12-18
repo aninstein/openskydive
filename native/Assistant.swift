@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import SwiftUI
 
@@ -52,6 +53,8 @@ struct Job: Identifiable, Decodable {
 struct ModelChoice: Identifiable, Decodable {
   let id, name, size: String
   let vision: Bool?
+  let bench, repo, path, backend: String?
+  let weightsOnly: Bool?
   let ready: Bool
 }
 struct Snapshot: Decodable {
@@ -178,12 +181,16 @@ final class AssistantModel: ObservableObject {
     guard final, !stop else {return}
     guard text.utf16.count<=1500 else {notice="这句话过长，请分段重说";return}
     // Preserve any unfinished keyboard draft. Continuous speech stays local.
+    if panelQuestion && !correction { panelAction("answer",note:text); return }
     sendChat(text, spoken:true)
   }
 
   func sendChat(_ text:String, spoken:Bool) {
     reader.stop()
     var payload:JSON=["op":"ask","text":text,"skill":skill,"scope":scope,"spoken":spoken]
+    #if SKY_DESKTOP
+    if let session = personal.sessions {payload["sessionId"]=session.current}
+    #endif
     if let online, !spoken {payload["remote"]=online.fields}
     personal.status="正在思考"
     notice=""
@@ -204,6 +211,11 @@ final class AssistantModel: ObservableObject {
   func ask() {
     guard canAsk else { return }
     reader.stop()
+    if panelQuestion {
+      panelAction("answer",note:question)
+      question=""
+      return
+    }
     if running?.duplex==true {
       reply(["op":"liveText","text":question])
       question=""
@@ -278,6 +290,22 @@ final class AssistantModel: ObservableObject {
   @Published var transcript: String?
   @Published var notice = ""
   @Published var miniVisible = false
+  @Published var panelJob: String?
+  @Published var panelPaused = false
+  @Published var panelWaiting = false
+  @Published var edgeGlowEnabled = UserDefaults.standard.bool(forKey: EdgeGlow.preference) {
+    didSet { UserDefaults.standard.set(edgeGlowEnabled, forKey: EdgeGlow.preference) }
+  }
+  var taskAnimating: Bool {
+    guard let job = running, !panelPaused, !panelWaiting else { return false }
+    return job.duplex != true || panelJob == job.id
+  }
+  var edgeGlowBusy: Bool { taskAnimating || !personal.status.isEmpty }
+  var panelQuestion = false
+  func panelAction(_ action:String, note:String = "") {
+    guard let panelJob else {return}
+    reply(["op":"panel","action":action,"id":panelJob,"note":note])
+  }
   var revealMini: () -> Void = {}
   var dismissMini: () -> Void = {}
   init() {
@@ -358,21 +386,6 @@ final class AssistantModel: ObservableObject {
   }
 }
 
-private final class GripView: NSView {
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func mouseDown(with event: NSEvent) {
-    NSCursor.closedHand.push()
-    defer { NSCursor.pop() }
-    window?.performDrag(with: event)
-  }
-}
-
-private struct DragGrip: NSViewRepresentable {
-  func makeNSView(context: Context) -> NSView { GripView() }
-  func updateNSView(_ view: NSView, context: Context) {}
-}
-
 struct Mic: View {
   @ObservedObject var model: AssistantModel
   var body: some View {
@@ -395,172 +408,10 @@ struct Mic: View {
   }
 }
 
-private struct Companion: View {
-  @ObservedObject var model: AssistantModel
-  var body: some View {
-    HStack(spacing: 9) {
-      HStack(spacing: 9) {
-        Logo(size: 28, running: model.miniVisible && model.running != nil)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(model.running?.goal ?? "OpenSkydive").font(.system(size: 14, weight: .medium))
-            .lineLimit(1).minimumScaleFactor(0.85)
-          if model.listening { Text(model.caption.isEmpty ? "正在听" : model.caption).foregroundStyle(lime) }
-          else if let text = model.transcript {
-            Text(text).lineLimit(1).foregroundStyle(lime)
-          } else if let j = model.running {
-            TimelineView(.periodic(from: .now, by: 1)) { tick in
-              let seconds = Int(tick.date.timeIntervalSince1970 - (j.started ?? j.created) / 1000.0)
-              let title = j.trace?.last?.title ?? "执行中"
-              Text(title + " · " + String(seconds) + "s").foregroundStyle(lime)
-            }
-          } else {
-            Text(
-              model.data.held
-                ? "队列已暂停" : (model.ready ? (model.online?.provider.rawValue ?? "点声波说任务") : "准备本机模型")
-            ).foregroundStyle(faded)
-          }
-        }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.82)
-        Spacer(minLength: 0)
-      }.frame(maxHeight: .infinity).overlay(DragGrip().help("拖动调整位置"))
-      if let j = model.running {
-        Button {
-          model.emit("hold")
-        } label: {
-          Image(systemName: model.data.held ? "play" : "pause")
-        }.help("暂停或继续后续队列")
-        Button {
-          model.emit("cancel", id: j.id)
-        } label: {
-          Image(systemName: "stop.circle.fill").foregroundStyle(.red)
-        }.help("停止当前任务")
-      }
-      Mic(model: model)
-      Button {
-        model.section = "tasks"
-        model.show()
-      } label: {
-        Image(systemName: "list.bullet.rectangle")
-      }.help("任务管理")
-      Button(action: model.dismissMini) {
-        Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).frame(
-          width: 23, height: 28
-        ).foregroundStyle(faded)
-      }.help("关闭浮窗，可从菜单栏重新打开").accessibilityLabel("关闭浮窗")
-    }.buttonStyle(.plain).font(.system(size: 18)).foregroundStyle(.primary).padding(.horizontal, 15)
-      .frame(width: 330, height: 72).background(rail, in: RoundedRectangle(cornerRadius: 20))
-      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(rule))
-      .contextMenu {
-        Button("打开任务管理", action: model.show)
-        Button("关闭浮窗", action: model.dismissMini)
-        Button("退出桌面助手") { NSApp.terminate(nil) }
-      }
-  }
-}
-
 private struct Board: View {
   @Environment(\.colorScheme) private var scheme
   @ObservedObject var model: AssistantModel
   @FocusState private var composing: Bool
-  var sidebar: some View {
-    VStack(alignment: .leading, spacing: isPersonalApp ? 6 : 8) {
-      HStack(spacing: 10) {
-        Logo()
-        Text("OpenSkydive").font(.system(size: 19, weight: .medium))
-      }.padding(.bottom, isPersonalApp ? 10 : 32)
-      if isPersonalApp {
-        ForEach(["chat", "memory", "speech", "permissions"], id: \.self) { key in
-          Button {
-            model.voice.cancel()
-            if key == "speech" {
-              model.reader.stop()
-              model.speechSettings = true
-            } else if key == "permissions" {
-              model.permissions = true
-            } else {
-              model.section = key
-            }
-          } label: {
-            HStack(spacing: 12) {
-              Image(
-                systemName: key == "chat"
-                  ? "bubble.left.and.text.bubble.right"
-                  : key == "memory" ? "bookmark" : key == "speech" ? "waveform" : "lock.shield"
-              ).frame(width: 18)
-              Text(
-                key == "chat"
-                  ? "个人助理" : key == "memory" ? "我的记忆" : key == "speech" ? "语音设置" : "权限检查")
-              Spacer()
-            }.padding(.horizontal, 12).frame(height: 33)
-              .foregroundStyle(model.section == key ? lime : .primary)
-              .background(
-                model.section == key ? lime.opacity(0.1) : .clear,
-                in: RoundedRectangle(cornerRadius: 9)
-              )
-              .contentShape(Rectangle())
-          }
-        }
-        Divider().padding(.vertical, 5)
-      }
-      Button {
-        model.voice.cancel()
-        model.section = "tasks"
-      } label: {
-        HStack(spacing: 12) {
-          Image(systemName: "rectangle.split.3x1").frame(width: 18)
-          Text("任务看板")
-          Spacer()
-          Text("\(model.data.jobs.count)").monospacedDigit()
-        }.padding(.horizontal, 12).frame(height: 38)
-          .foregroundStyle(model.section == "tasks" ? lime : .primary)
-          .background(
-            model.section == "tasks" ? lime.opacity(0.1) : .clear,
-            in: RoundedRectangle(cornerRadius: 9)
-          )
-          .contentShape(Rectangle())
-      }
-      if let job = model.running {
-        Text(job.goal).lineLimit(2).font(.system(size: 13)).padding(.top, 10)
-        Text(job.trace?.last?.title ?? "执行中").font(.caption).foregroundStyle(.cyan)
-      }
-      Spacer()
-      if let remote = model.online {
-        Label(remote.provider.rawValue, systemImage: "cloud").foregroundStyle(lime)
-        Text(remote.model).font(.system(size: 12)).lineLimit(2)
-        Text(remote.images ? "文字与整屏截图" : "仅发送文字").foregroundStyle(.orange).font(.caption)
-        Button("切回本机模型") { model.online = nil }.foregroundStyle(lime)
-      } else {
-        HStack {
-          Circle().fill(model.data.ready ? lime : .orange).frame(width: 8, height: 8)
-          Text(model.data.ready ? "本机视觉模型" : "模型未就绪").font(.system(size: 14, weight: .medium))
-        }
-        Picker(
-          "本机视觉模型",
-          selection: Binding(get: { model.data.model }, set: { model.emit("select", id: $0) })
-        ) {
-          ForEach(model.data.models) { entry in
-            Text(entry.name + (entry.ready ? "  ✓" : "")).tag(entry.id)
-          }
-        }.labelsHidden().buttonStyle(.automatic).disabled(model.data.preparing)
-      }
-      Button {
-        model.voice.cancel()
-        model.settings = true
-      } label: {
-        Label("配置在线 API", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
-          .padding(.vertical, 9).background(
-            .primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-      }.padding(.vertical, 4).disabled(model.data.preparing)
-      Text("切换仅影响新任务").font(.system(size: 12)).foregroundStyle(faded)
-      Divider().padding(.vertical, isPersonalApp ? 5 : 12)
-      Button {
-        NSApp.terminate(nil)
-      } label: {
-        Label("退出桌面助手", systemImage: "power").foregroundStyle(faded)
-      }
-    }.buttonStyle(.plain).font(.system(size: 15)).padding(22).padding(.top, 28).frame(width: 219)
-      .background(rail)
-  }
-
   var composer: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 14) {
@@ -608,7 +459,7 @@ private struct Board: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      if isPersonalApp { SideMenu(model: model) } else { sidebar }
+      SideMenu(model: model)
       if model.section == "chat" {
         PersonalView(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if model.section != "tasks" {
@@ -627,8 +478,13 @@ private struct Board: View {
             }.controlSize(.large)
             Button(model.miniVisible ? "关闭浮窗" : "显示浮窗") {
               if model.miniVisible { model.dismissMini() } else { model.revealMini() }
-            }.controlSize(.large).help("浮窗空闲 8 秒后自动隐藏")
+            }.controlSize(.large).help("显示或关闭任务浮窗")
             Button("收起", action: model.hide).controlSize(.large)
+          }
+          if !isPersonalApp, let remote = model.online {
+            Label(remote.provider.rawValue + " · " + remote.model +
+              (remote.images ? " · 将发送文字与整屏截图" : " · 将发送屏幕文字"), systemImage: "cloud")
+              .foregroundStyle(.orange).font(.callout)
           }
           composer
           if !model.notice.isEmpty { Text(model.notice).foregroundStyle(.orange) }
@@ -671,14 +527,16 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
     styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
     backing: .buffered, defer: false)
-  private let mini = FloatingPanel(
-    contentRect: NSRect(x: 0, y: 0, width: 330, height: 72),
-    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  private lazy var companion = Controls(goal:"",control:true,image:false,local:true,
+                                        screen:NSScreen.main ?? NSScreen.screens[0],visible:false,submitted:true)
+  private var mini: FloatingPanel { companion.panel }
+  private var updates: AnyCancellable?
+  private let edgeGlow = EdgeGlow()
+  private var recording = false
+  private var keepMini = false
   private var shortcut: Shortcut?
   private var item: NSStatusItem?
-  private var idleTimer: Timer?
   private var hideAfterFullScreen = false
-  private var lastActive = ProcessInfo.processInfo.systemUptime
 
   private func addMenu() {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -717,6 +575,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       main.addItem(withTitle: "窗口", action: nil, keyEquivalent: "").submenu = view
       NSApp.mainMenu = main
     }
+    if !isPersonalApp {
+      menu.addItem(withTitle:"本机模型",action:#selector(modelSettings),keyEquivalent:"").target = self
+    }
+    menu.addItem(withTitle:"设置…",action:#selector(generalSettings),keyEquivalent:",").target = self
     for (title, action) in [
       ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
       ("退出 OpenSkydive", #selector(quit)),
@@ -731,6 +593,15 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     model.section = "chat"
     show()
   }
+  @objc private func generalSettings() {
+    model.voice.cancel()
+    model.section = "settings"
+    show()
+  }
+  @objc private func modelSettings() {
+    model.section="models"
+    show()
+  }
   @objc private func tasks() {
     model.voice.cancel()
     model.section = "tasks"
@@ -738,46 +609,104 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   @objc private func quit() { NSApp.terminate(nil) }
   func applicationWillTerminate(_ notification: Notification) {
-    idleTimer?.invalidate()
+    updates?.cancel()
+    edgeGlow.stop()
     model.voice.cancel()
     model.endCall()
     // Closing the native process closes the worker pipe and cancels the queue.
   }
-  @objc private func showMini() {
-    if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(mini.frame) }),
-      let area = NSScreen.main?.visibleFrame
-    {
-      mini.setFrameOrigin(NSPoint(x: area.maxX - 354, y: area.minY + 25))
-    }
-    model.miniVisible = true
-    lastActive = ProcessInfo.processInfo.systemUptime
-    mini.orderFrontRegardless()
-    #if !SHOWCASE
-      idleTimer?.invalidate()
-      idleTimer = Timer.scheduledTimer(
-        timeInterval: 0.4, target: self, selector: #selector(checkIdle), userInfo: nil,
-        repeats: true)
-    #endif
+  private func publishPreferences() {
+    guard isPersonalApp else {return}
+    reply(["op":"panel","action":"preferences","panel":companion.preferences.fields])
   }
-  @objc private func checkIdle() {
-    let now = ProcessInfo.processInfo.systemUptime
-    if mini.frame.contains(NSEvent.mouseLocation) || model.listening || model.connecting || model.transcript != nil || model.running != nil
-    {
-      lastActive = now
-    } else if now - lastActive >= 8 {
-      closeMini()
+
+  private func syncMini() {
+    let active = model.listening || model.transcript != nil
+    if recording != active {
+      recording = active
+      companion.setRecording(active)
+      publishPreferences()
     }
+    guard model.panelJob == nil else { return }
+    let preview = model.personal.messages.last(where:{$0.role=="assistant"})?.text ?? ""
+    let current = model.running?.goal ?? (model.personal.status.isEmpty ? nil : model.personal.messages.last(where:{$0.role=="user"})?.text)
+    let detail = [model.transcript ?? "",model.caption,model.notice,model.personal.status,
+                  model.connecting ? "正在连接…" : "",active ? "正在听" : "",model.running?.label ?? ""]
+                  .first(where:{!$0.isEmpty}) ?? "点击运行输入任务，或开启麦克风"
+    companion.setIdle(current ?? "OpenSkydive", detail:detail, preview:current == nil ? preview : "")
+  }
+
+  private func microphone() {
+    if model.transcript != nil {model.voice.toggle();return}
+    if !isPersonalApp {model.voice.toggle();return}
+    if case .access = companion.pending { companion.revealDetail(); return }
+    if !model.listening && !model.connecting,
+       let missing = [PrivacyAccess.microphone,.speech].first(where:{$0.state != "allowed"}) {
+      if model.panelJob != nil {
+        model.panelAction("hide")
+        mini.orderFrontRegardless()
+      }
+      companion.requestAccess(missing) { [weak self] in
+        guard let self else {return}
+        if self.model.panelJob != nil {
+          self.mini.orderOut(nil)
+          self.model.panelAction("show")
+        }
+        self.microphone()
+      }
+      return
+    }
+    model.toggleCall()
+  }
+
+  private func panelEvent(_ event:String, _ flags:JSON) {
+    guard let id = flags["id"] as? String else {return}
+    switch event {
+    case "state":
+      guard model.running?.id == id else {return}
+      let attached = model.panelJob != id
+      model.panelJob = id
+      model.panelPaused = flags["paused"] as? Bool == true
+      model.panelWaiting = flags["waiting"] as? Bool == true
+      model.panelQuestion = flags["question"] as? Bool == true
+      if let values = flags["panel"] as? JSON, let data = try? JSONSerialization.data(withJSONObject:values),
+         let prefs = try? JSONDecoder().decode(PanelPreferences.self,from:data) {
+        companion.apply(prefs)
+      }
+      if companion.pending == nil { mini.orderOut(nil) }
+      if attached || model.panelQuestion {model.miniVisible = true}
+    case "closed" where id == model.panelJob:
+      model.panelJob = nil
+      model.panelPaused = false
+      model.panelWaiting = false
+      model.panelQuestion = false
+      model.miniVisible = false
+      if keepMini || !window.isVisible || model.listening { showMini() }
+    case "home" where id == model.panelJob: chat()
+    case "microphone" where id == model.panelJob: microphone()
+    default: break
+    }
+  }
+
+  @objc private func showMini() {
+    keepMini = true
+    model.miniVisible = true
+    if model.panelJob != nil && companion.pending == nil { model.panelAction("show");return }
+    syncMini()
+    if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(mini.frame) }),
+       let area = NSScreen.main?.visibleFrame {
+      mini.setFrameTopLeftPoint(NSPoint(x:area.maxX-mini.frame.width-16,y:area.maxY-16))
+    }
+    mini.orderFrontRegardless()
   }
   @objc private func closeMini() {
-    idleTimer?.invalidate()
-    idleTimer = nil
-    if mini.isVisible && (!window.isVisible || model.section != "chat") { model.voice.cancel(); model.endCall() }
+    keepMini = false
+    model.panelAction("hide")
     mini.orderOut(nil)
     model.miniVisible = false
   }
   private func hideBoard() {
-    if model.listening || model.connecting { showMini() }
-    if !mini.isVisible { model.voice.cancel() }
+    showMini()
     if window.styleMask.contains(.fullScreen) {
       guard !hideAfterFullScreen else { return }
       hideAfterFullScreen = true
@@ -798,19 +727,19 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #if !SHOWCASE
       let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
         isPersonalApp
-          ? "Library/Caches/OpenSkydive/Personal" : "Library/Application Support/dsh-openskydive")
+          ? "Library/Caches/" + personalFolder : "Library/Application Support/dsh-openskydive")
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       lock = open(folder.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o600)
       guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
       if flock(lock, LOCK_EX | LOCK_NB) != 0 {
         DistributedNotificationCenter.default().postNotificationName(
-          notice, object: nil, userInfo: nil, deliverImmediately: true)
+          notice, object: nil, userInfo: ["mode":CommandLine.arguments.last ?? ""], deliverImmediately: true)
         reply(["op": "existing"])
         exit(0)
       }
       DistributedNotificationCenter.default().addObserver(
-        self, selector: #selector(show), name: notice, object: nil)
+        self, selector: #selector(openRequested(_:)), name: notice, object: nil)
     #endif
     NSApp.delegate = self
     model.show = { [weak self] in self?.show() }
@@ -829,23 +758,31 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     window.contentMinSize = NSSize(width: 800, height: 620)
     window.center()
     if isPersonalApp { _ = window.setFrameAutosaveName("OpenSkydiveMain") }
-    mini.backgroundColor = .clear
-    mini.isOpaque = false
-    mini.isMovableByWindowBackground = true
-    mini.level = .floating
-    mini.hidesOnDeactivate = false
-    mini.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    mini.contentView = NSHostingView(rootView: Companion(model: model))
-    if let area = NSScreen.screens.first?.visibleFrame {
-      mini.setFrameOrigin(NSPoint(x: area.maxX - 354, y: area.minY + 25))
+    companion.onCompose = { [weak self] text in
+      guard let self else {return}
+      if isPersonalApp { self.model.sendChat(text,spoken:false) }
+      else { self.model.goal = text; self.tasks() }
+    }
+    companion.onHome = { [weak self] in
+      self?.closeMini()
+      if isPersonalApp { self?.chat() } else { self?.tasks() }
+    }
+    companion.onMicrophone = { [weak self] in self?.microphone() }
+    companion.onPreferences = { [weak self] _ in self?.publishPreferences() }
+    companion.resize()
+    updates = model.objectWillChange.sink { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.edgeGlow.update(enabled: isPersonalApp && self.model.edgeGlowEnabled, busy: self.model.edgeGlowBusy)
+        self.syncMini()
+      }
     }
     #if SHOWCASE
       showMini()
     #else
-      _ = mini.setFrameAutosaveName("OpenSkydiveCompanion")
       addMenu()
     #endif
-    show()
+    openRequested(nil)
     read()
     #if SHOWCASE
       Task {
@@ -857,7 +794,15 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       }
     #else
       reply(["op": "ready"])
+      publishPreferences()
     #endif
+  }
+  @objc func openRequested(_ note:Notification?) {
+    let mode = (note?.userInfo?["mode"] as? String) ?? CommandLine.arguments.last ?? ""
+    if !isPersonalApp && mode == "--float" { showMini(); return }
+    if !isPersonalApp && mode == "--config" { model.section = "models" }
+    if !isPersonalApp && mode == "--settings" { generalSettings(); return }
+    show()
   }
   @objc func show() {
     hideAfterFullScreen = false
@@ -888,15 +833,12 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       guard let line = readLine() else { exit(0) }
       Task { @MainActor in
         if let data = try? JSONDecoder().decode(Snapshot.self, from: Data(line.utf8)) {
-          let started = self.model.running == nil
           let wasLive = self.model.running?.duplex == true
           self.model.data = data
-          if started && self.model.running != nil && isPersonalApp && self.model.running?.duplex != true && self.model.section != "chat" { self.showMini() }
           if self.model.running == nil { self.model.lesson="" }
           if let run = self.model.running, run.duplex == true, run.trace?.last?.phase == "listen",
             self.model.notice != "实时协作中" {
             self.model.notice = "实时协作中"
-            self.model.dismissMini()
           }
           if wasLive && self.model.running?.duplex != true {
             let last = data.jobs.last { $0.duplex == true }
@@ -917,6 +859,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             self.model.skill = ""
           }
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
+          if let event=flags["panelEvent"] as? String { self.panelEvent(event,flags) }
           if let lesson=flags["lesson"] as? String { self.model.lesson=lesson }
           if let draft = flags["draft"] as? String {
             self.model.personal.status = ""

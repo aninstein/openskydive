@@ -12,6 +12,7 @@ import AVFoundation
     private(set) var ended = false
     private var lastRevision: UInt32?
     private var ticker: Task<Void,Never>?
+    private var muted = false
     private var speaking = false
     private var reading = false
     private var overlap = false
@@ -27,6 +28,7 @@ import AVFoundation
         voice.onset = { [weak self] in self?.interrupt() }
         voice.words = { [weak self] text,final in self?.hear(text,final) }
         voice.failed = { [weak self] in self?.end(failed:true) }
+        panel.onMicrophone = { [weak self] in self?.toggleMicrophone() }
         panel.onPause = { [weak self] in self?.pause() }
         panel.onResume = { [weak self] note in self?.resume(note) }
         panel.onEnd = { [weak self] in self?.end() }
@@ -41,7 +43,7 @@ import AVFoundation
         panel.configureLive()
         panel.announce.target = self
         panel.announce.action = #selector(feedbackChanged)
-        panel.show("正在听 · 说“停一下”可打断，双按 Esc 退出")
+        panel.show("正在听 · 说“停一下”可打断")
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, !self.ended else { return }
@@ -124,7 +126,7 @@ import AVFoundation
         if ["停","等一下","先暂停","先停","等等","暂停","停一下","别动","停止","取消","算了","停下来"].contains(clean) {
             panel.show("已打断 · 说出新的目标")
         }
-        panel.headline.stringValue = String(text.prefix(500))
+        panel.title(String(text.prefix(500)))
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
         reply(["event":"speech","epoch":epoch,"text":text,"final":final])
     }
@@ -167,14 +169,35 @@ import AVFoundation
     }
 
     func receipt(_ note: String, status: String) {
-        panel.show(String(note.prefix(180)) + " · 正在听")
+        panel.show(String(note.prefix(180)) + " · " + listeningStatus)
         if reading { reading = false; return }
         speak(status == "opened" ? "已就绪" : status == "marked" ? "已标注" : "请核对")
     }
 
+    private var listeningStatus: String { muted ? "收音已关闭" : "正在听" }
+
+    private func toggleMicrophone() {
+        guard !ended, !panel.paused else {return}
+        if muted {
+            do { try voice.start() }
+            catch {panel.show(error.localizedDescription);return}
+        } else {
+            voice.stop()
+            speaking=false
+            overlap=false
+        }
+        muted.toggle()
+        panel.setRecording(!muted)
+        panel.show(listeningStatus)
+    }
+
+    // A manual pause preserves the command epoch. Only new speech or a
+    // replacement goal cancels the active instruction and its remaining steps.
     private func pause() {
-        epoch += 1
         voice.stop()
+        panel.setRecording(false)
+        speaking=false
+        overlap=false
         stopPlayback()
         lastRevision = nil
         onSuspend()
@@ -185,9 +208,10 @@ import AVFoundation
         guard !ended else { return }
         do {
             try allowed()
-            try voice.start()
+            if !muted { try voice.start() }
+            panel.setRecording(!muted)
             reply(["event":"resume","epoch":epoch])
-            panel.show("正在听 · 请给出新指令")
+            panel.show(listeningStatus)
             if !note.isEmpty { interrupt(); overlap=false; hear(note,true) }
         } catch { end(failed:true) }
     }
@@ -195,6 +219,8 @@ import AVFoundation
     func end(failed: Bool = false) {
         guard !ended else { return }
         ended = true
+        // Release a pending RPC so that its epoch check can reject it.
+        panel.paused = false
         epoch += 1
         ticker?.cancel()
         voice.stop()

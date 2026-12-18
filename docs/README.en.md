@@ -27,7 +27,7 @@ npm run assistant
 
 The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm run pack:compat` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the canopy in the composer. The current desktop UI is in Chinese.
 
-Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The canopy uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. It hides after eight idle seconds away from the pointer. The menu bar can restore it. Desktop, Web and standalone queues have separate histories.
+Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The canopy uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. Use the arrow beside the logo for progress details. Input and permission requests expand automatically. Click the logo to return to chat. Desktop, Web and standalone queues have separate histories.
 
 Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Each profile is saved to the macOS Keychain. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The standalone assistant starts in local mode.
 
@@ -35,6 +35,6 @@ The canopy defaults to DSH 协同. It submits your request to the selected conve
 
 The board groups desktop tasks by status. Open a card to inspect the timed steps and related retries. New tasks run in submission order with a limit of 24 steps or 15 minutes each. A missing confirmation or an interruption holds the queue for review.
 
-Hide sensitive content before starting. Standard desktop mode reads the main display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Press Escape twice or select Stop to interrupt. Completed operations are not rolled back.
+Hide sensitive content before starting. Standard desktop mode reads the main display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Use Pause to take control and Play to resume. Mouse and keyboard activity no longer pauses the agent. The red square stops the task. The pulsing red circle stops microphone input only. Completed operations are not rolled back.
 
 This independent project does not include OpenAI models or claim matching speed. See [notices](../NOTICE.md) and [license](../LICENSE).

@@ -91,3 +91,38 @@ test('a visible sensitive button cannot be clicked by a planner',async()=>{
   },{mode:'control'},signal)
   assert.equal(res.status,'handoff')
 })
+
+test('clarification resumes on a fresh frame and keeps the same action budget',async()=>{
+  const requests=[], events=[]
+  const steps=[{kind:'ask',question:'哪一种颜色？',options:['蓝色','红色']},{kind:'click',id:1}]
+  const run=await runLocal(async(_,body)=>{
+    assert.ok(body.format.properties.kind.enum.includes('ask'))
+    if(steps.length===1)assert.match(JSON.parse(body.messages[1].content).goal,/蓝色/)
+    return api(steps.shift())()
+  },async req=>{
+    requests.push(req.op)
+    if(req.op==='clarify')return {answer:'蓝色'}
+    if(req.op==='act'){
+      assert.equal(req.frame,'observe')
+      assert.equal(req.actions[0].x,96)
+    }
+    return {mode:'control',frame:req.op,completed:1,width:300,height:150,
+      controls:[{text:req.op==='act'?'Success':'Blue',at:[req.op==='start'?30:96,50]}]}
+  },{goal:'Choose a color',mode:'control',until:'Success',interactive:true,rounds:1,activity:e=>events.push(e)},signal)
+  assert.deepEqual(requests,['start','clarify','observe','act'])
+  assert.equal(run.completed,1)
+  assert.equal(run.status,'matched')
+  assert.equal(events.at(-1).round,2)
+})
+
+test('clarification is local, non-sensitive and cannot repeatedly interrupt the same task',async()=>{
+  for(const [interactive,question,expected] of [[false,'颜色？',0],[true,'验证码是什么？',0],[true,'颜色？',1]]){
+    let asked=0
+    const run=await runLocal(api({kind:'ask',question}),async req=>{
+      if(req.op==='clarify'){asked++;return {answer:'蓝色'}}
+      return {...state,mode:'control'}
+    },{goal:'Choose',mode:'control',interactive},signal)
+    assert.equal(asked,expected)
+    assert.equal(run.status,'blocked')
+  }
+})

@@ -72,7 +72,6 @@ struct SimpleArithmetic {
         "7":kVK_ANSI_Keypad7,"8":kVK_ANSI_Keypad8,"9":kVK_ANSI_Keypad9,".":kVK_ANSI_KeypadDecimal,
         "*":kVK_ANSI_KeypadMultiply,"/":kVK_ANSI_KeypadDivide,"+":kVK_ANSI_KeypadPlus,
         "-":kVK_ANSI_KeypadMinus,"=":kVK_ANSI_KeypadEnter,"C":kVK_Escape]
-    if panel.liveCheck == nil { panel.enableInteraction(control:true) }
     for key in "C"+text+"=" {
         try await panel.check()
         guard app.isActive, !app.isTerminated, let current=focusedWindow(pid), CFEqual(win,current),

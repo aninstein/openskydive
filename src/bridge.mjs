@@ -31,6 +31,15 @@ export class Bridge {
     createInterface({ input: child.stdout }).on('line', line => {
       try {
         const data = JSON.parse(line)
+        if (data.event === 'panel') {
+          this.onPanel?.(data)
+          return
+        }
+        if (data.event === 'panelPaused' || data.event === 'panelResumed') {
+          this.panelPaused = data.event === 'panelPaused'
+          this.pending?.watchdog()
+          return
+        }
         if (data.event && this.onLive && ['video','onset','speech','pause','resume','end'].includes(data.event)) {
           if(data.event==='pause'||data.event==='resume')this.livePaused=data.event==='pause'
           this.onLive(data)
@@ -50,6 +59,12 @@ export class Bridge {
     })
   }
 
+  // Window events remain available while a desktop RPC awaits user input.
+  panel(action, note) {
+    if (!this.ended && !this.stopping && this.child.stdin.writable)
+      this.child.stdin.write(JSON.stringify({op:'panel', mode:action, note})+'\n')
+  }
+
   liveText(text) {
     if(!this.onLive || this.livePaused || this.ended || this.stopping)return false
     this.child.stdin.write(JSON.stringify({op:'liveText',goal:text})+'\n')
@@ -62,10 +77,17 @@ export class Bridge {
     if (this.pending) throw new Error('上一项操作尚未结束')
     const cancel = () => this.stop()
     signal.addEventListener('abort', cancel, { once: true })
-    const timer = setTimeout(cancel, 185000)
+    // A user pause can outlast an individual RPC. Keep the job-wide
+    // cancellation signal, and restart the RPC timer on explicit resume.
+    let timer
+    const watchdog = () => {
+      clearTimeout(timer)
+      if (!this.panelPaused) timer = setTimeout(cancel, 185000)
+    }
+    watchdog()
     try {
       return await new Promise((resolve, reject) => {
-        this.pending = { resolve, reject, partial }
+        this.pending = { resolve, reject, partial, watchdog }
         this.child.stdin.write(JSON.stringify(request) + '\n')
       })
     } finally {

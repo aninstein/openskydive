@@ -8,7 +8,7 @@ enum Doubao {
     static let keys = URL(string:"https://console.volcengine.com/speech/new/setting/apikeys?ResourceID=volc.seedicl.default&projectName=default")!
     private static let query: JSON = [
         kSecClass as String:kSecClassGenericPassword,
-        kSecAttrService as String:"io.github.aninstein.openskydive.personal.voice",
+        kSecAttrService as String:personalBundle + ".voice",
         kSecAttrAccount as String:"volcengine"
     ]
 

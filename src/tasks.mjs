@@ -44,12 +44,12 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  startLive(model) {
+  startLive(model,sessionId) {
     if (this.active || this.held || this.jobs.some(j=>j.state==='queued'))throw Error('请先结束当前桌面任务')
-    return this.add({goal:'实时协作',mode:'control',kind:'conversation',model},null,null,true)
+    return this.add({goal:'实时协作',mode:'control',kind:'conversation',model,sessionId},null,null,true)
   }
 
-  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent, execution, duplex=false) {
+  add({ goal, shortcut, sessionId, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent, execution, duplex=false) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','read','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
@@ -57,6 +57,7 @@ export class TaskQueue {
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
     const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
+    if(sessionId)job.sessionId=sessionId
     if(duplex)job.duplex=true
     if(execution)job.execution=execution
     const plan=direct({...job,shortcut})
@@ -137,6 +138,7 @@ export class TaskQueue {
       } finally {
         // Wait for the helper to release the desktop before the next job starts.
         if (job.state !== 'done' && this.jobs.some(j=>j.state==='queued')) this.held = true
+        delete job.context
         record(job,job.state)
         this.active = undefined
         this.save()

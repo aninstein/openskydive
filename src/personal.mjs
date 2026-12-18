@@ -273,6 +273,7 @@ export class Personal {
     else if (cmd.op === 'ask') {
       if (!text || text.length > 1500) return this.send('', '请将问题控制在 1500 字符以内。')
       const scope = [
+        ...(this.sessionId ? [this.sessionId] : []),
         cmd.remote?.fingerprint ?? 'local',
         ...(cmd.scope && cmd.scope !== '个人' ? [cmd.scope] : []),
       ].join('/')
@@ -311,7 +312,7 @@ export class Personal {
       )
       insert.run('user', text, null, scope)
       const execute=goal=>{
-        const action=this.desktop(goal,cmd)
+        const action=this.desktop(goal,cmd,this.sessionId ? input : undefined)
         if(action.id)this.pending.set(action.id,scope)
         else insert.run('notice',action.error||'桌面操作未启动',null,scope)
       }
@@ -320,7 +321,7 @@ export class Personal {
         if(this.closed)return
         if(turn.stop)return this.send()
       }
-      if(this.desktop && explicitDesktop(turn.text)) {
+      if(this.desktop && !this.hosted && explicitDesktop(turn.text)) {
         execute(turn.text)
         return this.send()
       }
@@ -334,10 +335,11 @@ export class Personal {
             generate,
             () =>
               this.jobs().filter(
-                (job) => (job.remote?.fingerprint ?? 'local') === (cmd.remote?.fingerprint ?? 'local'),
+                (job) => (!this.sessionId || job.sessionId===this.sessionId) && (job.remote?.fingerprint ?? 'local') === (cmd.remote?.fingerprint ?? 'local'),
               ),
             (s) => { if(this.active===control)this.send(s) },
           ),
+          input,
         )
         signal.throwIfAborted()
         if(result.desktop && this.desktop && !/[?？]|^(?:如何|怎样|怎么|为什么|别|不要|如果|假如)|(?:吗|呢|的方法|的原因|的原理)[。！]?$/u.test(turn.text))execute(turn.text)
@@ -349,13 +351,13 @@ export class Personal {
           ? '已停止'
           : signal.aborted
             ? '等待模型超时'
-            : /^API \d+$/.test(err.message)
+            : this.failure || (/^API \d+$/.test(err.message)
               ? err.message
-              : '模型未能完成回答，请检查模型或重试。'
+              : '模型未能完成回答，请检查模型或重试。')
         insert.run('notice', info, null, scope)
       } finally {
         if(this.active===control)this.active = null
-        if (!this.closed)
+        if (!this.closed && !this.sessionId)
           this.db.exec('DELETE FROM chat WHERE id NOT IN (SELECT id FROM chat ORDER BY id DESC LIMIT 60)')
       }
     }

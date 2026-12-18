@@ -31,6 +31,7 @@ import AppKit
     try LiveScreen.selfTest(screen)
     guard SimpleArithmetic("100*100")?.answer=="10000", SimpleArithmetic("2/0")==nil,
           SimpleArithmetic("2+3;open")==nil, SimpleArithmetic("12.5-1")?.answer=="11.5" else {throw Failure("calculator")}
+    try testEdgeGlow()
     let dialog=AssistantModel()
     var spoken=[String]()
     dialog.chatOutput={ if let text=$0["text"] as? String {spoken.append(text)} }
@@ -57,12 +58,6 @@ import AppKit
           !activity.quiet(at:0.85), activity.quiet(at:1.1) else { throw Failure("speech onset or endpoint") }
     var seen = SeenCommands()
     guard seen.take("abc"), !seen.take("abc") else { throw Failure("duplicate command") }
-    var input = InputArbiter(tolerance:.assistive)
-    guard input.observe(.init(kind:.keyDown,userData:eventTag,time:1),agentBusy:true) == .ignore,
-          input.observe(.init(kind:.mouseMove,time:2,x:0,y:0),agentBusy:true) == .ignore,
-          input.observe(.init(kind:.mouseMove,time:2.1,x:3,y:2),agentBusy:true) == .ignore,
-          input.observe(.init(kind:.mouseMove,time:2.2,x:60,y:2),agentBusy:true) == .interrupt,
-          input.observe(.init(kind:.keyDown,time:3),agentBusy:true) == .interrupt else { throw Failure("takeover") }
     let element = ElementSnapshot(role:"AXButton",name:"Next",frame:[5,5,40,20],enabled:true,pid:12)
     var moved = element
     moved.frame[0] += 40
@@ -96,12 +91,76 @@ import AppKit
     let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
     guard !submitted.panel.styleMask.contains(.titled),submitted.panel.canBecomeKey,
           submitted.panel.isMovableByWindowBackground else {throw Failure("unexpected progress panel chrome")}
-    guard submitted.approved, submitted.review.state == .off, submitted.primary.title == "暂停",submitted.task.isHidden,
-          !submitted.panel.isVisible else {throw Failure("direct run should not require confirmation")}
-    submitted.toggle()
-    guard submitted.paused else {throw Failure("direct run must still pause")}
+    let compact=submitted.panel.frame
+    let actions=[submitted.details,submitted.speak,submitted.primary]
+    guard submitted.approved, !submitted.started, submitted.review.state == .off, submitted.task.isHidden,
+          !submitted.panel.isVisible, submitted.status.isHidden, !submitted.headline.isHidden, compact.width==336, compact.height==80,
+          !submitted.animatingLogo, submitted.fold.image != nil,
+          submitted.stop.isHidden, submitted.primary.toolTip=="运行",
+          actions.allSatisfy({$0.image != nil && $0.title.isEmpty && !$0.isHidden && $0.isEnabled})
+    else {throw Failure("unexpected compact controls \(compact)")}
+    func buttonPosition(_ button:NSButton)->CGFloat {
+        submitted.panel.frame.minX+button.convert(.zero as NSPoint,to:nil).x
+    }
+    let fixedPositions=actions.map(buttonPosition)
+    submitted.expand()
+    guard !submitted.status.isHidden, submitted.panel.frame.height==104, submitted.panel.frame.maxY==compact.maxY,
+          actions.map(buttonPosition)==fixedPositions else {throw Failure("expand panel")}
+    submitted.expand()
+    guard submitted.panel.frame.size==compact.size else {throw Failure("collapse panel")}
+    submitted.setRecording(true)
+    guard submitted.speak.contentTintColor == .systemRed, submitted.speak.toolTip=="停止收音",
+          !submitted.started, submitted.stop.isHidden, submitted.panel.frame.size==compact.size
+    else {throw Failure("microphone state")}
+    submitted.primary.performClick(nil)
+    let running=submitted.panel.frame
+    guard submitted.started, submitted.animatingLogo, !submitted.paused, !submitted.stop.isHidden,
+          submitted.primary.toolTip=="暂停", submitted.stop.toolTip=="停止任务",
+          running==compact,actions.map(buttonPosition)==fixedPositions
+    else {throw Failure("run panel \(running)")}
+    submitted.startRunning()
+    submitted.setRecording(false)
+    guard !submitted.paused, submitted.panel.frame==running, submitted.speak.toolTip=="语音纠正"
+    else {throw Failure("stopping the microphone changed the task")}
+    submitted.primary.performClick(nil)
+    guard submitted.paused, !submitted.animatingLogo, submitted.generation==1, submitted.primary.toolTip=="继续",
+          submitted.page == .correction, !submitted.edit.isHidden, !submitted.stop.isHidden else {throw Failure("manual pause")}
+    submitted.primary.performClick(nil)
+    guard !submitted.paused, submitted.animatingLogo, submitted.feedback==nil, submitted.primary.toolTip=="暂停",
+          submitted.panel.frame==running else {throw Failure("resume must preserve goal")}
+    let phone=Controls.size(in:NSRect(x:0,y:0,width:1440,height:900),detail:true,dynamic:true)
+    guard phone==NSSize(width:338,height:600) else { throw Failure("phone ratio") }
+    submitted.activity("重新定位",completed:2,round:4,final:false)
+    submitted.fold.performClick(nil)
+    guard submitted.status.stringValue=="第 4 轮 · 第 3 步 · 重新定位",
+          submitted.headline.stringValue=="测试" else {throw Failure("progress row")}
+    submitted.lesson("选择搜索框")
+    guard submitted.page == .lesson, submitted.panel.frame.height>104 else { throw Failure("automatic expansion") }
+    submitted.expand()
+    guard submitted.page == nil, submitted.pending == .lesson, !submitted.status.isHidden else {throw Failure("pending request")}
+    submitted.revealDetail()
+    submitted.applyPage()
+    guard submitted.lessonNext, submitted.page == nil, submitted.expanded,
+          submitted.panel.frame.height==104 else {throw Failure("return to detail view")}
+    submitted.settings()
+    guard submitted.page == .settings else { throw Failure("settings") }
+    submitted.applyPage()
+    guard submitted.expanded, submitted.page == nil else {throw Failure("settings return")}
+    if Bundle.main.resourceURL.map({ FileManager.default.fileExists(atPath:$0.appendingPathComponent("Brand/light.json").path) }) == true {
+        for dark in [false,true] {
+            let start = Brand.frame(dark:dark,elapsed:0)
+            let folded = Brand.frame(dark:dark,elapsed:0.95)
+            let reopened = Brand.frame(dark:dark,elapsed:1.7)
+            guard start !== folded, folded !== reopened,
+                  start === Brand.frame(dark:dark,elapsed:3.8) else {throw Failure("canopy motion")}
+        }
+    }
+    var ended=false
+    submitted.onEnd={ended=true}
+    submitted.stop.performClick(nil)
+    guard ended else {throw Failure("stop control")}
     let bar = Controls(goal: "标出保存按钮", control: true, image: true, local: true, screen: NSScreen.screens.first!, visible: false)
-    guard bar.panel.frame.width >= 380, bar.panel.frame.height >= 110, bar.panel.frame.height < 500,
+    guard bar.page == .launch, bar.panel.frame.height > 104, !bar.task.isHidden,
           !bar.approved, bar.review.state == .on else { throw Failure("Unexpected panel: \(bar.panel.frame)") }
     bar.toggle()
     guard bar.approved else { throw Failure("panel consent failed") }
@@ -146,4 +205,41 @@ private func testOnlineAndVoice() throws {
     guard try OnlineProfile.response(data,status:200) == "ok",
           (try? OnlineProfile.response(data,status:401)) == nil,
           (try? OnlineProfile.response(Data(),status:200)) == nil else { throw Failure("response validation") }
+}
+
+@MainActor private func testEdgeGlow() throws {
+    let model = AssistantModel()
+    let glow = EdgeGlow()
+    glow.update(enabled:false,busy:true)
+    glow.update(enabled:true,busy:false)
+    guard glow.windows.isEmpty, !model.edgeGlowBusy else { throw Failure("idle edge glow") }
+    model.listening = true
+    guard !model.edgeGlowBusy else { throw Failure("edge glow during passive listening") }
+    model.personal.status = "正在思考"
+    guard model.edgeGlowBusy else { throw Failure("missing thinking glow") }
+    model.personal.status = ""
+    func job(_ duplex:Bool) throws -> Job {
+        let fields:JSON = ["id":"check","goal":"查看","model":"","kind":"conversation","mode":"control",
+                           "until":"","state":"running","result":"","duplex":duplex,"limit":96,"completed":0,"created":0]
+        return try JSONDecoder().decode(Job.self, from:JSONSerialization.data(withJSONObject:fields))
+    }
+    model.data.jobs = [try job(false)]
+    guard model.edgeGlowBusy else { throw Failure("missing execution glow") }
+    model.panelPaused = true
+    guard !model.edgeGlowBusy else { throw Failure("edge glow on pause") }
+    model.panelPaused = false
+    model.panelWaiting = true
+    guard !model.edgeGlowBusy else { throw Failure("edge glow awaiting user") }
+    model.panelWaiting = false
+    model.data.jobs = [try job(true)]
+    guard !model.edgeGlowBusy else { throw Failure("edge glow on idle duplex") }
+    model.panelJob = "check"
+    guard model.edgeGlowBusy else { throw Failure("missing live turn glow") }
+    model.data.jobs = []
+    guard !model.edgeGlowBusy else { throw Failure("edge glow after task") }
+    for reduced in [false,true] {
+        let ring = EdgeGlow.ring(in:CGRect(x:0,y:0,width:1440,height:900),scale:2,reduced:reduced)
+        guard ring.mask?.sublayers?.count == 4,
+              (ring.animation(forKey:"edgeFlow") == nil) == reduced else { throw Failure("edge glow motion") }
+    }
 }

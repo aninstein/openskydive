@@ -11,13 +11,10 @@ import AppKit
         show(label)
         let start=ProcessInfo.processInfo.systemUptime
         var typed=0.0, clicked=false, moved=false
-        let button=NSButton(title:"下一步",target:self,action:#selector(advanceLesson))
-        let row=primary.superview as? NSStackView
-        row?.insertArrangedSubview(button,at:1)
-        button.isHidden=demo
+        if !demo { lesson(label); moveAside(point) }
+        let startedGeneration=generation
         lessonNext=false
-        coaching=true
-        let monitor=NSEvent.addGlobalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.scrollWheel]) { [weak self] event in
+        let monitor=demo ? nil : NSEvent.addGlobalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.scrollWheel]) { [weak self] event in
             guard self?.paused==false, let cg=event.cgEvent, cg.getIntegerValueField(.eventSourceUserData) != eventTag else {return}
             if event.type == .scrollWheel { moved=true; return }
             if event.type == .keyDown && input {typed=ProcessInfo.processInfo.systemUptime}
@@ -28,15 +25,15 @@ import AppKit
             }
         }
         defer {
-            coaching=false
             if let monitor { NSEvent.removeMonitor(monitor) }
-            button.removeFromSuperview()
+            if !demo {lesson(nil)}
             if !previewed {clearAnnotation()}
             if !clicked && !previewed {pointer.hide()}
         }
         while true {
             try await Task.sleep(for:.milliseconds(75))
             try await check()
+            if startedGeneration != generation {return "changed"}
             let now=ProcessInfo.processInfo.systemUptime
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier==owner,!secureInput(owner) else {return "changed"}
             if lessonNext {return "next"}
@@ -52,5 +49,4 @@ import AppKit
             if now-start>120 {return "timeout"}
         }
     }
-    @objc func advanceLesson(){lessonNext=true}
 }

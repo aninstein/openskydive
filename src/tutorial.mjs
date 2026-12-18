@@ -95,7 +95,7 @@ export async function tutorial(api,send,job,lesson,signal,turn,progress,trace,ca
     if(click && sameAction(lastClick,identity(click,state)))return result('repeat-blocked')
     update(explanation)
     trace('act',{step:completed+1,action:'mark'})
-    const shown=await send({op:'coach',frame:state.frame,mode:click?'demo':kind,note:explanation,actions:[mark]})
+    const shown=await send({op:'coach',step:completed,frame:state.frame,mode:click?'demo':kind,note:explanation,actions:[mark]})
     if(shown.status==='timeout')return result('timeout')
     if(shown.status==='changed'){
       if(++refreshes>4)return result('unstable')

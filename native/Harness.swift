@@ -19,6 +19,7 @@ struct LibraryState: Decodable {
   var models: [ModelChoice] = []
   var plugins: [Plugin] = []
   var busy = "", message = "", vision = ""
+  var catalogWarning: String?
   var running = false
   var canRestore = false
 }
@@ -51,7 +52,7 @@ struct SideMenu: View {
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 6) {
         if !model.compact {
-          Logo(size: 26)
+          Logo(size: 26, running:model.taskAnimating)
           Text("OpenSkydive").font(.system(size: 16, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.85)
           Spacer(minLength: 0)
@@ -62,21 +63,25 @@ struct SideMenu: View {
             .frame(width: 30, height: 30).contentShape(Rectangle())
         }.help(screenTitle + "  ⌃⌘F").accessibilityLabel(screenTitle)
       }.padding(.leading, 8).padding(.bottom, 16)
-      nav("chat", "对话", "bubble.left")
+      if isPersonalApp { nav("chat", "对话", "bubble.left") }
       nav("tasks", "任务看板", "rectangle.split.3x1")
-      nav("models", "模型", "cube")
-      if !model.compact {
-        Text("Harness").font(.system(size: 12, weight: .medium)).foregroundStyle(faded).padding(
-          .leading, 12
-        ).padding(.top, 19).padding(.bottom, 4)
+      nav("models", isPersonalApp ? "模型" : "本机模型", "cube")
+      if isPersonalApp {
+        if !model.compact {
+          Text("Harness").font(.system(size: 12, weight: .medium)).foregroundStyle(faded).padding(
+            .leading, 12
+          ).padding(.top, 19).padding(.bottom, 4)
+        } else {
+          Divider().padding(.vertical, 9)
+        }
+        nav("memory", "记忆与经验", "book")
+        nav("skills", "技能", "sparkles")
+        nav("plugins", "插件", "puzzlepiece.extension")
+        nav("env", "环境", "desktopcomputer")
+        nav("keys", "密钥与账号", "key")
       } else {
-        Divider().padding(.vertical, 9)
+        nav("settings", "设置", "gearshape")
       }
-      nav("memory", "记忆与经验", "book")
-      nav("skills", "技能", "sparkles")
-      nav("plugins", "插件", "puzzlepiece.extension")
-      nav("env", "环境", "desktopcomputer")
-      nav("keys", "密钥与账号", "key")
       Spacer()
       if !model.compact, !model.library.busy.isEmpty {
         HStack {
@@ -88,19 +93,21 @@ struct SideMenu: View {
         Text(j.goal).lineLimit(2).padding(.horizontal, 12)
         Text(j.trace?.last?.title ?? "执行中").foregroundStyle(lime).padding(.horizontal, 12)
       }
-      nav("settings", "设置", "gearshape")
-      Button {
-        NSApp.terminate(nil)
-      } label: {
-        HStack(spacing: 11) {
-          Image(systemName: "power").frame(width: 19)
-          if !model.compact { Text("退出 OpenSkydive") }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
-          .foregroundStyle(hoveringQuit ? Color.primary : faded)
-          .background(hoveringQuit ? rule : .clear, in: RoundedRectangle(cornerRadius: 8))
-          .contentShape(Rectangle())
-      }.onHover { hoveringQuit = $0 }
-        .help("退出 OpenSkydive  ⌘Q").accessibilityLabel("退出 OpenSkydive")
+      if isPersonalApp {
+        nav("settings", "设置", "gearshape")
+        Button {
+          NSApp.terminate(nil)
+        } label: {
+          HStack(spacing: 11) {
+            Image(systemName: "power").frame(width: 19)
+            if !model.compact { Text("退出 OpenSkydive") }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
+            .foregroundStyle(hoveringQuit ? Color.primary : faded)
+            .background(hoveringQuit ? rule : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }.onHover { hoveringQuit = $0 }
+          .help("退出 OpenSkydive  ⌘Q").accessibilityLabel("退出 OpenSkydive")
+      }
     }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, 20)
       .frame(width: model.compact ? 70 : 208).background(rail)
   }
@@ -139,7 +146,7 @@ struct HarnessView: View {
   private var state: LibraryState { model.library }
   private var heading: String {
     [
-      "models": "模型市场", "settings": "设置", "memory": "记忆与经验", "skills": "技能", "plugins": "插件",
+      "models": isPersonalApp ? "模型市场" : "本机模型", "settings": "设置", "memory": "记忆与经验", "skills": "技能", "plugins": "插件",
       "env": "环境", "keys": "密钥与账号",
     ][model.section] ?? "Harness"
   }
@@ -155,20 +162,26 @@ struct HarnessView: View {
           Button("导入技能") { model.draft = Draft(text: "", external: true) }.buttonStyle(
             .borderedProminent)
         }
-        if model.section == "models" { Button("配置在线 API") { model.settings = true } }
+        if model.section == "models" {
+          TextField("搜索模型", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 245)
+          Button("配置在线 API") { model.voice.cancel(); model.settings = true }
+        }
       }
-      if ["models", "skills", "memory"].contains(model.section) {
+      if ["skills", "memory"].contains(model.section) {
         TextField("搜索" + heading, text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 340)
       }
-      if !state.busy.isEmpty {
+      if model.section == "models", let warning = state.catalogWarning {
+        Label(warning, systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+      }
+      if model.section != "settings" && !state.busy.isEmpty {
         HStack {
           ProgressView().controlSize(.small)
           Text(state.busy)
           Spacer()
-          if !state.busy.contains("DSH") { Button("暂停下载") { model.emit("modelStop") } }
+          if !state.busy.contains("DSH") { Button("停止") { model.emit("modelStop") } }
         }
       }
-      if !state.message.isEmpty {
+      if model.section != "settings" && !state.message.isEmpty {
         HStack {
           Text(state.message)
           Spacer()
@@ -264,81 +277,144 @@ struct HarnessView: View {
       Text(desc).font(.system(size: 12)).foregroundStyle(faded).textSelection(.enabled)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
+  private func setting<Control: View>(_ icon: String, _ name: String, _ detail: String,
+                                       @ViewBuilder control: () -> Control) -> some View {
+    HStack(spacing: 14) {
+      Image(systemName: icon).font(.system(size: 16)).foregroundStyle(lime).frame(width: 22)
+      title(name, detail)
+      control()
+    }.padding(.horizontal, 18).padding(.vertical, 16)
+  }
+
   var settings: some View {
-    Group {
-      HStack {
-        title("语音", "本机听写和朗读 · 可分别接入豆包识别及合成")
-        Button("语音设置") { model.speechSettings = true }
-      }
-      Divider()
-      HStack {
-        title("权限", "检查本机语音、屏幕录制与辅助功能")
-        Button("权限检查") { model.permissions = true }
-      }
-      Divider()
-      HStack {
-        title("桌面浮窗", "可拖动，空闲 8 秒后收起。按 ⌃⌥空格打开助理。")
-        Button(model.miniVisible ? "关闭浮窗" : "显示浮窗") {
-          model.miniVisible ? model.dismissMini() : model.revealMini()
+    VStack(alignment: .leading, spacing: 12) {
+      Text("桌面显示").font(.headline)
+      VStack(spacing: 0) {
+        setting("rectangle.on.rectangle", "桌面浮窗", "在其他窗口上方显示，可拖动调整位置。") {
+          Toggle("桌面浮窗", isOn: Binding(
+            get: { model.miniVisible },
+            set: { if $0 { model.revealMini() } else { model.dismissMini() } }
+          )).toggleStyle(.switch).labelsHidden().accessibilityLabel("桌面浮窗")
         }
-      }
-      Divider()
-      HStack {
-        title("本机数据", "对话、任务、技能和环境。备份前请先退出应用。")
-        Button("在 Finder 中查看") {
-          NSWorkspace.shared.open(
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-              "Library/Application Support/OpenSkydive/Personal"))
+        Divider().padding(.leading, 54)
+        setting("rectangle.inset.filled", "屏幕边缘跑马灯", "任务运行时沿屏幕边缘显示流光，暂停或等待输入时淡出。") {
+          Toggle("屏幕边缘跑马灯", isOn: $model.edgeGlowEnabled)
+            .toggleStyle(.switch).labelsHidden().accessibilityLabel("屏幕边缘跑马灯")
         }
-      }
-      Divider()
-      title(
-        "OpenSkydive " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
-        "Apple Silicon · 原生桌面助理")
-      Link("项目与更新 ↗", destination: URL(string: "https://github.com/aninstein/openskydive")!)
+      }.background(rail, in: RoundedRectangle(cornerRadius: 12))
+      Text("权限与数据").font(.headline).padding(.top, 12)
+      VStack(spacing: 0) {
+        setting("lock.shield", "系统权限", "检查屏幕录制、辅助功能、麦克风与语音识别权限。") {
+          Button("权限检查") { model.permissions = true }
+        }
+        if isPersonalApp {
+          Divider().padding(.leading, 54)
+          setting("waveform", "语音", "设置听写和朗读服务。") {
+            Button("语音设置") { model.speechSettings = true }
+          }
+        }
+        Divider().padding(.leading, 54)
+        setting("folder", "本机数据", isPersonalApp ? "对话、任务、技能和环境。备份前请先退出应用。" : "查看本机模型偏好和任务看板记录。") {
+          Button("在 Finder 中查看") {
+            NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser
+              .appendingPathComponent("Library/Application Support/" + (isPersonalApp ? personalFolder : "dsh-openskydive")))
+          }
+        }
+      }.background(rail, in: RoundedRectangle(cornerRadius: 12))
+      HStack {
+        Text("OpenSkydive " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
+          .foregroundStyle(faded)
+        Spacer()
+        Link("项目与更新 ↗", destination: URL(string: "https://github.com/aninstein/openskydive")!)
+      }.font(.callout).padding(.top, 8)
     }
   }
-  var models: some View {
-    Group {
-      title(
-        "当前分工",
-        "对话 · " + (model.online?.model ?? model.data.model) + "     桌面视觉 · "
-          + (model.online?.model ?? state.vision))
-      if model.online != nil { Button("切回本机") { model.online = nil } }
-      Text("下载完成后自动校验并试推理。暂停后再次点下载可复用已完成的分层。").foregroundStyle(faded)
-      ForEach(state.models.filter { matches($0.name) }) { item in
-        Divider()
-        HStack(spacing: 10) {
-          Image(systemName: item.vision == true ? "eye" : "text.bubble").foregroundStyle(lime)
-            .frame(width: 26)
-          title(
-            item.name,
-            item.size + " · " + (item.vision == true ? "看图、对话" : "文本对话") + " · "
-              + (item.ready ? "已安装" : "可下载"))
-          if item.ready {
-            Button(model.data.model == item.id && model.online == nil ? "当前对话" : "用于对话") {
-              model.emit("select", id: item.id)
-              model.online = nil
-            }
-            if item.vision == true {
-              Button(item.id == state.vision ? "当前视觉" : "用于视觉") {
-                model.emit("modelVision", id: item.id)
-                model.online = nil
-              }
-            }
-            Button {
-              remove = item
-            } label: {
-              Image(systemName: "trash")
-            }.help("删除模型")
-          } else {
-            Button("下载") { model.emit("modelInstall", id: item.id) }
-          }
-          Link(destination: URL(string: "https://ollama.com/library/" + item.id)!) {
-            Image(systemName: "arrow.up.right")
-          }.help("查看来源与许可")
-        }.disabled(!state.busy.isEmpty)
+
+  @ViewBuilder func modelRow(_ item: ModelChoice) -> some View {
+    HStack(spacing:14) {
+      Image(systemName: item.ready ? "checkmark.circle.fill" : "arrow.down.circle")
+        .font(.system(size:20)).foregroundStyle(item.ready ? lime : faded).frame(width:25)
+      VStack(alignment:.leading,spacing:5) {
+        Text(item.name).font(.system(size:15,weight:.medium))
+        Text(item.size + " · " + (item.backend ?? (item.vision == true ? "本机视觉" : "本机对话")))
+          .foregroundStyle(faded).font(.callout)
+        if let bench=item.bench {
+          Text(bench).foregroundStyle(faded).font(.caption).monospacedDigit()
+        }
       }
+      Spacer()
+      if item.ready {
+        if item.weightsOnly == true {
+          Text("仅权重").font(.caption).foregroundStyle(faded)
+          if let path = item.path {
+            Button("查看权重") {NSWorkspace.shared.open(URL(fileURLWithPath:path))}
+          }
+        } else {
+          if isPersonalApp {
+            Button(model.data.model == item.id && model.online == nil ? "当前对话" : "用于对话") {
+              model.emit("select", id:item.id); model.online=nil
+            }
+          }
+          if item.vision == true {
+            Button(state.vision == item.id && (isPersonalApp || model.online == nil) ? "当前视觉" : "用于视觉") {
+              model.emit(isPersonalApp ? "modelVision" : "select",id:item.id)
+              model.online=nil
+            }
+          }
+        }
+        Button("校验") { model.emit("modelVerify",id:item.id) }
+        if isPersonalApp {
+          Button { remove=item } label: { Image(systemName:"trash") }.help("删除模型")
+        }
+      } else {
+        Button(item.weightsOnly == true ? "下载权重" : "安装") { model.emit("modelInstall",id:item.id) }
+      }
+      Link(destination:URL(string:item.repo.map{"https://huggingface.co/"+$0} ?? "https://ollama.com/library/"+item.id)!) {
+        Image(systemName:"arrow.up.right")
+      }.help("查看来源与许可")
+    }.disabled(!state.busy.isEmpty)
+  }
+  var models: some View {
+    let filtered=state.models.filter { matches($0.name+" "+$0.id) }
+    let installed=filtered.filter{$0.ready}
+    let available=filtered.filter{!$0.ready}
+    return VStack(alignment:.leading,spacing:14) {
+      if isPersonalApp {
+        title("当前分工","对话 · " + (model.online?.model ?? model.data.model) + "     桌面视觉 · " + state.vision)
+      } else if let remote = model.online {
+        title(remote.provider.rawValue + " · " + remote.model, remote.images ? "发送文字与整屏截图" : "仅发送屏幕文字")
+      }
+      if model.online != nil { Button("切回本机模型") { model.online = nil } }
+      HStack {
+        Text("已安装 · "+String(installed.count)).font(.headline)
+        Spacer()
+        Text("切换仅影响新任务").font(.caption).foregroundStyle(faded)
+      }
+      if installed.isEmpty {Text("暂无匹配的已安装模型").foregroundStyle(faded)}
+      ForEach(installed) { m in modelRow(m);Divider() }
+      HStack {
+        Text("可安装 · "+String(available.count)).font(.headline)
+        Spacer()
+        if available.contains(where: { $0.bench != nil }) {
+          Link("查看基准 ↗",destination:URL(string:"https://openskydive.ai/benchmarks/")!).font(.callout)
+        }
+      }.padding(.top, 8)
+      if available.isEmpty { Text("暂无匹配的可安装模型").foregroundStyle(faded) }
+      if let starter=available.first(where:{$0.id=="qwen3-vl:4b-instruct"}) {
+        HStack {
+          Text("默认使用千问 4B，其他模型按需下载。")
+          Spacer()
+          Button("安装千问 4B"){ model.emit("modelInstall",id:starter.id) }
+            .buttonStyle(.borderedProminent).disabled(!state.busy.isEmpty)
+        }
+      }
+      if available.contains(where: { $0.bench != nil }) {
+        Text("静态点击 · 720p · 19 个目标 · RTX PRO 6000").font(.caption).foregroundStyle(faded)
+      }
+      if available.contains(where: { $0.weightsOnly == true }) {
+        Text("标为「下载权重」的模型可校验、导出，暂不能直接驱动桌面。").font(.callout).foregroundStyle(faded)
+      }
+      ForEach(available) { m in modelRow(m);Divider() }
     }
   }
   var memories: some View {

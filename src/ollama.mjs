@@ -18,7 +18,7 @@ const digest = 'db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed
 const previous = join(homedir(), 'Library/Caches/dsh-spacedive')
 const bundled = import.meta.url.endsWith('/Contents/Resources/src/ollama.mjs')
 const resources=fileURLToPath(new URL('../',import.meta.url))
-const cache = bundled ? join(homedir(),'Library/Caches/OpenSkydive/Personal') : existsSync(join(previous, 'ollama-' + version, 'ollama'))
+const cache = bundled ? join(homedir(),'Library/Caches/OpenSkydive',existsSync(join(resources,'desktop-build'))?'Desktop':'Personal') : existsSync(join(previous, 'ollama-' + version, 'ollama'))
   ? previous : join(homedir(), 'Library/Caches/dsh-openskydive')
 export const directory = join(bundled && existsSync(join(resources,'ollama-'+version)) ? resources : cache, 'ollama-' + version)
 const binary = join(directory, 'ollama')

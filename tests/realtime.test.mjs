@@ -128,3 +128,49 @@ test('a partial input followed by resume cannot repeat the typed prefix',async()
   assert.equal(result.status,'interrupted')
   assert.equal(inputs,1)
 })
+
+test('manual pause signals do not consume the in-flight RPC or forge a correction',async t=>{
+  const proc=`
+    process.stdin.once('data',()=>{
+      const send=v=>console.log(JSON.stringify(v))
+      send({event:'panelPaused'})
+      send({event:'takeover'})
+      setTimeout(()=>{
+        send({event:'panelResumed'})
+        send({frame:'fresh',stale:true,completed:0})
+      },25)
+    })
+  `
+  const bridge=new Bridge(process.execPath,['-e',proc])
+  t.after(()=>bridge.stop())
+  const old=bridge.turn.signal
+  const reply=await bridge.send({op:'observe'},AbortSignal.timeout(5000))
+  assert.equal(old.aborted,true)
+  assert.equal(bridge.panelPaused,false)
+  assert.equal(bridge.turn.signal.aborted,false)
+  assert.deepEqual(reply,{frame:'fresh',stale:true,completed:0})
+})
+
+test('window controls reach a helper waiting for clarification without consuming its reply',async t=>{
+  const proc=`
+    const send=v=>console.log(JSON.stringify(v))
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const req=JSON.parse(line)
+      if(req.op==='clarify'){
+        send({event:'panelPaused'})
+        send({event:'panel',mode:'state',question:true})
+      }else if(req.op==='panel' && req.mode==='answer'){
+        send({event:'panelResumed'})
+        send({answer:req.note})
+      }
+    })
+  `
+  const bridge=new Bridge(process.execPath,['-e',proc])
+  t.after(()=>bridge.stop())
+  bridge.onPanel=panel=>{
+    if(panel.question && bridge.panelPaused)bridge.panel('answer','蓝色')
+  }
+  const reply=await bridge.send({op:'clarify'},AbortSignal.timeout(5000))
+  assert.deepEqual(reply,{answer:'蓝色'})
+  assert.equal(bridge.panelPaused,false)
+})

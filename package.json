@@ -21,12 +21,15 @@
     "native/Info.plist",
     "native/Freefall",
     "docs/Spacedive-LICENSE",
+    "docs/EdgeGlow-LICENSE",
     "docs/guide.md",
+    "docs/cli.md",
     "docs/media/permissions.gif",
     "docs/media/running-task.png",
     "NOTICE.md",
     "ui",
-    "dist/client.js"
+    "dist/client.js",
+    "skills"
   ],
   "exports": {
     ".": "./src/index.mjs",
@@ -68,5 +71,8 @@
   "devDependencies": {
     "esbuild": "0.28.2"
   },
-  "private": true
+  "private": true,
+  "bin": {
+    "openskydive": "src/cli.mjs"
+  }
 }

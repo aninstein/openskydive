@@ -1,0 +1,120 @@
+// The catalog determines presentation and order. File paths, hashes and installation
+// state come from the local backend, never from a downloaded catalog.
+import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { copyFileSync, constants, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { weightInfo } from './weights.mjs'
+import bundled from './model-catalog.json' with { type: 'json' }
+
+const seed = fileURLToPath(new URL('./model-catalog.json', import.meta.url))
+const folder = join(homedir(), 'Library/Application Support/OpenSkydive')
+export const catalogPath = join(folder, 'model-catalog.json')
+const records = join(folder, 'installed-models.json')
+export const defaultModel = 'qwen3-vl:4b-instruct'
+export function createCatalog() {
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  try {
+    copyFileSync(seed, catalogPath, constants.COPYFILE_EXCL)
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err
+  }
+  return catalogPath
+}
+
+const ordinaryTag = /^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$/i
+export function parseCatalog(data) {
+  if (data?.version !== 1 || !Array.isArray(data.models) || data.models.length > 500)
+    throw Error('模型目录版本或格式不支持')
+  const ids = new Set()
+  return data.models.map((row) => {
+    const { id, name, size, kind, bench, backend, desktopOnly = false } = row ?? {}
+    const valid = (s) => typeof s === 'string' && s.trim() && s.length <= 160 && !/[\x00-\x1f]/.test(s)
+    if (
+      ![id, name, size].every(valid) ||
+      ids.has(id) ||
+      typeof desktopOnly !== 'boolean' ||
+      (bench !== undefined && !valid(bench)) ||
+      (backend !== undefined && !valid(backend))
+    )
+      throw Error('模型字段无效或 ID 重复')
+    ids.add(id)
+    const original = bundled.models.find((m) => m.id === id)
+    if (original && original.kind !== kind) throw Error('不能改变已有模型的用途')
+    const common = { id, name, size, desktopOnly, ...(bench && { bench }), ...(backend && { backend }) }
+    if (kind === 'weights') {
+      const manifest = weightInfo(id)
+      if (!manifest) throw Error('缺少对应的权重校验清单')
+      return { ...common, vision: true, weightsOnly: true, repo: manifest.repo, revision: manifest.revision }
+    }
+    if (!ordinaryTag.test(id) || !['vision', 'chat'].includes(kind)) throw Error('本机模型标识或用途无效')
+    return { ...common, vision: kind === 'vision' }
+  })
+}
+
+const defaults = parseCatalog(bundled)
+// Remember the metadata of additional Ollama tags after successful installs.
+// This file never makes a model count as installed.
+function additional() {
+  try {
+    const items = parseCatalog(JSON.parse(readFileSync(records, 'utf8')))
+    return items.filter((item) => !defaults.some((d) => d.id === item.id))
+  } catch {
+    return []
+  }
+}
+const known = new Map([...defaults, ...additional()].map((m) => [m.id, m]))
+export function rememberDownload(item) {
+  if (defaults.some((m) => m.id === item.id)) return
+  const saved = additional().filter((m) => m.id !== item.id)
+  saved.push(item)
+  const models = saved.map(({ id, name, size, desktopOnly, vision }) => ({
+    id,
+    name,
+    size,
+    desktopOnly,
+    kind: vision ? 'vision' : 'chat',
+  }))
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const next = records + '.' + randomUUID()
+  writeFileSync(next, JSON.stringify({ version: 1, models }), { mode: 0o600, flag: 'wx' })
+  renameSync(next, records)
+}
+
+export let market, catalog, listings, catalogWarning
+let fingerprint
+function apply(rows) {
+  const shown = new Set(rows.map((m) => m.id))
+  for (const row of rows) known.set(row.id, row)
+  // Keep installed models usable after a delisting. Always offer the default
+  // on machines without a model, even if a custom catalog omits it.
+  listings = [
+    ...rows,
+    ...[...known.values()].filter((m) => !shown.has(m.id)).map((m) => ({ ...m, unlisted: true })),
+  ]
+  market = listings.filter((m) => !m.weightsOnly)
+  catalog = market.filter((m) => m.vision)
+}
+
+export function reloadCatalog() {
+  try {
+    const file = statSync(catalogPath, { throwIfNoEntry: false }) ? catalogPath : seed
+    const stat = statSync(file)
+    const stamp = [file, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':')
+    if (stamp === fingerprint) return false
+    if (!stat.isFile() || stat.size > 512 * 1024) throw Error('目录文件无效')
+    const rows = parseCatalog(JSON.parse(readFileSync(file, 'utf8')))
+    apply(rows)
+    fingerprint = stamp
+    catalogWarning = undefined
+    return true
+  } catch {
+    fingerprint = undefined
+    if (catalogWarning) return false
+    catalogWarning = '本地模型清单无效，已保留上次可用的列表。请检查 model-catalog.json。'
+    return true
+  }
+}
+apply(defaults)
+reloadCatalog()

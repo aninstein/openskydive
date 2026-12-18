@@ -40,7 +40,7 @@ enum Vault {
   static func query(_ id: UUID) -> JSON {
     [
       kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: id.uuidString,
-      kSecAttrService as String: "io.github.aninstein.openskydive.personal.credentials",
+      kSecAttrService as String: personalBundle + ".credentials",
     ]
   }
   static func save(_ id: UUID, _ secret: String) throws {

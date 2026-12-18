@@ -62,3 +62,29 @@ enum PrivacyAccess: String, CaseIterable {
         return Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0.state) })
     }
 }
+
+extension PrivacyAccess {
+    var label: String {
+        switch self {
+        case .accessibility: return "辅助功能"
+        case .screen: return "屏幕录制"
+        case .microphone: return "麦克风"
+        case .speech: return "语音识别"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .accessibility: return "用于定位窗口控件、移动指针和输入文字。"
+        case .screen: return "用于查看当前画面和核对操作结果。"
+        case .microphone: return "用于接收你的语音指令。"
+        case .speech: return "用于将语音转成文字指令。"
+        }
+    }
+
+    @MainActor func openSettings() {
+        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}

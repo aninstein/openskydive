@@ -1,3 +1,5 @@
+import { reloadCatalog, catalogWarning } from './model-catalog.mjs'
+import {choices,manageModel} from './model-manager.mjs'
 import {runSearch} from './web-task.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { tutorial } from './tutorial.mjs'
@@ -9,7 +11,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
-import { withModel, ready, prepare } from './ollama.mjs'
+import { withModel, ready } from './ollama.mjs'
 import { market,catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
@@ -20,17 +22,17 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
   const plan=lesson||search?null:submitted?personalPlan(job):direct(job)
   if (!plan && !search && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
   const bridge = new Bridge()
+  if (submitted) attach(bridge)
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
   const combined = AbortSignal.any([signal, stopped.signal])
   const send = request => {
     if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
-    const start = request.op === 'routine' || request.op === 'start'
-    return bridge.send(start && submitted ? {...request, submitted:true} : request, combined)
+    const start = request.op === 'routine' || request.op === 'start' || request.op === 'duplex'
+    return bridge.send(start && submitted ? {...request, submitted:true, panel:bridge.preferences} : request, combined)
   }
   try {
     if(job.duplex && submitted && !job.remote && job.mode==='control') {
-      attach(bridge)
       return await withModel(combined,api=>runDuplex(api,bridge,send,job,combined,progress,trace))
     }
     let answer
@@ -40,7 +42,7 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
     }
     const follow=submitted && !job.remote && job.mode==='control' && !plan && !lesson && webContinuation(job.goal)
     const run=api=>runLocal(api,send,{...job,...(follow&&{goal:follow.remaining,navigate:follow.page}),
-      rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
+      context:job.context,interactive:submitted && !job.remote,rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
     const launching = ['wechat','application','webpage','calculator'].includes(plan?.routine)
     if (launching) trace('act',{step:1,action:'open'})
     let result
@@ -57,7 +59,7 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
     const note=result.answer||answer||outcomes[result.status]||'任务已结束'
     if(!combined.aborted){
       try {
-        await activity({step:result.completed,limit:job.limit,engine:plan?'快捷工具':job.remote?.model??catalog.find(m=>m.id===job.model)?.name??job.model,note})
+        await activity({final:true,step:result.completed,limit:job.limit,engine:plan?'快捷工具':job.remote?.model??catalog.find(m=>m.id===job.model)?.name??job.model,note})
         await sleep(answer?3600:1000,undefined,{signal:combined})
       }catch{} // A finished or denied helper has no panel to update.
     }
@@ -66,14 +68,29 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
 }
 
 // The panel initiates queue operations. DSH receives no task history or screenshots.
-export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace } = {}) {
-  const ui = transport ?? spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
+export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace,entry, dataDirectory } = {}) {
+  const ui = transport ?? spawn(binary, ['--assistant', ...(entry ? ['--'+entry] : []), ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
-  const dir = join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Personal':'dsh-openskydive')
+  const dir = dataDirectory ?? join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Personal':'dsh-openskydive')
   const settings = join(dir,'model.json')
-  let personal, liveBridge
+  let personal, liveBridge, preferences, panelJob
+  function connectPanel(job, bridge) {
+    panelJob = job.id
+    liveBridge = bridge
+    bridge.preferences = preferences
+    bridge.onPanel = ({mode, panel, paused, question, waiting}) => {
+      if(liveBridge !== bridge) return
+      if(panel) preferences = {...panel, recording:preferences?.recording ?? false}
+      write({panelEvent:mode, id:job.id, panel:preferences, paused, question, waiting})
+    }
+    bridge.closed.then(()=>{
+      if(liveBridge !== bridge) return
+      liveBridge = panelJob = undefined
+      write({panelEvent:'closed',id:job.id})
+    })
+  }
   let queue
-  let preparing = false
+  let preparing = false, download
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
@@ -84,6 +101,14 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
     write({ ...state, error, ready: ready(model), model, models:(workspace?market:catalog).map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
   }
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
+  let snapshot
+  const signature = (id,items) => JSON.stringify([id,items,catalogWarning])
+  const publishModels = (busy='',message='',items=choices()) => {
+    snapshot = signature(model,items)
+    write({harness:{
+      models:items,catalogWarning,skills:[],plugins:[],market:[],running:false,canRestore:false,vision:model,busy,message
+    }})
+  }
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
     personal?.close()
@@ -104,8 +129,23 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         queue = new TaskQueue({
           storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
           run: demo?.run ?? ((job,signal,progress,trace) => job.execution ? workspace.execute(job,signal,progress,trace) : runDesktop(job,signal,progress,blocked,!!Personal,
-            Personal ? answer=>{job.answer=answer} : undefined,trace,lesson=>write({lesson}),bridge=>{liveBridge=bridge})), update
+            Personal ? answer=>{job.answer=answer} : undefined,trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))), update
         })
+        if(!Personal && !demo) {
+          publishModels()
+          // A CLI pull/use may finish while the settings window is already open.
+          const sync=setInterval(()=>{
+            if(preparing)return
+            reloadCatalog()
+            const id=selectedModel(settings), items=choices()
+            if(snapshot===signature(id,items))return
+            model=id
+            refresh()
+            publishModels('','',items)
+          },2500)
+          sync.unref()
+          lifetime.signal.addEventListener('abort',()=>clearInterval(sync),{once:true})
+        }
         if(Personal){
           personal=new Personal(dir,write,()=>queue.jobs)
           personal.interrupt=async()=>{
@@ -116,7 +156,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
               await queue.idle
             }
           }
-          personal.desktop=goal=>{
+          personal.desktop=(goal,cmd,input)=>{
             if(blocked())return {error:'系统输入已禁用'}
             if(queue.held)return {error:'任务队列已暂停，请在任务看板继续'}
             if(queue.active && !queue.jobs.some(j=>j.state==='running' && personal.pending.has(j.id)))return {error:'桌面正在执行其他任务'}
@@ -126,42 +166,69 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
             const modelID=workspace?.vision??model
             if(!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
             // A chat model selection does not authorize sending screen data to it.
-            return {id:queue.add({goal,mode,model:modelID,kind:'conversation'})}
+            const id=queue.add({goal,mode,model:modelID,kind:'conversation',sessionId:personal.sessionId})
+            // Keep contextual references in RAM, out of run storage and UI snapshots.
+            if(input)Object.defineProperty(queue.jobs.find(j=>j.id===id),'context',{value:{
+              history:input.history.slice(-6), preferences:input.preferences, skills:input.skills
+            },configurable:true})
+            return {id}
           }
         }
         if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
+      } else if(personal && command.op==='panel'){
+        if(command.action==='preferences'){
+          preferences=command.panel
+          if(liveBridge) liveBridge.preferences=preferences
+          liveBridge?.panel(preferences.recording?'recording':'muted')
+        } else if(command.id===panelJob && ['show','pause','resume','hide','answer'].includes(command.action)){
+          liveBridge?.panel(command.action,command.note)
+        }
       } else if(personal && command.op==='liveText'){
         if(!liveBridge?.liveText(command.text))refresh('请在实时协作开始或继续后再发送')
       } else if(personal && command.op==='interruptChat'){
         await personal.handle({op:'stopChat'})
         await personal.interrupt()
+      } else if(personal?.sessionCommand && command.op.startsWith('session')) {
+        await personal.sessionCommand(command)
       } else if(workspace && /^(skill|plugin|model|environment|ask)/.test(command.op) && (await workspace.handle(command))!==false) {
         return
       } else if(personal && ['ask','clearChat','remember','forget','editMemory','stopChat'].includes(command.op)) {
         await personal.handle({...command,model})
+      } else if(!workspace && !demo && command.op==='modelStop') {
+        download?.abort()
+      } else if(!workspace && !demo && ['modelInstall','modelVerify','prepare'].includes(command.op)) {
+        if(preparing)return
+        const id=command.id||model
+        preparing=true
+        download=new AbortController()
+        refresh()
+        publishModels('正在准备模型')
+        let message=''
+        try {
+          message=await manageModel(command.op==='modelVerify'?'verify':'pull',id,
+            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s))
+        } catch(e) { message=download.signal.aborted?'下载或校验已停止':'未完成 · '+e.message.slice(0,160) }
+        finally { preparing=false;download=null;refresh();publishModels('',message) }
       } else if (command.op === 'select' && !preparing && !demo) {
+        if(!ready(command.id) || (!workspace && !catalog.some(m=>m.id===command.id)))throw Error('Unsupported model')
         model = selectModel(command.id,settings)
+        if(!workspace)publishModels()
         refresh()
       } else if(workspace && command.op==='prepare'){
         await workspace.handle({op:'modelInstall',id:model})
-      } else if (command.op === 'prepare' && !preparing && !ready(model) && !demo) {
-        preparing = true
-        refresh()
-        try { await prepare(lifetime.signal, undefined, model) }
-        finally { preparing = false; refresh() }
       } else if (queue && !demo) {
         if (command.op==='duplex' && Personal && workspace && !blocked()) {
           if (!ready(workspace.vision)) return refresh('请先准备本地视觉模型')
           if (queue.active || queue.held) return refresh('请先结束当前任务并解除队列暂停')
-          queue.startLive(workspace.vision)
+          queue.startLive(workspace.vision,personal.sessionId)
           return
         }
         if (command.op === 'add') {
           const vision=workspace?.vision??model
           if (!direct(command) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
-          if(Personal)command.kind='conversation'
+          if(Personal){command.kind='conversation'; command.sessionId=personal.sessionId}
           command.model = vision
         }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')

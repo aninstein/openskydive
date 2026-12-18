@@ -392,7 +392,7 @@ function Launcher({sessionId,navigate,port}) {
           {!goal&&!listening&&<details className="os-tools"><summary>快捷工具 · 不使用模型</summary>
             {Object.entries(shortcuts).map(([key,title])=><button key={key} onClick={()=>{choose(key);setGoal(title);receipt('');access('control')}}>{title}</button>)}
           </details>}
-          {!smart&&!plan&&<p className="os-note">视觉规划 · {engine==='api'&&remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。双按 Esc 停止。</p>}
+          {!smart&&!plan&&<p className="os-note">视觉规划 · {engine==='api'&&remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。点红色方块停止。</p>}
         </>}
       </div>}
     </dialog>

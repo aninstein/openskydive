@@ -10,6 +10,7 @@ try {
   delete meta.scripts
   for (const name of [
     'src',
+    'skills',
     'native',
     'brand',
     'docs',

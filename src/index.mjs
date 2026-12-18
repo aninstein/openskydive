@@ -79,7 +79,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     }
     if (board.coop.turns.has(agent)) throw Error('协同任务不能切换到其他桌面通道。请使用已授权的 assist 或在会话内处理。')
     if (busy) throw new Error('OpenSkydive 正在执行任务')
-    if (!['start','local','observe','act','flow','watch','prepare'].includes(op)) throw new Error('未知操作')
+    if (!['start','local','observe','act','flow','watch','ask','prepare'].includes(op)) throw new Error('未知操作')
     const starting = ['start','local'].includes(op)
     if (starting && ((op !== 'local' && !goal.trim()) || goal.length > 1500 || !['control','guide'].includes(mode))) throw new Error('请指定任务和模式')
     if (args.rounds !== undefined && (!Number.isInteger(args.rounds) || args.rounds < 1 || args.rounds > 12)) throw new Error('步数应为 1–12')
@@ -109,7 +109,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
       if (op === 'local') {
         const bounded = AbortSignal.any([combined, AbortSignal.timeout(600000)])
         if (plan) return await runRoutine(plan,send,bounded)
-        return await withModel(bounded, api => runLocal(api, request => send(request, bounded), { model, goal, mode, until, turn:()=>current.bridge.turn?.signal, rounds:args.rounds }, bounded))
+        return await withModel(bounded, api => runLocal(api, request => send(request, bounded), { model, goal, mode, until, turn:()=>current.bridge.turn?.signal, rounds:args.rounds, context:args.context }, bounded))
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined
       const options = { image: !!store, ocr: args.ocr !== false }
@@ -123,6 +123,10 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
         if (result.userCorrection) current.goal = result.userCorrection
         current.state = result.interrupted ? undefined : result
         return result
+      }
+      if (op === 'ask') {
+        current.state = undefined
+        return await send({op:'hostQuestion',prompt:args.question,options:args.options})
       }
       if (op === 'act') {
         if (!args.frame || current.state?.frame !== args.frame) throw new Error('需要最新 frame，请先 observe')

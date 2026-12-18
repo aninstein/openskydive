@@ -5,7 +5,10 @@ struct Request: Decodable {
     let permission: String?
     let routine: String?
     let submitted: Bool?
-    let step, limit, epoch: Int?
+    let step, limit, epoch, round: Int?
+    let final: Bool?
+    let panel: PanelPreferences?
+    let options: [String]?
     let engine, note: String?
     let profile: ProfileInput?
     let remote: OnlineReference?
@@ -50,8 +53,10 @@ final class Service {
     private var webFrame = false
     private var accessibilityPID: pid_t?
     private var observedFocus: AXUIElement?
+    private var frameGeneration = 0
     private var issued: TimeInterval = 0
 
+    private var handlingRequest = false
     func receive() {
         DispatchQueue.global().async {
             guard let line = readLine() else {
@@ -61,10 +66,19 @@ final class Service {
             Task { @MainActor in
                 do {
                     let req = try JSONDecoder().decode(Request.self, from: Data(line.utf8))
-                    if req.op=="liveText" {
+                    if req.op=="panel" {
+                        self.bar?.receive(req.mode ?? "",note:req.note)
+                    } else if req.op=="liveText" {
                         self.conversation?.typed(req.goal ?? "")
                     } else {
-                        reply(try await self.handle(req))
+                        guard !self.handlingRequest else { throw Failure("上一项操作尚未结束") }
+                        self.handlingRequest = true
+                        // Keep the private control channel responsive during permission and input waits.
+                        self.receive()
+                        defer { self.handlingRequest = false }
+                        do { reply(try await self.handle(req)) }
+                        catch { reply(["error":error.localizedDescription]) }
+                        return
                     }
                 } catch { reply(["error": error.localizedDescription]) }
                 self.receive()
@@ -108,24 +122,33 @@ final class Service {
             control:control, image:images, local:request.local == true, screen:screen, visible:true,
             online:destination, shortcut:shortcut, submitted:submitted)
         bar = panel
-        while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
-        if shortcut != nil {return}
-        if submitted && request.op != "duplex" && request.routine != "webpage" {
-            for second in (1...3).reversed() {
-                while panel.paused {try await Task.sleep(for:.milliseconds(100))}
-                panel.show("请切到目标窗口 · \(second) 秒后自动开始 · 双按 Esc 停止")
-                try await Task.sleep(for:.seconds(1))
-            }
-            while panel.paused {try await Task.sleep(for:.milliseconds(100))}
+        if !isPersonalApp && request.panel == nil { panel.serviceGlow = EdgeGlow() }
+        if submitted {
+            if let prefs = request.panel { panel.connect(prefs,live:request.op == "duplex") }
+            panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
         }
+        while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
+        if submitted && shortcut == nil && request.op != "duplex" && request.routine != "webpage" {
+            for tick in (1...30).reversed() {
+                if panel.started {break}
+                if tick % 10 == 0 {panel.show("请切到目标窗口 · \(tick/10) 秒后自动开始")}
+                try await Task.sleep(for:.milliseconds(100))
+            }
+        }
+        panel.startRunning()
+        try await panel.waitUntilResumed()
+        if shortcut != nil {return}
         planning = request.local == true || online != nil
         try requireDesktop()
         if planning && control && request.op != "duplex" { applications = requestedApplications(panel.feedback ?? goal) }
         if control {
-            await PrivacyAccess.accessibility.prompt()
+            if submitted { try await panel.requireAccess(.accessibility) }
+            else { await PrivacyAccess.accessibility.prompt() }
             if !AXIsProcessTrusted() { throw Failure("打开降落伞 → 权限检查，允许辅助功能后重试。") }
         }
-        if images || request.ocr != false || !AXIsProcessTrusted() { await PrivacyAccess.screen.prompt() }
+        if submitted && (images || !AXIsProcessTrusted()) { try await panel.requireAccess(.screen) }
+        else if images || request.ocr != false || !AXIsProcessTrusted() { await PrivacyAccess.screen.prompt() }
+        try requireDesktop()
         if !AXIsProcessTrusted() && !CGPreflightScreenCaptureAccess() {
             throw Failure("请在隐私与安全性中授权屏幕录制或辅助功能，再重新开始")
         }
@@ -136,7 +159,6 @@ final class Service {
                 self?.stopStream()
                 reply(["event":"takeover"])
             }
-            panel.enableInteraction(control: control)
         }
     }
 
@@ -174,7 +196,7 @@ final class Service {
     private func startConversation(_ request: Request) async throws -> JSON {
         guard request.submitted==true, request.mode=="control", request.local==true,
               request.remote==nil, request.realtime==true, request.image==true,
-              Bundle.main.bundleIdentifier=="io.github.aninstein.openskydive.personal" else { throw Failure("请从本机对话启动实时协作") }
+              Bundle.main.bundleIdentifier==personalBundle else { throw Failure("请从本机对话启动实时协作") }
         guard PrivacyAccess.accessibility.state=="allowed", PrivacyAccess.screen.state=="allowed" else { return ["status":"need-access"] }
         try await begin(request)
         guard let panel=bar else { throw Failure("未启动实时协作") }
@@ -187,8 +209,7 @@ final class Service {
         }
         session.onSuspend = { [weak self] in
             self?.stopStream()
-            self?.frame=nil
-            self?.bar?.commandEpoch=nil
+            if self?.conversation?.ended == false {reply(["event":"takeover"])}
         }
         session.preview = { [weak self] in
             guard let self else { return nil }
@@ -218,7 +239,7 @@ final class Service {
     }
 
     private func staleTarget(_ action: Action) -> Bool {
-        if obsolete { return true }
+        if obsolete || frameGeneration != bar?.generation { return true }
         if let revision = observedRevision, live?.changedScene(since:revision) == true { return true }
         guard let x = action.x, let y = action.y else { return false }
         if webFrame, let target = elements.first(where:{ $0.at == [x,y] && ["AXHeading","AXTextArea","AXTextField","AXLink"].contains($0.snapshot.role) }),
@@ -275,8 +296,8 @@ final class Service {
         frame = nil
         obsolete = false
         observedRevision = nil
+        try await panel.waitUntilResumed()
         try conversation?.check(request.epoch)
-        while panel.paused { try await Task.sleep(for: .milliseconds(50)) }
         try requireDesktop()
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
@@ -327,6 +348,7 @@ final class Service {
                 }
                 result["ocr"] = await recognition.value
             } catch {
+                if generation != panel.generation {return try await observe(request,panel)}
                 if conversation != nil { throw error }
                 result["captureError"] = error.localizedDescription
             }
@@ -340,10 +362,10 @@ final class Service {
         }
         result["page"] = page
         if win != nil { result["controls"] = elements.map(\.json) }
-        try conversation?.check(request.epoch)
         if panel.paused || generation != panel.generation {
             return try await observe(request, panel)
         }
+        try conversation?.check(request.epoch)
         try requireDesktop()
         if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
         if let win {
@@ -363,6 +385,7 @@ final class Service {
             result["obsolete"] = true
         }
         frame = token
+        frameGeneration = generation
         issued = ProcessInfo.processInfo.systemUptime
         observedPID = pid
         observedWindow = win
@@ -375,11 +398,12 @@ final class Service {
         if request.op=="duplex" { return try await startConversation(request) }
         if let session=conversation, let panel=bar {
             if request.op=="visionStatus" {
-                if !panel.paused && panel.commandEpoch==nil && !session.ended {
-                    panel.phase.stringValue = request.note=="ok" ? "正在听 · 已感知 \(request.step ?? 0) 帧" : "后台识别失败 · 逐步看屏"
+                if !panel.paused && panel.commandEpoch==nil && !session.ended && request.note != "ok" {
+                    panel.show("后台识别失败 · 逐步看屏")
                 }
                 return [:]
             }
+            try await panel.waitUntilResumed()
             try session.check(request.epoch)
             try session.allowed()
             panel.commandEpoch = request.epoch
@@ -400,7 +424,6 @@ final class Service {
             case "liveResult":
                 panel.commandEpoch=nil
                 frame=nil
-                panel.phase.stringValue="正在听 · 已执行 \(request.step ?? 0) 步"
                 session.receipt(request.note ?? "",status:request.goal ?? "")
                 return [:]
             case "observe","act","activity","coach": break
@@ -433,33 +456,51 @@ final class Service {
         if request.op == "start" {
             try await begin(request)
             if request.routine=="webpage",request.local==true, request.submitted==true,let url=request.instructions, let bar {
-                guard Bundle.main.bundleIdentifier=="io.github.aninstein.openskydive.personal" else {throw Failure("请使用独立版")}
+                guard Bundle.main.bundleIdentifier==personalBundle else {throw Failure("请使用独立版")}
                 let navigation=try await openWebPage(url,browser:request.engine ?? "default",panel:bar)
                 guard let status=navigation["status"] as? String, ["web-submitted","navigated"].contains(status) else {return navigation}
                 try await Task.sleep(for:.milliseconds(700))
             }
         }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
+        try await panel.waitUntilResumed()
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
         if request.op=="coach" {
             guard let frame, request.frame==frame, let pid=observedPID, let hint=request.actions?.first,
                   hint.kind=="mark", let label=request.note else { throw Failure("教学目标已过期") }
+            if frameGeneration != panel.generation {return ["status":"changed"]}
             try await panel.check()
             try verify()
             guard !staleTarget(hint) else {return ["status":"changed"]}
             let p=try hint.position(display)
             let rect=elements.first(where:{$0.at == [hint.x ?? -1,hint.y ?? -1]})?.snapshot.frame
             let size=rect.map {CGSize(width:$0[2],height:$0[3])} ?? CGSize(width:72,height:36)
+            if let step = request.step { panel.activity(label,completed:step,round:nil,final:false) }
             let result=try await panel.coach(p,input:["input","demoInput"].contains(request.mode ?? ""),size:size,label:label,
                                              demo:control && ["demo","demoInput"].contains(request.mode ?? ""),owner:pid, valid:{ !self.staleTarget(hint) })
             return ["status":result]
         }
         if request.op == "activity" {
             guard let step=request.step,let limit=request.limit,(1...96).contains(limit),(0...limit).contains(step),
-                  let note=request.note,let engine=request.engine else {throw Failure("无效的任务进度")}
+                  let note=request.note,request.engine != nil else {throw Failure("无效的任务进度")}
             try requireDesktop()
-            panel.progress(step,limit,String(engine.prefix(36)),String(note.prefix(160)))
+            panel.activity(String(note.prefix(160)),completed:step,round:request.round,final:request.final == true)
             return [:]
+        }
+        if request.op == "hostQuestion" {
+            guard !planning, conversation == nil, let prompt=request.prompt else { throw Failure("请使用主 Agent 协作模式") }
+            frame = nil
+            let answer=try await panel.ask(prompt,options:request.options ?? [])
+            return ["answer":answer]
+        }
+        if request.op == "clarify" {
+            guard planning, online == nil, conversation == nil, control, let prompt=request.prompt else {
+                throw Failure("当前任务不支持补充输入")
+            }
+            frame = nil
+            stopStream()
+            let answer = try await panel.ask(prompt,options:request.options ?? [])
+            return ["answer":answer]
         }
         if request.op == "plan" {
             guard let online, let system = request.instructions, let prompt = request.prompt,
@@ -482,6 +523,10 @@ final class Service {
             for action in list { try action.validate(display, control: control) }
             do {
                 try await panel.check()
+                if frameGeneration != panel.generation {
+                    stale=true
+                    throw Failure("已继续，重新定位")
+                }
                 try verify()
                 if list.contains(where: { !["mark","wait"].contains($0.kind) }) {
                     try await panel.confirm(list.map(\.summary).joined(separator: "  →  "))
@@ -548,8 +593,8 @@ final class Service {
                     // Keep the cue legible, but allow speech to cancel it immediately.
                     for _ in 0..<24 {
                         try await Task.sleep(for:.milliseconds(100))
-                        try conversation?.check(request.epoch)
                         if panel.paused || panel.feedback != nil {break}
+                        try conversation?.check(request.epoch)
                     }
                 } else if conversation == nil { try await Task.sleep(for: .milliseconds(3200)) }
             }
@@ -572,6 +617,7 @@ final class Service {
 @main
 struct OpenSkydive {
     @MainActor static func main() {
+        UserDefaults.standard.register(defaults:[EdgeGlow.preference:true])
         if CommandLine.arguments.contains("--doctor") {
             reply(["accessibility": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess(),
                    "microphone": PrivacyAccess.microphone.state, "speech": PrivacyAccess.speech.state,

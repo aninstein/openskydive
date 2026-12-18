@@ -199,7 +199,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
         current.throwIfAborted()
         return reply
       }
-      const status=note=>request({op:'activity',step:count,limit:job.limit,
+      const status=(note,round)=>request({op:'activity',round,step:count,limit:job.limit,
         engine:vision.failed?'后台识别失败 · 逐步看屏':'实时协作 · 已感知 '+vision.seen+' 帧',note})
       const marking=annotationIntent(goal)
       const search=!marking && searchTask(goal)
@@ -245,7 +245,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
             onRead:(chunk,text)=>request({op:'liveAnswer',note:text,goal:chunk}),
             onAnswer:text=>{answer=text.slice(0,160)},
             trace:(phase,data)=>trace(phase,{...data,step:startAt+data.step}),
-            activity:({note})=>status(note)
+            activity:({note,round})=>status(note,round)
           },current)
           // A read-only reply has no desktop side effect awaiting verification.
           lastResult=mode==='read' && answer && run.status==='model-reports-done'?'live-ended':run.status

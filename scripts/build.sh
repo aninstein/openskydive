@@ -10,6 +10,7 @@ done
 app=bin/compat/OpenSkydive.app
 mkdir -p "$app/Contents/MacOS"
 cp native/Info.plist "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$(node -p 'require("./package.json").version')" "$app/Contents/Info.plist"
 plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
 bash scripts/build-icons.sh "$app/Contents/Resources" "$build"
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/OpenSkydive"

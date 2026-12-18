@@ -38,8 +38,15 @@ struct Display {
     func captureSource() async throws -> (SCContentFilter, SCStreamConfiguration) {
         let all = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = all.displays.first(where: { $0.displayID == id }) else { throw Failure("屏幕已断开") }
-        let own = all.applications.filter { $0.processID == getpid() }
-        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+        // EdgeGlow belongs to the assistant process. Exclude it from the helper's
+        // capture even if a new overlay is created after the stream has started.
+        let hostID = personalBundle
+        let own = all.applications.filter { $0.processID == getpid() || $0.bundleIdentifier == hostID }
+        let hostContent = all.windows.filter {
+            $0.owningApplication?.bundleIdentifier == hostID && $0.owningApplication?.processID != getpid()
+                && $0.windowLayer != Int(CGWindowLevelForKey(.overlayWindow))
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: hostContent)
         let config = SCStreamConfiguration()
         config.width = width
         config.height = height

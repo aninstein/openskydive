@@ -1,9 +1,12 @@
+import { reloadCatalog, catalogWarning } from './model-catalog.mjs'
+import { choices, manageModel } from './model-manager.mjs'
+import { weightInfo, removeWeights } from './weights.mjs'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { Skills, History, migrate, readPackage, parseSkill } from './library.mjs'
 import { environment, PluginHost, runtime } from './runtimes.mjs'
 import { market, defaultModel, selectedModel, selectModel } from './models.mjs'
-import { verifyModel, uninstallModel, ready, prepare, directory as ollamaDirectory } from './ollama.mjs'
+import { uninstallModel, ready, directory as ollamaDirectory } from './ollama.mjs'
 
 const actions = {
   health: '运行状态',
@@ -32,10 +35,18 @@ export class Workspace {
     this.busy = ''
     this.timer = setInterval(() => this.updates(), 3600000)
     this.timer.unref()
+    const catalogTimer = setInterval(()=>{
+      if (!this.busy && reloadCatalog()) {
+        this.refresh?.()
+        this.publish()
+      }
+    },2500)
+    catalogTimer.unref()
     signal.addEventListener(
       'abort',
       () => {
         clearInterval(this.timer)
+        clearInterval(catalogTimer)
         this.plugins.stop()
       },
       { once: true },
@@ -88,11 +99,12 @@ export class Workspace {
         plugins: this.plugins.list(),
         canRestore: existsSync(this.plugins.previous),
         running: !!this.plugins.child,
-        models: market.map((m) => ({ ...m, ready: ready(m.id) })),
+        models: choices(true),
+        catalogWarning,
       },
     })
   }
-  async download(id) {
+  async download(id,action='pull') {
     const cancel = (this.cancel = new AbortController())
     const signal = AbortSignal.any([cancel.signal, this.signal])
     const notify = (text) => {
@@ -103,15 +115,7 @@ export class Workspace {
     }
     try {
       notify('准备 ' + id)
-      await prepare(
-        signal,
-        (v) =>
-          notify(v.total ? '下载 ' + Math.floor((v.completed * 100) / v.total) + '%' : v.status || '下载中'),
-        id,
-      )
-      notify('试推理 · ' + id)
-      await verifyModel(signal, id, notify)
-      this.msg = '模型校验和试推理通过 · ' + id
+      this.msg = await manageModel(action,id,signal,notify,true)
     } finally {
       this.cancel = null
       this.busy = ''
@@ -123,10 +127,10 @@ export class Workspace {
     const { op, id } = c
     if (op === 'ask') {
       if (!/(?:沉淀|整理|保存|生成|提炼|固化).{0,10}(?:skills?|技能)/i.test(c.text)) return false
-      const job = this.queue.jobs.filter((j) => ['done', 'review'].includes(j.state)).at(-1)
+      const job = this.queue.jobs.filter((j) => (!this.personal.sessionId || this.personal.sessionId===j.sessionId) && ['done', 'review'].includes(j.state)).at(-1)
       const time = this.personal.db
-        .prepare("SELECT created FROM chat WHERE role='user' ORDER BY id DESC LIMIT 1")
-        .get()?.created
+        .prepare("SELECT created FROM chat WHERE role='user' AND scope LIKE ? ORDER BY id DESC LIMIT 1")
+        .get(this.personal.sessionId ? this.personal.sessionId+'/%' : '%')?.created
       const last = !time || job?.ended >= time ? job : null
       await this.handle({ op: 'skillDraft', id: last?.id })
       this.personal.send('', this.msg)
@@ -162,7 +166,7 @@ export class Workspace {
           action,
         }
         const key = this.queue.add(
-          { goal: profile.name + ' · ' + actions[action], mode: 'read' },
+          { goal: profile.name + ' · ' + actions[action], mode: 'read', sessionId:this.personal.sessionId },
           parent,
           execution,
         )
@@ -173,6 +177,7 @@ export class Workspace {
       if (this.busy) throw Error('请等待当前操作结束')
       if (op.startsWith('model')) {
         if (op === 'modelInstall') await this.download(id)
+        else if (op === 'modelVerify') await this.download(id,'verify')
         else if (op === 'modelVision' && market.some((m) => m.id === id && m.vision) && ready(id))
           this.vision = selectModel(id, this.visionPath)
         else if (op === 'modelRemove') {
@@ -181,14 +186,15 @@ export class Workspace {
             this.personal.active
           )
             throw Error('请先结束相关任务')
-          await uninstallModel(id)
+          if(weightInfo(id))await removeWeights(id)
+          else await uninstallModel(id)
           this.refresh()
         }
       } else if (op === 'skillDraft') {
         const job = this.queue.jobs.find((j) => j.id === id)
         const last = this.personal.db
-          .prepare("SELECT text FROM chat WHERE role='user' ORDER BY id DESC LIMIT 1")
-          .get()
+          .prepare("SELECT text FROM chat WHERE role='user' AND scope LIKE ? ORDER BY id DESC LIMIT 1")
+          .get(this.personal.sessionId ? this.personal.sessionId+'/%' : '%')
         const text = this.skills.draft(c.text || job?.goal || last?.text, job, c.range)
         this.send({ draft: text, task: job?.id ?? '' })
       } else if (op === 'skillPackage') {
