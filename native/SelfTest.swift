@@ -4,6 +4,14 @@ import AppKit
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
     let page=CGRect(x:0,y:0,width:1280,height:800)
+    for height:CGFloat in [600,800,1080,1440] {
+        let area=NSRect(x:-1700,y:45,width:1200,height:height)
+        for size in ["small","medium","large"] {
+            let box=FloatingCard(title:"示例",summary:"测试",size:size).dimensions(in:area)
+            guard box.width <= area.width,box.height*3 <= height*2,box.width*16==box.height*9
+            else {throw Failure("portrait conclusion geometry")}
+        }
+    }
     let obstacle=CGRect(x:470,y:430,width:340,height:160)
     for tool: MarkTool in [.text,.pointer,.arrow,.ring,.highlight] {
         for point in [CGPoint(x:10,y:10),CGPoint(x:1278,y:792),CGPoint(x:640,y:400)] {
@@ -29,7 +37,7 @@ import AppKit
     if (try? chat.validate(Display(CGMainDisplayID()),control:false)) != nil {throw Failure("guide allowed app launch")}
     let screen = Display(CGMainDisplayID())
     try LiveScreen.selfTest(screen)
-    guard SimpleArithmetic("100*100")?.answer=="10000", SimpleArithmetic("2/0")==nil,
+    guard SimpleArithmetic("128*36-608")?.answer=="4000", SimpleArithmetic("100*100")?.answer=="10000", SimpleArithmetic("2/0")==nil,
           SimpleArithmetic("2+3;open")==nil, SimpleArithmetic("12.5-1")?.answer=="11.5" else {throw Failure("calculator")}
     try testEdgeGlow()
     let dialog=AssistantModel()
@@ -113,7 +121,15 @@ import AppKit
           home.composer.value == "草稿", home.panel.frame.height >= 300 else {throw Failure("expand")}
     home.composer.onEscape?()
     guard home.panel.frame == compact, home.composer.value == "草稿" else {throw Failure("escape lost draft")}
+    let card=FloatingCard(title:"成绩",summary:"已回读",chart:"bar",points:[.init(label:"甲",value:2),.init(label:"乙",value:5)])
+    let window=home.panel
+    home.showCard(card)
+    guard home.panel === window, home.expanded, home.card == card, home.panel.frame.width*16 == home.panel.frame.height*9,
+          !home.composer.isHidden, home.composer.value == "草稿" else {throw Failure("inline card")}
+    home.composer.onEscape?()
+    guard home.panel.frame == compact,home.card == card else {throw Failure("collapse card")}
     home.expand()
+    guard home.card == card,home.expanded else {throw Failure("reopen card")}
     home.composer.value = "   "
     home.sendDraft()
     guard sent.isEmpty, home.page == .result else {throw Failure("empty send")}
@@ -123,7 +139,7 @@ import AppKit
     guard home.submitting != nil,home.expanded else {throw Failure("must wait for receipt")}
     home.acknowledge()
     guard sent == ["第一行\n第二行"],home.composer.value.isEmpty,home.page == nil,
-          home.animatingLogo,home.panel.frame.height == 100,!home.stop.isHidden else {throw Failure("send")}
+          home.card == nil,home.animatingLogo,home.panel.frame.height == 100,!home.stop.isHidden else {throw Failure("send")}
     home.setIdle("",detail:"",preview:"完成")
     guard !home.animatingLogo,home.stop.isHidden else {throw Failure("result")}
     home.transcription(prefix:"搜索",text:"官方文档",final:true)

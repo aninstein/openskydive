@@ -73,6 +73,10 @@ final class Controls: NSObject, NSWindowDelegate {
     private var response: String?
     private var permissionCallback: (() -> Void)?
     private var result = ""
+    private(set) var card:FloatingCard?
+    private var cardView:NSHostingView<FloatingCardView>?
+    private var transition = false
+    private var cardOpen:Bool { page == .result && card != nil && !ball }
     var expanded:Bool { page == .result }
     private(set) var page: Page?
     private(set) var pending: Page?
@@ -153,7 +157,9 @@ final class Controls: NSObject, NSWindowDelegate {
         voiceAvailable = shortcut == nil
         let destination = online ?? (local ? "主屏截图和文字仅供本机模型使用。" :
             "将向调用方及其模型提供主屏文字和控件\(image ? "及整屏截图" : "")。")
-        initialNote = shortcut ?? destination + (control ? "允许操作鼠标和键盘。" : "") + "请先隐藏敏感信息并切到目标窗口。"
+        let logging = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] != "1"
+        let notice = logging && !local && online == nil ? "本机可能保存文字摘要日志。" : ""
+        initialNote = shortcut ?? destination + notice + (control ? "允许操作鼠标和键盘。" : "") + "请先隐藏敏感信息并切到目标窗口。"
         super.init()
         panel.level = .floating
         panel.isOpaque = false
@@ -491,6 +497,8 @@ final class Controls: NSObject, NSWindowDelegate {
         var size = Self.size(in:area,detail:hasRow,dynamic:page != nil)
         if ball {
             size = NSSize(width:50,height:50)
+        } else if cardOpen, let card {
+            size = card.dimensions(in:area)
         } else if let page {
             let target:CGFloat
             switch page {
@@ -504,8 +512,11 @@ final class Controls: NSObject, NSWindowDelegate {
             size.height = min(size.height,target)
         }
         let w = size.width, h = size.height
-        panel.setFrame(NSRect(x:max(area.minX,min(area.maxX,right)-w),y:max(area.minY,min(area.maxY,top)-h),
-                              width:w,height:h),display:true)
+        let frame = NSRect(x:max(area.minX,min(area.maxX,right)-w),y:max(area.minY,min(area.maxY,top)-h),
+                           width:w,height:h)
+        let animate = transition && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        transition = false
+        if panel.frame != frame { panel.setFrame(frame,display:true,animate:animate) }
         panel.contentView?.layer?.cornerRadius = ball ? 25 : 20
         panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
@@ -527,9 +538,9 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         speak.isHidden = ball || form || (wide && !recording)
         speak.frame = NSRect(x:w-156,y:10,width:34,height:34)
-        if home && !homeBusy { headline.stringValue = wide ? contextTitle : "" }
+        if home && !homeBusy { headline.stringValue = wide ? (cardOpen && contextTitle == "新任务" ? "任务回执" : contextTitle) : "" }
         headline.isHidden = ball || page == nil
-        headline.frame = NSRect(x:51,y:16,width:w-215,height:22)
+        headline.frame = NSRect(x:51,y:16,width:max(1,w-(speak.isHidden ? 169 : 215)),height:22)
         status.isHidden = ball || !hasRow
         status.frame = NSRect(x:17,y:65,width:w-122,height:21)
         openDetail.frame = status.frame
@@ -576,6 +587,27 @@ final class Controls: NSObject, NSWindowDelegate {
             action = "下一步"
         case .result: info = detailText
         }
+        if cardOpen, let card {
+            let content = FloatingCardView(card:card,width:w-32)
+            if cardView == nil || cardView?.rootView.card != card || cardView?.rootView.width != w-32 {
+                cardView?.removeFromSuperview()
+                let view = NSHostingView(rootView:content)
+                view.sizingOptions = [.intrinsicContentSize]
+                body.addSubview(view)
+                cardView = view
+            }
+            if let view = cardView {
+                add(view,ceil(view.intrinsicContentSize.height))
+                if animate {
+                    let fade = CATransition()
+                    fade.type = .fade
+                    fade.duration = 0.18
+                    view.layer?.add(fade,forKey:"reveal")
+                }
+            }
+            body.frame = NSRect(x:0,y:0,width:w,height:max(y,scroll.contentSize.height))
+            return
+        }
         if !wide { add(heading,25) }
         explanation.stringValue = info
         explanation.preferredMaxLayoutWidth = w-32
@@ -620,6 +652,7 @@ final class Controls: NSObject, NSWindowDelegate {
             pending = next
             if waiting { pauseChanged?(true) }
         }
+        transition = card != nil && (page == .result || next == .result)
         page = next
         lastActivity = ProcessInfo.processInfo.systemUptime
         panel.resignKey()
@@ -643,6 +676,33 @@ final class Controls: NSObject, NSWindowDelegate {
             DistributedNotificationCenter.default().postNotificationName(
                 Notification.Name(identifier+".show"),object:nil,userInfo:nil,deliverImmediately:true)
         }
+    }
+
+    func showCard(_ value:FloatingCard) {
+        guard home, pending == nil else {return}
+        card = value
+        ball = false
+        clearNotice?.cancel()
+        notification = ""
+        present(.result)
+    }
+
+    func clearCard() {
+        if cardOpen { present(nil) }
+        card = nil
+        cardView?.removeFromSuperview()
+        cardView = nil
+    }
+
+    @objc private func changeCardSize(_ sender:NSMenuItem) {
+        guard var card else {return}
+        card.size = ["small","medium","large"][sender.tag]
+        showCard(card)
+    }
+
+    @objc private func removeCard() { clearCard() }
+    @objc private func openCard() {
+        if let card { showCard(card) }
     }
 
     @objc func expand() {
@@ -719,6 +779,16 @@ final class Controls: NSObject, NSWindowDelegate {
 
     private func moreMenu() -> NSMenu {
         let menu = NSMenu()
+        if let card, pending == nil {
+            if !cardOpen { add(menu,"查看卡片",#selector(openCard)) }
+            let sizes = NSMenu()
+            for (i,name) in ["小","中","大"].enumerated() {
+                add(sizes,name,#selector(changeCardSize(_:)),checked:card.size == ["small","medium","large"][i],tag:i)
+            }
+            menu.addItem(withTitle:"卡片大小",action:nil,keyEquivalent:"").submenu = sizes
+            add(menu,"移除卡片",#selector(removeCard))
+            menu.addItem(.separator())
+        }
         if !recent.isEmpty && pending == nil { add(menu,"最近指令",#selector(recall)) }
         add(menu,ball ? "打开输入栏" : "收为悬浮球",#selector(toggleBall))
         if onHome != nil { add(menu,"打开主窗口",#selector(openHome)) }
@@ -809,6 +879,7 @@ final class Controls: NSObject, NSWindowDelegate {
         pendingTimeout?.cancel()
         submitting = nil
         guard error.isEmpty else { notice(error); return }
+        clearCard()
         homeBusy = true
         title(value)
         show("已收到")

@@ -17,7 +17,7 @@ func startWorker() throws -> Process {
     process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/node")
     process.arguments = ["--no-warnings", resources.appendingPathComponent("worker.mjs").path]
     process.environment = ProcessInfo.processInfo.environment.filter {
-        ["HOME","USER","PATH","LANG","TMPDIR","LC_ALL","TZ","KRB5CCNAME","KRB5_CONFIG"].contains($0.key)
+        ["HOME","USER","PATH","LANG","TMPDIR","LC_ALL","TZ","KRB5CCNAME","KRB5_CONFIG","OPENSKYDIVE_NO_LOG"].contains($0.key)
     }
     #if SKY_DESKTOP
     configureDesktopWorker(process)

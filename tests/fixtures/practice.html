@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>OpenSkydive 练习室</title>
+<style>
+*{box-sizing:border-box}body{margin:52px auto;width:780px;background:#f6f8fc;color:#182643;font:18px system-ui}
+header{color:#3460c9;font-weight:600}section{background:white;padding:24px;border-radius:20px}
+input,button,select{font:inherit;accent-color:#285fe4}input[type=number]{width:86px}
+button,select,input[type=number]{padding:8px;border:1px solid #cad4eb;border-radius:9px}
+button{background:#245ed8;color:white;padding:9px 18px;cursor:pointer}label{margin-right:18px}
+p{display:flex;justify-content:space-between;border-bottom:1px solid #ebeff5;padding-bottom:10px}
+b{color:#1751ca}canvas{border-radius:18px;background:#f8fafc}
+</style>
+<header>OpenSkydive　/　本地练习</header><h1></h1><section></section>
+<script>
+const box=document.querySelector('section'),title=document.querySelector('h1')
+if(location.pathname==='/A18'){
+ title.textContent='商品目录'
+ box.innerHTML='<label>最低价 <input type="number" id="low"></label><label>最高价 <input type="number" id="high"></label><label><input type="checkbox" id="stock"> 仅看有货</label><label>排序 <select id="sort"><option>默认</option><option>价格升序</option></select></label><div id="items"></div>'
+ const prices=[329,199,259,215,399,499,520,200,380,280,500]
+ const refresh=()=>{
+   const list=prices.map((price,i)=>({price,id:i+1,available:i!==3})).filter(x=>x.price>=Number(low.value)&&(!high.value||x.price<=Number(high.value))&&(!stock.checked||x.available))
+   if(sort.selectedIndex)list.sort((a,b)=>a.price-b.price)
+   items.innerHTML=list.slice(0,5).map(x=>'<p><strong>SKU-'+x.id+'</strong><span>'+(x.available?'有货':'售罄')+'</span><b>¥ '+x.price+'</b></p>').join('')+'共 '+list.length+' 条，当前显示前 5 条'
+ }; box.oninput=refresh;refresh()
+}else if(location.pathname==='/A20'){
+ title.textContent='物流查询'
+ let n=1
+ function show(){
+  box.innerHTML='<strong>第 '+n+' / 4 页</strong>'
+  for(let i=0;i<6;i++){
+    const code='SKY-'+String((n-1)*6+i+1).padStart(3,'0')
+    const row=document.createElement('p');row.textContent=code
+    const button=document.createElement('button')
+    button.textContent='查看 '+code
+    button.onclick=()=>{box.innerHTML='<h2>'+code+'</h2><p>物流状态<b>'+(code==='SKY-017'?'运输中':'已签收')+'</b></p><p>更新时间<b>2026-04-15 14:28</b></p>'}
+    row.append(button);box.append(row)
+  }
+  const next=document.createElement('button');next.textContent='下一页';next.onclick=()=>{n++;show()};if(n<4)box.append(next)
+ }show()
+}else{
+ title.textContent='将蓝色方块拖入虚线框'
+ box.innerHTML='<canvas width="730" height="340"></canvas><p id="statusLine">等待拖动</p>'
+ const c=box.querySelector('canvas'),ctx=c.getContext('2d')
+ let x=140,y=236,active=false
+ function draw(){
+  ctx.clearRect(0,0,730,340);ctx.fillStyle='#ffb05a';ctx.fillRect(300,40,70,70)
+  ctx.strokeStyle='#6581ad';ctx.lineWidth=3;ctx.setLineDash([10,8]);ctx.strokeRect(480,116,108,108)
+  ctx.fillStyle='#3769ef';ctx.fillRect(x-34,y-34,68,68)
+ }
+ c.onmousedown=e=>{active=e.isTrusted&&Math.abs(e.offsetX-x)<34&&Math.abs(e.offsetY-y)<34;if(active)statusLine.textContent='已按下'}
+ c.onmousemove=e=>{if(active&&e.isTrusted){x=e.offsetX;y=e.offsetY;draw();statusLine.textContent='拖动中　'+x+'，'+y}}
+ c.onmouseup=e=>{if(active&&e.isTrusted){active=false;statusLine.textContent=(Math.abs(x-534)<=20&&Math.abs(y-170)<=20)?'已松开 · 蓝色方块完全位于框内':'未完成'}}
+ draw()
+}
+</script></html>

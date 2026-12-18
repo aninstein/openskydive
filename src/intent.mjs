@@ -131,9 +131,9 @@ export function personalPlan(job) {
   const basic=direct(job)
   if(basic || job.mode!=='control'||job.until||job.shortcut)return basic
   const goal=trim(job.goal)
-  const arithmetic=goal.match(/^(?:打开|启动|用|使用)\s*(?:一下)?(?:那个|这个)?(?:计算器|calculator)[，,\s]*(?:然后|并且|并|接着|来)?\s*(?:帮我)?(?:计算|算一下|算一算|算|输入)?(?:一下|下)?\s*(\d{1,12}(?:\.\d+)?\s*(?:[xX×*+÷/\-]|加上?|减去?|乘以?|除以)\s*\d{1,12}(?:\.\d+)?)\s*(?:等于多少|是多少|=|[?？])?$/iu)
+  const arithmetic=goal.match(/^(?:打开|启动|用|使用)\s*(?:一下)?(?:那个|这个)?(?:计算器|calculator)[，,\s]*(?:然后|并且|并|接着|来)?\s*(?:帮我)?(?:计算|算一下|算一算|算出|算|输入)?(?:一下|下)?\s*(\d{1,12}(?:\.\d+)?\s*(?:[xX×*+÷/\-]|加上?|减去?|乘以?|除以)\s*\d{1,12}(?:\.\d+)?(?:\s*(?:再)?(?:[+\-]|加上?|减去?)\s*\d{1,12}(?:\.\d+)?)?)\s*(?:[，,]保留结果|等于多少|是多少|=|[?？])?$/iu)
   if(arithmetic){
-    const expression=arithmetic[1].replace(/\s/g,'').replace(/[xX×]|乘以?/u,'*').replace(/÷|除以/u,'/').replace(/加上?/u,'+').replace(/减去?/u,'-')
+    const expression=arithmetic[1].replace(/\s/g,'').replace(/[xX×]|乘以?/u,'*').replace(/÷|除以/u,'/').replace(/再/gu,'').replace(/加上?/gu,'+').replace(/减去?/gu,'-')
     return {routine:'calculator',goal:expression}
   }
   if(!webContinuation(goal))return webPlan(goal)

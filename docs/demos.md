@@ -4,6 +4,8 @@
 
 每段动图都来自对应视频。MP4 保留完整画面时序，浏览器录屏已遮住地址栏和无关窗口。早期录屏中的任务面板与当前版本有差异。
 
+[常用软件练习与核验说明](benchmarks.md#录屏与核验) · [悬浮窗图表](window-states.md#在悬浮窗看结果)
+
 ## 浏览器操作
 
 **[用两条指令分别查找 SwiftUI 和 Python 文档 · 32 秒](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)**

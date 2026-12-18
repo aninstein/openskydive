@@ -30,6 +30,7 @@ test('browser instructions resolve a page or search, never just the browser or a
   for(const text of ['不要打开百度','打开浏览器','访问 javascript:alert(1)','打开 file:///tmp/a','打开 https://x:y@example.com','打开浏览器搜索猫然后点击购买'])assert.equal(webPlan(text),undefined)
 })
 test('repeated digits in arithmetic never go through the visual duplicate guard',()=>{
+  assert.deepEqual(personalPlan({mode:'control',goal:'用计算器算出 128 × 36 再减 608，保留结果。'}),{routine:'calculator',goal:'128*36-608'})
   assert.deepEqual(personalPlan({mode:'control',goal:'打开计算器并且计算100×100。'}),{routine:'calculator',goal:'100*100'})
   assert.equal(personalPlan({mode:'control',goal:'打开计算器计算1+3再点别的按钮'}),undefined)
   assert.equal(personalPlan({mode:'guide',goal:'打开计算器计算1+3'}),undefined)

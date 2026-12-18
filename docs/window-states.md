@@ -33,3 +33,11 @@ OpenSkydive 可以用 `openskydive float` 显示悬浮窗。OpenSkydive Desktop 
 可从菜单栏或设置重新显示。独立 CLI 或 MCP 任务没有主窗口时，关闭后可从菜单栏恢复或停止。关闭、收起和恢复都不会替你授权。
 
 图中使用原生控件和示例任务。运行 `npm run build` 后，可用 `npm run test:float` 验证隐藏时的授权等待。测试不发送桌面操作。
+
+## 在悬浮窗看结果
+
+<img src="media/result-panel.png" width="280" alt="悬浮窗上方的结果图表与底部输入框">
+
+从悬浮窗发送任务，回复会在原输入框上方展开。Desktop 也可从会话标题菜单选「在悬浮窗展示最新回复」。收起时保留草稿，点竖三点菜单可调大小、查看或移除卡片。卡片宽高为 9∶16，最高占可用屏幕高度的三分之二。关键操作需要确认时先处理确认。
+
+主 Agent 可以用 MCP 的 `op=report` 提供文字和最多 24 个数据点，按表格、柱状图或折线图显示。通过 `op=log` 和本次返回的 `logId` 回读证据。任务摘要保存在 `~/.openskydive/logs/`，可能含网页正文、屏幕文字和回复。启动进程前设 `OPENSKYDIVE_NO_LOG=1` 停写新日志。已有记录和 Desktop 会话数据库分别管理。

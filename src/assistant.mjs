@@ -1,3 +1,6 @@
+import { serveCards } from './result.mjs'
+import { BrowserRun, formPlan, fillForm } from './browser.mjs'
+import { journal } from './journal.mjs'
 import {refreshCatalog} from './catalog-sync.mjs'
 import {store,refreshStore} from './ollama-store.mjs'
 import { reloadCatalog, catalogWarning, catalogUpdatedAt, createCatalog } from './model-catalog.mjs'
@@ -19,23 +22,47 @@ import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
+  const log = journal()
+  job.logId = log.info.logId
+  log.write('begin',{route:'desktop'})
+  const form = !job.remote && !job.duplex && job.mode === 'control' && !job.until && formPlan(job.goal)
   const search=submitted && !job.remote && !job.duplex && job.kind==="conversation" && job.mode==="control" && searchTask(job.goal)
   const lesson=!annotationIntent(job.goal) && !search && submitted && !job.remote && !job.duplex && job.kind==='conversation' && lessonPlan(job.goal)
   const plan=lesson||search?null:submitted?personalPlan(job):direct(job)
-  if (!plan && !search && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
+  if (!form && !plan && !search && !job.remote && !ready(job.model)) {
+    log.write('error',{status:'model-unavailable'})
+    throw Error('请先准备本地模型')
+  }
   const bridge = new Bridge()
   attach(bridge)
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
   const combined = AbortSignal.any([signal, stopped.signal])
-  const send = request => {
+  const send = async request => {
     if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
-    const start = request.op === 'routine' || request.op === 'start' || request.op === 'duplex'
-    return bridge.send(start ? {...request, submitted, panel:bridge.preferences} : request, combined)
+    const start = request.op === 'webStart' || request.op === 'routine' || request.op === 'start' || request.op === 'duplex'
+    const response = await bridge.send(start ? {...request, submitted, panel:bridge.preferences} : request, combined)
+    if (['start','observe','act','routine'].includes(request.op))
+      log.write(request.op,{status:response.status,completed:response.completed,interrupted:response.interrupted})
+    return response
   }
   try {
+    if (form) {
+      const browser = new BrowserRun({makeBridge:()=>({send,closed:bridge.closed,stop:()=>bridge.stop()})})
+      try {
+        const result = await fillForm(form,browser,combined,log,progress)
+        const verified = result.status === 'web-verified'
+        const answer = verified ? '已回读核对表单，未提交。' : '表单未能完整核对，未提交。'
+        await send({op:'hostQuestion',prompt:answer+' 请检查浏览器窗口，完成后关闭临时窗口。',options:['关闭临时窗口']})
+        onAnswer?.(answer)
+        log.write('result',{...result,answer})
+        return {...result,answer}
+      } finally { await browser.close() }
+    }
     if(job.duplex && submitted && !job.remote && job.mode==='control') {
-      return await withModel(combined,api=>runDuplex(api,bridge,send,job,combined,progress,trace))
+      const result = await withModel(combined,api=>runDuplex(api,bridge,send,job,combined,progress,trace))
+      log.write('result',result)
+      return result
     }
     let answer
     const activity=async fields=>{
@@ -65,7 +92,11 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
         await sleep(answer?3600:1000,undefined,{signal:combined})
       }catch{} // A finished or denied helper has no panel to update.
     }
+    log.write('result',{...result,answer:result.answer ?? job.answer ?? answer})
     return result
+  } catch (error) {
+    log.write('error',{status:signal.aborted?'cancelled':'interrupted'})
+    throw error
   } finally { await bridge.stop() }
 }
 
@@ -75,7 +106,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const lifetime = new AbortController()
   const dir = dataDirectory ?? join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Personal':'dsh-openskydive')
   const settings = join(dir,'model.json')
-  let personal, liveBridge, preferences, panelJob
+  let personal, liveBridge, preferences, panelJob, cardReceipt
   function connectPanel(job, bridge) {
     panelJob = job.id
     liveBridge = bridge
@@ -127,11 +158,13 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       const command = JSON.parse(line)
       if (command.op === 'quit') { ui.kill(); return }
       if (command.op === 'existing') return started.resolve('focused')
+      if (command.op === 'cardReceipt') return cardReceipt?.(command)
       if (command.op === 'ready' && !queue) {
+        if (!demo) cardReceipt = serveCards(write,lifetime.signal)
         queue = new TaskQueue({
           storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
           run: demo?.run ?? ((job,signal,progress,trace) => job.execution ? workspace.execute(job,signal,progress,trace) : runDesktop(job,signal,progress,blocked,!!Personal,
-            Personal ? answer=>{job.answer=answer} : undefined,trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))), update
+            answer=>{if(Personal)job.answer=answer;else write({taskAnswer:answer,id:job.id})},trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))), update
         })
         if(!Personal && !demo) {
           publishModels()
@@ -166,7 +199,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
             const mode=annotationIntent(goal)?'guide':searchTask(goal)?'control':lesson?(lesson.demo?'control':'guide'):
               /^(?:请|帮我)?(?:读一下屏幕|看看屏幕)/u.test(goal)?'read':'control'
             const modelID=workspace?.vision??model
-            if(!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
+            if(!formPlan(goal)&&!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
             // A chat model selection does not authorize sending screen data to it.
             const id=queue.add({goal,mode,model:modelID,kind:'conversation',sessionId:personal.sessionId})
             // Keep contextual references in RAM, out of run storage and UI snapshots.
@@ -257,7 +290,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         }
         if (command.op === 'add') {
           const vision=workspace?.vision??model
-          if (!direct(command) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
+          if (!direct(command) && !(command.mode==='control' && formPlan(command.goal)) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
           if(Personal){command.kind='conversation'; command.sessionId=personal.sessionId}
           command.model = vision
         }

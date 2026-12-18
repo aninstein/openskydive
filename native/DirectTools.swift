@@ -38,16 +38,20 @@ import Carbon.HIToolbox
 struct SimpleArithmetic {
     let expression, answer:String
     init?(_ text:String) {
-        guard let match=text.wholeMatch(of:#/(\d{1,12}(?:\.\d{1,12})?)([+*/-])(\d{1,12}(?:\.\d{1,12})?)/#),
+        guard let match=text.wholeMatch(of:#/(\d{1,12}(?:\.\d{1,12})?)([+*/-])(\d{1,12}(?:\.\d{1,12})?)(?:([+-])(\d{1,12}(?:\.\d{1,12})?))?/#),
               let left=Decimal(string:String(match.1),locale:Locale(identifier:"en_US_POSIX")),
               let right=Decimal(string:String(match.3),locale:Locale(identifier:"en_US_POSIX")) else { return nil }
-        let result:Decimal
+        var result:Decimal
         switch match.2 {
         case "+": result=left+right
         case "-": result=left-right
         case "*": result=left*right
         case "/" where right != 0: result=left/right
         default: return nil
+        }
+        if let op=match.4, let value=match.5 {
+            guard let n=Decimal(string:String(value),locale:Locale(identifier:"en_US_POSIX")) else { return nil }
+            result = op == "+" ? result+n : result-n
         }
         expression=text
         answer=NSDecimalNumber(decimal:result).stringValue
@@ -87,9 +91,11 @@ struct SimpleArithmetic {
     try await Task.sleep(for:.milliseconds(250))
     try await panel.check()
     guard app.isActive else {return fallback}
-    let visible=controls(win,Display(CGMainDisplayID()))
-    for control in visible where ["AXStaticText","AXTextField"].contains(control["role"] as? String ?? "") {
-        if let label=control["text"] as? String,
+    guard let current=focusedWindow(pid), CFEqual(win,current) else { return fallback }
+    let visible=observedControls(win,Display(CGMainDisplayID()))
+    for control in visible where ["AXStaticText","AXTextField"].contains(control.snapshot.role) {
+        // Calculator labels the display as an edit field. Only its AXValue is numeric.
+        if let label=attribute(control.node,kAXValueAttribute) as? String,
            label.replacingOccurrences(of:",",with:"").replacingOccurrences(of:"−",with:"-")==math.answer {
             return ["status":"calculated","completed":1,"answer":value]
         }

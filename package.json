@@ -24,6 +24,9 @@
     "docs/EdgeGlow-LICENSE",
     "docs/guide.md",
     "docs/cli.md",
+    "docs/benchmarks.md",
+    "docs/agent-workflows.md",
+    "docs/media/result-panel.png",
     "docs/window-states.md",
     "docs/media/float-*.png",
     "docs/media/permissions.gif",
@@ -77,5 +80,8 @@
   "private": true,
   "bin": {
     "openskydive": "src/cli.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
   }
 }

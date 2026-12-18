@@ -10,6 +10,14 @@
 
 **[下载 32 秒原速录屏](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/browser.mp4)** · 上图以两倍速展示第一轮。完整视频还包含第二轮查找 Python 文档的过程。两轮都由本机执行器操作 Chrome。
 
+## 悬浮窗结果卡片
+
+主 Agent 可以按任务编号读取本机日志，核对来源后用 `openskydive report` 把文字、表格或图表放到输入框上方。收起卡片后可以继续输入。[试用表单和结果卡片](docs/agent-workflows.md)
+
+<img src="docs/media/result-panel.png" width="238" alt="悬浮窗中的图表与输入框">
+
+[验收题与录制范围](docs/benchmarks.md)
+
 ## 能帮你做什么
 
 - **带你找到入口。** 说「用箭头指出搜索框，先别点」，指针会移到目标附近，输入和点击由你完成。
@@ -55,6 +63,8 @@ openskydive doctor
 ## 模型与隐私
 
 - `openskydive config` 打开推荐模型和在线 API 配置。`openskydive store` 浏览 Ollama 的本地视觉版本。[查看模型市场演示](docs/demos.md#模型市场) · [编辑推荐清单](docs/cli.md#编辑本地推荐清单)
+- CLI 和 MCP 默认把任务摘要写到 `~/.openskydive/logs/`。文字可能含私人信息。启动进程前可设 `OPENSKYDIVE_NO_LOG=1` 关闭新日志。
+
 - 本机模式在 Mac 上分析画面。逐步协作模式经你同意后，可把主屏控件和识别出的文字交给主 Agent。开始前请收起敏感窗口，遇到登录、付款、发送或删除时请接管。
 
 [架构](docs/agent-architecture.md) · [DSH 兼容插件](docs/compat.md) · [旧版个人助手](docs/personal.md) · [第三方声明](NOTICE.md) · [GPL v3](LICENSE)

@@ -51,6 +51,7 @@ final class Service {
     private var commands = SeenCommands()
     private var elements = [ObservedControl]()
     private var obsolete = false
+    private var browserOrigin: String?
     private var webFrame = false
     private var accessibilityPID: pid_t?
     private var observedFocus: AXUIElement?
@@ -404,6 +405,32 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+        if request.op == "webStart" {
+            guard let origin=request.goal, let url=URL(string:origin), let scheme=url.scheme,
+                  ["https","http"].contains(scheme), url.host != nil, url.user == nil,
+                  url.password == nil, request.mode == "control" else { throw Failure("无效的浏览器会话") }
+            let notice = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] == "1" ? "" : "本机保存文字摘要日志。"
+            try await begin(request,shortcut:"将在独立 Chrome 窗口打开 "+origin+"。页面文字会返回调用方。"+notice+"仅填写非敏感信息。")
+            bar?.review.state = .on
+            browserOrigin = origin
+            bar?.show("正在打开网页")
+            return ["status":"ready"]
+        }
+        if request.op == "webCheck" {
+            guard let origin=browserOrigin, let panel=bar, request.goal==origin else {throw Failure("网页任务已结束")}
+            try await panel.check()
+            try requireDesktop()
+            return ["status":"ready"]
+        }
+        if request.op == "webPermit" {
+            guard let origin=browserOrigin, let panel=bar, request.goal==origin,
+                  let note=request.note, note.count <= 180 else {throw Failure("请重新打开浏览器任务")}
+            try await panel.check()
+            try await panel.confirm(origin+"\n"+note)
+            try requireDesktop()
+            panel.show(note)
+            return ["status":"ready","speed":panel.delay<60 ? 0.5 : panel.delay>160 ? 1.35 : 1.0]
+        }
         if request.op=="duplex" { return try await startConversation(request) }
         if let session=conversation, let panel=bar {
             if request.op=="visionStatus" {

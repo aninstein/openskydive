@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs'
+import { cases, score } from './bench.mjs'
+import { listLogs, readLog } from './journal.mjs'
 import { inventory, manageModel } from './model-manager.mjs'
 import { refreshCatalog } from './catalog-sync.mjs'
 import { refreshStore, store } from './ollama-store.mjs'
@@ -19,7 +22,8 @@ async function main() {
 openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
-openskydive schema`)
+openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
+openskydive bench [review.json] | schema`)
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
   if (['config', 'store', 'settings', 'float'].includes(op)) {
@@ -57,7 +61,15 @@ openskydive schema`)
       await manageModel('pull', defaultModel, new AbortController().signal, (s) => console.error(s))
     return print(host === undefined ? inventory() : install(host, process.cwd()))
   }
+  if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
+  if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
   const engine = createEngine()
+  if (op === 'report') return print(await engine.call({...JSON.parse(args[0] || '{}'),op}))
+  if (op === 'web') {
+    const existing = args.length > 1
+    const request = {...JSON.parse(args[existing ? 1 : 0] || '{}'),op}
+    return print(existing ? await runCommand(args[0],request) : await startRun(request))
+  }
   if (op === 'schema') return print(engine.definition)
   if (op === 'doctor' || (op === 'status' && !args.length)) return print(await engine.call({ op: 'status' }))
   if (op === 'local' || op === 'start') {

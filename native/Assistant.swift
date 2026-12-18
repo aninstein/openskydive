@@ -314,6 +314,7 @@ final class AssistantModel: ObservableObject {
   }
   var autoRevealMini: () -> Void = {}
   var revealMini: () -> Void = {}
+  var revealCard: (FloatingCard) -> Void = { _ in }
   var dismissMini: () -> Void = {}
   init() {
     call.onset = { [weak self] in
@@ -559,6 +560,11 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var keepMini = false
   private var suppressed = UserDefaults.standard.bool(forKey:"float.closed")
   private var lastJob:String?
+  private var queuedCard:FloatingCard?
+  private var awaitingReply:Int?
+  private var floatingJob:String?
+  private var taskAnswer:String?
+  private var thread:String?
   private var standalone: DispatchSourceProcess?
   private var shortcut: Shortcut?
   private var item: NSStatusItem?
@@ -648,7 +654,28 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     reply(["op":"panel","action":"preferences","panel":fields])
   }
 
+  private func showCard(_ card:FloatingCard) {
+    if model.panelJob != nil || standalone != nil || model.running != nil || companion.pending != nil {
+      queuedCard = card
+      return
+    }
+    queuedCard = nil
+    showMini()
+    companion.showCard(card)
+  }
+
   private func syncMini() {
+    #if SKY_DESKTOP
+    if thread != model.personal.sessions?.current {
+      if thread != nil {
+        companion.clearCard()
+        queuedCard = nil
+        awaitingReply = nil
+        floatingJob = nil
+      }
+      thread = model.personal.sessions?.current
+    }
+    #endif
     let active = model.listening || model.transcript != nil
     if recording != active {
       recording = active
@@ -683,6 +710,22 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.setIdle(current ?? "", detail:detail, preview:current == nil ? (ended?.answer ?? preview) : "",
                       busy:model.running != nil || !model.personal.status.isEmpty,
                       completion:completion,error:warning,history:history,stopped:stopped)
+    guard model.running == nil, model.personal.status.isEmpty, standalone == nil else { return }
+    if let id = awaitingReply, let last, last.id != id, last.role != "user" {
+      awaitingReply = nil
+      if last.role == "assistant", !last.text.isEmpty, !suppressed, !companion.ball {
+        queuedCard = FloatingCard(title:"最新回复",summary:last.text)
+      }
+    }
+    if let id = floatingJob, let job = model.data.jobs.first(where:{$0.id == id && !$0.active}) {
+      floatingJob = nil
+      if let text = taskAnswer ?? job.answer, !text.isEmpty, !suppressed, !companion.ball,
+         job.state == "done" || job.state == "review" {
+        queuedCard = FloatingCard(title:job.label,summary:text)
+      }
+      taskAnswer = nil
+    }
+    if let value = queuedCard, companion.pending == nil { showCard(value) }
   }
 
   private func stopMicrophone() {
@@ -738,7 +781,8 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
         self.standalone?.cancel()
         self.standalone = nil
         self.model.miniVisible = false
-        if !self.suppressed && self.keepMini { self.showMini() }
+        if let card = self.queuedCard { self.showCard(card) }
+        else if !self.suppressed && self.keepMini { self.showMini() }
       }
       standalone = source
       source.resume()
@@ -764,6 +808,9 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.display()
   }
   @objc private func closeMini() {
+    queuedCard = nil
+    awaitingReply = nil
+    floatingJob = nil
     suppressed = true
     UserDefaults.standard.set(true,forKey:"float.closed")
     keepMini = false
@@ -815,6 +862,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     model.hide = { [weak self] in self?.hideBoard() }
     model.toggleFullScreen = { [weak self] in self?.window.toggleFullScreen(nil) }
     model.autoRevealMini = { [weak self] in if self?.suppressed == false { self?.showMini() } }
+    model.revealCard = { [weak self] in self?.showCard($0) }
     model.revealMini = { [weak self] in self?.showMini() }
     model.dismissMini = { [weak self] in self?.closeMini() }
     window.title = appDisplayName
@@ -878,7 +926,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   @objc func openRequested(_ note:Notification?) {
     let mode = (note?.userInfo?["mode"] as? String) ?? CommandLine.arguments.last ?? ""
-    if !isPersonalApp && mode == "--float" { showMini(); return }
+    if mode == "--float" { showMini(); return }
     if !isPersonalApp && ["--config","--store"].contains(mode) {
       model.shop = mode == "--store"
       model.section = "models"
@@ -918,9 +966,9 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           let wasLive = self.model.running?.duplex == true
           if let value = self.companion.submitting {
             if !data.error.isEmpty { self.companion.acknowledge(error:data.error) }
-            else if !isPersonalApp, data.jobs.contains(where:{ job in
+            else if !isPersonalApp, let created = data.jobs.first(where:{ job in
                 job.goal == value && !self.model.data.jobs.contains(where:{$0.id == job.id})
-            }) { self.companion.acknowledge() }
+            }) { self.floatingJob = created.id; self.taskAnswer = nil; self.companion.acknowledge() }
           }
           self.model.data = data
           if self.model.running == nil { self.model.lesson="" }
@@ -942,6 +990,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             if !state.personal.warning.isEmpty { self.companion.acknowledge(error:state.personal.warning) }
             else if let message = state.personal.messages.last(where:{$0.role == "user"}),
                     message.text == value, message.id != self.model.personal.messages.last(where:{$0.role == "user"})?.id {
+              self.awaitingReply = message.id
               self.companion.acknowledge()
             }
           }
@@ -956,6 +1005,16 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
         } else if let event = try? JSONDecoder().decode(VisionStoreEvent.self, from: Data(line.utf8)) {
           self.model.visionStore = event.store
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
+          if let answer = flags["taskAnswer"] as? String, let id = flags["id"] as? String,
+             self.floatingJob == id { self.taskAnswer = answer }
+          if let payload = flags["card"] as? JSON, let id = flags["cardId"] as? String,
+             let bytes = try? JSONSerialization.data(withJSONObject:payload),
+             let card = try? JSONDecoder().decode(FloatingCard.self,from:bytes) {
+            self.showCard(card)
+            let shown = self.queuedCard == nil && self.mini.isVisible
+            reply(["op":"cardReceipt","cardId":id,"displayed":shown,
+                   "width":shown ? self.mini.frame.width : 0,"height":shown ? self.mini.frame.height : 0])
+          }
           if let status = flags["catalogProgress"] as? String { self.model.catalogProgress = status }
           if let message = flags["catalogMessage"] as? String { self.model.catalogMessage = message }
           if let path = flags["catalogPath"] as? String {

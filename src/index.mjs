@@ -109,7 +109,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
       if (op === 'local') {
         const bounded = AbortSignal.any([combined, AbortSignal.timeout(600000)])
         if (plan) return await runRoutine(plan,send,bounded)
-        return await withModel(bounded, api => runLocal(api, request => send(request, bounded), { model, goal, mode, until, turn:()=>current.bridge.turn?.signal, rounds:args.rounds, context:args.context }, bounded))
+        return await withModel(bounded, api => runLocal(api, request => send(request, bounded), { model, goal, mode, until, turn:()=>current.bridge.turn?.signal, rounds:args.rounds, context:args.context, onAnswer:exec.onAnswer }, bounded))
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined
       const options = { image: !!store, ocr: args.ocr !== false }
