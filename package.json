@@ -19,6 +19,7 @@
     "scripts/*.*",
     "bin/compat/OpenSkydive.app",
     "bin/compat/openskydive-embed",
+    "bin/compat/openskydive-audio",
     "native/Info.plist",
     "native/Freefall",
     "docs/Spacedive-LICENSE",
@@ -59,6 +60,7 @@
   "scripts": {
     "build": "npm run build:client && bash scripts/build.sh",
     "build:embed": "bash scripts/build-embed.sh",
+    "build:audio": "bash scripts/build-audio.sh",
     "test:float": "node scripts/test-float.mjs",
     "test": "node --test tests/*.test.mjs",
     "doctor": "node scripts/doctor.mjs",

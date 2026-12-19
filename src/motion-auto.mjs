@@ -20,9 +20,10 @@ export function nextTrial(history, goal) {
 }
 
 export async function playGame(options, io = {}) {
-  const { url, goal, attempts = 3 } = options
+  const { url, goal, attempts = 3, audio = false } = options
   if (
-    Object.keys(options).some((k) => !['url', 'goal', 'attempts'].includes(k)) ||
+    Object.keys(options).some((k) => !['url', 'goal', 'attempts', 'audio'].includes(k)) ||
+    typeof audio !== 'boolean' ||
     !Number.isInteger(goal) ||
     goal < 1 ||
     goal > 999 ||
@@ -52,6 +53,35 @@ export async function playGame(options, io = {}) {
         score = null
       const vision = { api, model, signal }
       const perceive = async (frame) => {
+        if (audio) {
+          const { readActivity, chooseCue, playSound } = await import('./sound-control.mjs')
+          const png = image(frame)
+          const task = await readActivity(vision, png)
+          if (!task.rule?.trim()) throw Error('Game rules unclear')
+          const plan = await chooseCue(vision, task.rule)
+          if (plan.mode === 'unsupported') throw Error('No supported controller for this activity')
+          if (['pitch', 'onset'].includes(plan.mode)) {
+            game = task
+            settings = plan
+            await save(n, 'start', png)
+            await report('plan', { rule: task.rule, mode: plan.mode })
+            return {
+              run: async (controls) => {
+                const outcome = await playSound({
+                  ...controls,
+                  vision,
+                  plan,
+                  task,
+                  first: frame,
+                  report,
+                  save: (stage, png) => save(n, stage, png),
+                })
+                score = outcome.score
+                return outcome
+              },
+            }
+          }
+        }
         game = await readGame(vision, frame)
         if (!game.ready || !game.rule?.trim()) throw Error('未识别到可以开始的游戏')
         const plan = await chooseStrategy(vision, game.rule)
@@ -74,12 +104,12 @@ export async function playGame(options, io = {}) {
           perceive,
           review,
           trace: io.trace ?? (() => {}),
-        }
+        },
       )
       const { status, completed, frames, durationMs, scroll } = result
       const trial = {
         n,
-        ...tuning,
+        ...(result.detected !== undefined ? { detected: result.detected, ignored: result.ignored } : tuning),
         rule: game.rule,
         mode: settings.mode,
         scroll,
@@ -92,6 +122,7 @@ export async function playGame(options, io = {}) {
       trials.push(trial)
       await report('result', trial)
       if (
+        result.detected !== undefined ||
         score === null ||
         score >= goal ||
         completed === 0 ||
@@ -100,7 +131,7 @@ export async function playGame(options, io = {}) {
         break
       tuning = nextTrial(trials, goal)
     }
-    const scores = trials.map((t) => t.score).filter(Number.isInteger)
+    const scores = trials.map((t) => t.score).filter(Number.isFinite)
     const best = scores.length ? Math.max(...scores) : null
     return { model, goal, best, reached: best !== null && best >= goal, trials }
   }

@@ -1,10 +1,18 @@
 # OpenSkydive demos
 
-[Home](README.en.md) · [简体中文](demos.md) · [LiveClick](#liveclick) · [Browser](#browser-guidance) · [Games](#visual-tasks) · [Models](#model-browser) · [Retries](#retries) · [Offline evaluation](#offline-evaluation)
+[Home](README.en.md) · [简体中文](demos.md) · [PianoEcho](#pianoecho) · [LiveClick](#liveclick) · [Browser](#browser-guidance) · [Games](#visual-tasks) · [Models](#model-browser) · [Retries](#retries) · [Offline evaluation](#offline-evaluation)
 
 Each preview comes from the linked recording. Erupt combines macOS window recordings and shows the local demo address. Some early recordings show an older task panel.
 
 [Evaluation notes in Chinese](benchmarks.md#录屏与核验) · [Floating result cards](https://github.com/aninstein/openskydive-desktop/blob/main/docs/guide.en.md#result-cards)
+
+## PianoEcho
+
+Listen to each note and click the matching key. OpenSkydive matched all 24 notes and scored 99.4 out of 100.
+
+[Watch the full run with audio · 0:50](media/pianoecho.mp4) · [Scorecard](media/pianoecho-result.png)
+
+The local model read the rules and selected the pitch strategy. OpenSkydive used the macOS pointer. On question 13 (medium), the game measured a 140 ms delay, 68.4% similarity before timing correction and 99.4% after correction. The weighted score was 157.7 / 158.6.
 
 ## Erupt
 

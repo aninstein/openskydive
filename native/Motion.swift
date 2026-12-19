@@ -22,6 +22,23 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         recent = latest
     }
 
+    // A stationary window may emit no frames while the model is planning or
+    // waiting for sound. Request a new capture rather than reuse an old token.
+    func refresh(_ window: SCWindow, config: SCStreamConfiguration) async throws {
+        let asked = clock.now()
+        let sample = try await SCScreenshotManager.captureSampleBuffer(
+            contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: config)
+        guard let pixel = sample.imageBuffer, CVPixelBufferGetWidth(pixel) == config.width,
+            CVPixelBufferGetHeight(pixel) == config.height,
+            CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA else { return }
+        queue.sync {
+            if (recent?.1 ?? -1) < asked {
+                latest = (pixel, asked)
+                recent = latest
+            }
+        }
+    }
+
     func age(_ time: Double) -> Double { clock.ms(since: time) }
 
     func take(readOnly: Bool = false) -> (Data, Double)? {
@@ -62,6 +79,8 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         let x, y: Double?
         let frame: Int?
         let click: Bool?
+        let pageDown: Bool?
+        let sampleIdle: Bool?
     }
     private var lease: Int32 = -1
     private let sharedLease: Bool
@@ -79,6 +98,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     private var window: SCWindow?
     private var stream: SCStream?
     private let frames = WindowFrames()
+    private let config = SCStreamConfiguration()
     private let cursor = AgentCursor()
     private var seq = 0
     private var started = 0.0
@@ -127,7 +147,6 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         window = win
         title = name
         try check(win)
-        let config = SCStreamConfiguration()
         let scale = min(1, 800 / win.frame.width, 640 / win.frame.height)
         config.width = Int(win.frame.width * scale) / 2 * 2
         config.height = Int(win.frame.height * scale) / 2 * 2
@@ -218,7 +237,12 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             try check(win, at: p)
             mouse(.mouseMoved, p)
             cursor.track(to: p)
-            if req.click == true, frames.age(captured) < 100 {
+            if req.pageDown == true, req.click != true, frames.age(captured) < 100 {
+                let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                    wheel1: -Int32(win.frame.height * 0.45), wheel2: 0, wheel3: 0)
+                event?.setIntegerValueField(.eventSourceUserData, value: eventTag)
+                event?.post(tap: .cghidEventTap)
+            } else if req.click == true, frames.age(captured) < 100 {
                 guard now - lastClick >= 0.075 else { throw Failure("Unsafe click timing") }
                 mouse(.leftMouseDown, p)
                 mouse(.leftMouseUp, p)
@@ -228,6 +252,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             }
         }
         let deadline = now + 0.65
+        var refresh = req.sampleIdle == true
         while now < deadline {
             if let (rgb, time) = frames.take(), frames.age(time) < 80 {
                 captured = time
@@ -236,6 +261,13 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                     "frame": seq, "time": time * 1000, "age": frames.age(time), "rgb": rgb.base64EncodedString(),
                     "clicked": clicked,
                 ]
+            }
+            if refresh {
+                refresh = false
+                try check(win)
+                try await frames.refresh(win, config: config)
+                try check(win)
+                continue
             }
             try await Task.sleep(for: .milliseconds(2))
         }

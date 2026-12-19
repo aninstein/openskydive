@@ -122,6 +122,21 @@ openskydive install --codex
 
 `openskydive bench` 导出[验收题](benchmarks.md)，`openskydive bench review.json` 汇总人工核过的证据。
 
+## 实时系统音频
+
+运行 `npm run build` 构建音频助手。仅在明确请求时分析本机系统输出，其他应用的声音也可能被识别，请先暂停无关播放和通知。使用 macOS 屏幕录制权限，不启用麦克风，不保存原始音频。
+
+```sh
+openskydive listen 10
+openskydive play "$GAME_URL" 100 --audio --once --evidence
+```
+
+`listen` 支持 1～60 秒，每次起音实时输出一行 JSON，包含相对时间（毫秒）、峰值均方根音量、频率（Hz）、MIDI 音高和周期性置信度。短促的非乐音可返回空音高。识别窗口为 60 毫秒，适用于间隔清晰的单音。和弦、连奏和混合声源可能造成误判。
+
+将 `GAME_URL` 设为获准操作的游戏地址，100 换成目标分数。模型从画面理解规则，选择视觉控制、音高匹配琴键或听到提示音后点击固定目标。输入前复核可见布局。最后一次有效提示后静音 5.5 秒会结束监听。按 Esc 中断。`--evidence` 仅保存本地截图，录制视频需另行开启。
+
+MCP 使用 `{"op":"listen","audio":true,"seconds":10}` 获取这段时间的事件列表，或用 `{"op":"play","url":"https://example.org/","score":100,"mode":"control","audio":true}` 玩一局。请替换示例地址。省略 `audio` 时只启用视觉控制。
+
 ## 原生实时运动控制
 
 [Flappy Bird](http://www.lichangan.com/demos.html#motion-native) · 把握点击节奏，让小鸟从水管之间飞过。OpenSkydive 这局连过 14 组，拿到 14 分。

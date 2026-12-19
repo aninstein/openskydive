@@ -124,6 +124,21 @@ List records with `openskydive logs`, read one with `openskydive logs LOG_ID` an
 
 `openskydive bench` exports [evaluation tasks](benchmarks.md). Run `openskydive bench review.json` to summarize manually reviewed evidence.
 
+## Real-time system audio
+
+Run `npm run build` to include the audio helper. OpenSkydive only listens when requested. It analyzes system output locally, including sounds from other apps. Pause unrelated playback and notifications first. The helper uses macOS Screen Recording access, leaves the microphone off and discards raw samples.
+
+```sh
+openskydive listen 10
+openskydive play "$GAME_URL" 100 --audio --once --evidence
+```
+
+`listen` streams one JSON event per onset for 1–60 seconds. Events include relative time in milliseconds, peak RMS, frequency in Hz, MIDI note and periodicity confidence. A transient can have a null pitch. The detector uses a 60 ms window and works best with isolated single notes. Chords, continuous melodies and mixed sources can give ambiguous results.
+
+For a game you are authorized to control, set `GAME_URL` to the URL and replace 100 with the target score. The model reads visible rules and chooses a visual controller, a pitch-to-key mapping or a tap on a fixed target for each sound. It checks the visible layout before input. Five and a half seconds of silence after the last accepted cue ends listening. Press Esc to interrupt. The optional `--evidence` flag saves screenshots locally. Video recording is separate.
+
+MCP accepts `{"op":"listen","audio":true,"seconds":10}` for a bounded event list or `{"op":"play","url":"https://example.org/","score":100,"mode":"control","audio":true}` for one round. Replace the example address. Omit `audio` for visual-only play.
+
 ## Native motion control
 
 [Flappy Bird](http://www.lichangan.com/demos.html#motion-native) · Tap to fly up and pause to let the bird drop. OpenSkydive cleared 14 pairs of pipes in a row for 14 points.

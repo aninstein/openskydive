@@ -20,7 +20,7 @@ export async function runMotion(
     review,
     makeHelper,
     trace = () => {},
-  } = {}
+  } = {},
 ) {
   let { url, seconds = 30, kick = false, settle = 5000, inspect = 2000, offset = [0, 0] } = opts
   let settings = perceive ? null : motionConfig(opts)
@@ -57,14 +57,14 @@ export async function runMotion(
       '--start-maximized',
       dest.href,
     ],
-    { stdio: 'ignore' }
+    { stdio: 'ignore' },
   )
   const abort = new AbortController()
   const closed = new Promise((resolve) =>
     chrome.once('close', () => {
       abort.abort()
       resolve()
-    })
+    }),
   )
   chrome.on('error', () => abort.abort())
   const active = AbortSignal.any([signal, abort.signal])
@@ -85,6 +85,40 @@ export async function runMotion(
       const initial = await helper.send({ op: 'step', frame: 0 }, active)
       seq = initial.frame
       const decision = await perceive(decode(initial))
+      if (typeof decision.run === 'function') {
+        // Sound callbacks and focus checks must share a single native frame sequence.
+        let queue = Promise.resolve()
+        const serial = (fn) => {
+          const next = queue.then(fn)
+          queue = next.catch(() => {})
+          return next
+        }
+        const step = async (action = {}) => {
+          const out = await helper.send({ op: 'step', frame: seq, sampleIdle: true, ...action }, active)
+          seq = out.frame
+          frames++
+          maxAge = Math.max(maxAge, out.age)
+          return out
+        }
+        const press = ([px, py], verify, pageDown = false) => {
+          const requested = performance.now()
+          return serial(async () => {
+            const fresh = decode(await step())
+            if (!verify(fresh)) throw Error('Target changed before input')
+            if (performance.now() - requested > 100) throw Error('Expired sound or input target')
+            const result = await step({ x: px / width, y: py / height, click: !pageDown, pageDown })
+            if (!pageDown && !result.clicked) throw Error('Native input expired')
+          })
+        }
+        const snapshot = () => serial(async () => decode(await helper.send({ op: 'snapshot' }, active)))
+        const outcome = await decision.run({ press, snapshot, signal: active })
+        completed = outcome.completed
+        const info = { ...input, ...outcome, frames, maxAge }
+        log.write('result', info)
+        await helper.stop()
+        if (finished) await finished(active)
+        return { ...info, ...log.info }
+      }
       settings = motionConfig(decision)
       kick = decision.kick
       offset = decision.offset

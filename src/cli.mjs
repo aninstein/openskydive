@@ -34,7 +34,8 @@ openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
-openskydive play URL SCORE [--evidence]
+openskydive play URL SCORE [--audio] [--once] [--evidence]
+openskydive listen SECONDS
 openskydive workflow JSON [--plan-only] | strategy JSON | memory [--index]
 openskydive bench [review.json] | schema`)
   if (op === 'workflow') {
@@ -63,16 +64,28 @@ openskydive bench [review.json] | schema`)
       finally{experienceStore?.close()}
     } finally {process.off('SIGINT',cancel)}
   }
+  if (op === 'listen') {
+    if(args.length !== 1) throw Error('Expected listen SECONDS')
+    const { listen } = await import('./audio.mjs')
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    process.once('SIGINT',cancel)
+    try { await listen(Number(args[0]),controller.signal,print) }
+    finally { process.off('SIGINT',cancel) }
+    return
+  }
   if (op === 'play') {
-    if (args.length !== 2 && !(args.length===3 && args[2]==='--evidence')) throw Error('Expected play URL SCORE [--evidence]')
+    const flags = args.slice(2)
+    if (args.length < 2 || flags.some(f=>!['--audio','--once','--evidence'].includes(f)))
+      throw Error('Expected play URL SCORE [--audio] [--once] [--evidence]')
     const { playGame }=await import('./motion-auto.mjs')
     const { mkdtemp, writeFile }=await import('node:fs/promises')
-    const evidence=args[2]?await mkdtemp('play-'):undefined
+    const evidence=flags.includes('--evidence')?await mkdtemp('play-'):undefined
     const abort=new AbortController()
     const cancel=()=>abort.abort()
     process.once('SIGINT',cancel)
     try {
-      const result=await playGame({url:args[0],goal:Number(args[1])},{
+      const result=await playGame({url:args[0],goal:Number(args[1]),audio:flags.includes('--audio'),attempts:flags.includes('--once')?1:3},{
         signal:abort.signal,
         report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
         save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
