@@ -5,7 +5,7 @@
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">CLI &amp; MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md">Desktop app</a>
+  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">CLI &amp; MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md">Desktop app</a>
 </p>
 
 <p align="center">
@@ -23,6 +23,16 @@ OpenSkydive is an open-source, real-time voice assistant for macOS. It helps you
 [**Full recording · 1:17**](docs/media/liveclick.mp4) · [Scorecard](docs/media/liveclick-result.png) · [Drag and hold details](docs/media/liveclick-gestures.png) · [Challenge rules (Chinese)](examples/LiveClick/README.md)
 
 The local Qwen3-VL 4B model chose the strategy. A test-only controller located targets, tracks and rings in screenshots and executed macOS mouse events. This controller is not included in the released app. The preview shows seconds 6–14 of the same run.
+
+## Navigation benchmark
+
+A request like “Show the remaining charge” gives OpenSkydive a goal without naming the destination page. It selects a saved procedure and verifies the result after clicking. **It correctly reused a procedure for 113 of 140 requests in Chinese and English.** It made no click on the other 27 and no false selection across 72 separate requests that called for abstention.
+
+![Correct reuse and median review time by scenario. Everyday tasks 90%, office tasks 80%, spoken requests 80%, map navigation 65%.](docs/benchmarks/navigation.en.svg)
+
+This regression test ran Qwen3-VL 4B locally with simulated controls and page transitions. The medians include retrieval, model review and simulated feedback after warm-up. First review took about 0.97 seconds. Timings exclude speech recognition and desktop actions.
+
+[**Full HTML report**](docs/benchmarks/report.html) (select **Download raw file** on GitHub and open it in a browser) · [Data CSV](docs/benchmarks/navigation.csv) · [Benchmark script](scripts/bench-recall.mjs)
 
 ## From cloning Erupt to saving an admin form
 
@@ -61,7 +71,7 @@ The host agent can read a local log by task ID, verify its sources and use `open
 | ![Three rounds of LiveWord matching and a completion receipt](docs/media/visual-practice.gif) | ![A local vision model selects nine petals, a celadon palette and a light trail](docs/media/orbit.gif) |
 | [13-second recording](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4) | [22-second Orbit Lab recording](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4) |
 
-When connected through CLI or MCP, your existing agent manages conversations, memory and skills. Follow progress in the [floating window (Chinese)](docs/window-states.md), and pause or take over at any time. For conversations, session switching and reusable skills in a standalone Mac app, use [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md). [Learn about real-time voice collaboration (Chinese)](docs/realtime.md#实时协作).
+When connected through CLI or MCP, your agent manages conversations and skills. OpenSkydive stores and reuses verified navigation procedures locally. Follow progress in the [floating window (Chinese)](docs/window-states.md), and pause or take over at any time. For conversations, session switching and reusable skills in a standalone Mac app, use [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md). [Learn about real-time voice collaboration (Chinese)](docs/realtime.md#实时协作).
 
 ## Get started
 

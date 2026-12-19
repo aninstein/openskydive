@@ -26,6 +26,7 @@
     "docs/guide.md",
     "docs/cli.md",
     "docs/benchmarks.md",
+    "docs/benchmarks",
     "docs/agent-workflows.md",
     "docs/media/result-panel.png",
     "docs/window-states.md",

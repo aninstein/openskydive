@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>OpenSkydive · 自然语言导航复用评测</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#102544;--sub:#526780;--line:#dfe6ef;--blue:#175be2;--mint:#00786b;--paper:#fff}
+body{margin:0;background:#f5f8fc;color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+header{background:var(--paper);border-bottom:1px solid var(--line)}
+header>div,main,footer{width:min(1100px,92%);margin:auto}
+header>div,.brand,nav,button,.head,.summary,.legend,.chart,.filter,footer{display:flex;align-items:center}
+header>div,footer,.head{justify-content:space-between}
+header>div{min-height:74px}
+.brand{font-size:22px;font-weight:720;letter-spacing:-.8px;gap:6px}
+.brand svg{width:43px;height:43px}
+nav{gap:10px}
+button{cursor:pointer;font:inherit;font-size:14px;font-weight:550;color:var(--ink);background:#fff;border:1px solid var(--line);padding:8px 14px;border-radius:9px;gap:8px;line-height:1.4}
+button:hover{background:#edf4ff;color:var(--blue)}
+button:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
+button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#export{background:var(--blue);color:#fff;border-color:var(--blue)}
+#export:hover{background:#1449bd}
+#switch{border-color:transparent}
+.intro{padding:40px 0 9px}
+.kicker{display:flex;align-items:center;gap:12px;font-size:12px;font-weight:700;color:var(--blue);letter-spacing:1.8px;text-transform:uppercase}
+.kicker:before{content:"";width:26px;height:3px;background:var(--blue);border-radius:3px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(29px,4vw,42px);letter-spacing:-.035em;line-height:1.25;margin:10px 0 12px;font-weight:740}
+p{color:var(--sub)}
+.intro p{font-size:16px;max-width:980px}
+.head{margin:32px 0 14px;gap:14px;flex-wrap:wrap}
+h2{font-size:22px;letter-spacing:-.02em;line-height:1.4}
+h2 b{color:var(--blue);font:600 14px ui-monospace,monospace;margin-right:12px;vertical-align:3px}
+.filter{gap:4px;padding:4px;background:#e8eef6;border-radius:10px}
+.filter button{border:0;background:transparent;padding:6px 15px;color:var(--sub)}
+.filter button[aria-pressed=true]{background:#fff;color:var(--blue);box-shadow:0 1px 4px #25437420;border-radius:7px}
+.box{border:1px solid var(--line);border-radius:18px;background:var(--paper);box-shadow:0 4px 14px #1e396604;overflow:hidden}
+.summary{padding:22px 0;background:linear-gradient(111deg,#ecf4ff,#fff 68%);border-bottom:1px solid var(--line)}
+.summary>div{padding:0 3.3%;flex:1;min-width:0}
+.summary>div+div{border-left:1px solid #d6e2ef}
+.summary .hero{flex:1.5;display:flex;align-items:center;gap:18px}
+.summary span{display:block;font-size:14px;font-weight:600;color:var(--sub)}
+.summary strong{display:block;font-size:36px;letter-spacing:-.045em;line-height:1.24;margin:6px 0;font-weight:680}
+.hero strong{color:var(--blue);font-size:44px}
+.summary strong small{font-size:20px;color:var(--sub);font-weight:500;letter-spacing:0}
+.summary p{font-size:13px}
+.ring{width:94px;flex:none;transform:rotate(-90deg)}
+.green{color:var(--mint)}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{text-align:right;padding:15px 22px}
+thead th{font-size:13px;color:var(--sub);font-weight:550;background:#fafbfd}
+tbody th{font-weight:580}
+th:first-child{text-align:left;padding-left:28px}
+th:last-child,td:last-child{padding-right:28px}
+td,tbody th{border-top:1px solid #e9eef4;font-size:15px}
+tbody tr:hover{background:#f6faff}
+.bar{display:flex;align-items:center;gap:14px;justify-content:end}
+.bar i{height:10px;border-radius:6px;overflow:hidden;background:#e9eff7;width:clamp(82px,15vw,184px)}
+.bar i:before{content:"";display:block;width:var(--pct);height:100%;background:linear-gradient(90deg,#245ee9,#19aef0);border-radius:6px}
+.bar b{color:var(--blue);min-width:55px}
+.note{padding:14px 26px;background:#f9fbfe;border-top:1px solid var(--line);font-size:14px}
+.soft{color:var(--sub);font-size:13px}
+.explain{margin:0 0 15px;max-width:960px}
+.method{display:grid;grid-template-columns:1fr 1fr;padding:24px 27px;gap:20px 34px}
+.method p{font-size:14px}
+h3{font-size:16px;margin-bottom:6px}
+pre{margin:0;padding:19px 24px;background:#122742;color:#dfefff;font:13px/1.7 ui-monospace,monospace;overflow:auto}
+footer{margin:32px auto 42px;font-size:13px;color:var(--sub);gap:15px}
+#scope{font-size:13px;color:var(--sub)}
+.mobile{display:none}
+@media screen and (max-width:1060px){
+.ring{width:62px}.summary .hero{gap:10px}.hero strong{font-size:33px}.summary strong{font-size:29px}
+th,td{padding:13px 11px}.summary>div{padding:0 2%}
+}
+@media screen and (max-width:880px){
+header>div{min-height:60px}.brand{font-size:17px;gap:3px}.brand svg{width:30px;height:30px}nav{gap:5px}button{padding:8px;font-size:13px}#print span,#export span{display:none}
+.intro{padding:24px 0 16px}.intro p{font-size:14px}
+.head{margin:24px 0 12px}h2{font-size:20px}
+.filter button{font-size:13px;padding:5px 13px}
+.summary{display:grid;grid-template-columns:1fr 1fr;gap:21px 0;padding:20px 5px}
+.summary>div{padding:0 15px}.summary>div+div{border:0}.summary .hero{grid-column:1/3;gap:19px;border-bottom:1px solid var(--line);padding-bottom:16px}.summary>div:last-child{border-left:1px solid var(--line)}
+.ring{width:74px}.hero strong{font-size:35px}
+.summary span,.summary p{font-size:12px}
+table,tbody{display:block}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px;border-top:1px solid var(--line);padding:15px 18px}
+tbody tr:first-child{border:0}
+tbody th:first-child{grid-column:1/3;white-space:normal;padding:0}
+tbody td,tbody td:last-child{padding:0;border:0;text-align:left;font-size:15px}
+td:before{content:attr(data-key);font-size:12px;display:block;color:var(--sub);white-space:normal}
+.bar{gap:4px;justify-content:start}.bar i{width:60%;height:8px}.bar b{min-width:0}
+.note{padding:14px 18px;font-size:13px}.method{grid-template-columns:1fr;padding:18px}.explain{font-size:14px}pre{font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px}
+footer{flex-wrap:wrap}.soft{font-size:12px}
+}
+@page{size:A4;margin:13mm}
+@media print{
+*{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body{background:white;font-size:11px}
+header>div,main,footer{width:100%}header>div{min-height:46px}.brand{font-size:17px}.brand svg{width:30px}
+nav,.filter,footer{display:none}.intro{padding:16px 0}.intro p,.explain,.method p,.note{font-size:11px;line-height:1.45}
+h1{font-size:26px}h2{font-size:17px}h3{font-size:13px}
+.head{margin:14px 0 9px}.summary{padding:12px 0}
+.summary span,.summary p,.soft,#scope{font-size:10px}.summary strong{font-size:24px}.summary strong small{font-size:16px}
+th,td,tbody th,thead th{padding:7px 8px;font-size:11px}th:first-child,td:last-child,th:last-child{padding-left:15px;padding-right:15px}.bar i{width:95px}.bar b{min-width:32px}.ring{width:64px}
+.note{padding:10px 16px}.box{break-inside:avoid;box-shadow:none;border-radius:10px}
+#speed{break-before:page}.method{padding:12px;gap:9px 16px}pre{padding:11px 18px;font-size:10px}
+}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="-3 -3 108 108">
+  <title>OpenSkydive</title>
+  <g transform="translate(0 0)">
+    <g transform="rotate(-14 50 50)">
+      <path id="left" fill="#52DFCB" d="M3 71 C3 48 16 29 36 22 Q40 21 37 25 C29 34 25 47 25 60 Q25 65 21 65 C16 65 12 69 8 74 Q3 80 3 71 Z"/>
+      <path id="crown" fill="#15B1F0" d="M29 60 C29 40 39 18 50 18 C61 18 71 40 71 60 Q71 66 66 63 Q50 50 34 63 Q29 66 29 60 Z"/>
+      <path id="right" fill="#2563F1" d="M97 71 C97 48 84 29 64 22 Q60 21 63 25 C71 34 75 47 75 60 Q75 65 79 65 C84 65 88 69 92 74 Q97 80 97 71 Z"/>
+    </g>
+  </g>
+  <circle id="dot" cx="54" cy="76" r="9.4" fill="#2563F1"/>
+</svg>
+ OpenSkydive</div>
+  <nav>
+    <button id="switch">English</button>
+    <button id="print"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 12h1"/></svg><span></span></button>
+    <button id="export"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span></span></button>
+  </nav>
+</div></header>
+<main id="report"></main>
+<noscript>请启用 JavaScript 查看离线报告。 Enable JavaScript to view this offline report.</noscript>
+<footer><strong>OpenSkydive</strong><span>CLI &amp; MCP　·　93182d4　·　Apple Silicon</span></footer>
+<script id="measurements" type="text/csv">suite,revision,zh_positive,zh_correct,zh_wrong,zh_no_click,zh_negative,zh_false_accept,zh_top1,zh_top3,zh_top16,zh_filtered_positive,zh_reviewed,zh_model_calls,en_positive,en_correct,en_wrong,en_no_click,en_negative,en_false_accept,en_top1,en_top3,en_top16,en_filtered_positive,en_reviewed,en_model_calls,retrieval_p50_ms,retrieval_p95_ms,first_ms,warm_n,warm_p50_ms,warm_p95_ms
+base,93182d4,20,19,0,1,10,0,13,18,20,1,25,47,20,17,0,3,10,0,9,16,19,0,28,48,2.65,3.91,972,52,110.75,116.77
+holdout,93182d4,20,15,0,5,10,0,15,18,20,3,26,46,20,17,0,3,10,0,17,17,20,0,30,54,2.75,4.65,973,55,112.11,144.29
+spoken,93182d4,20,15,0,5,10,0,13,17,20,2,26,43,20,17,0,3,10,0,14,17,20,0,28,50,3.21,4.22,970,53,112.19,143.98
+varied,93182d4,10,6,0,4,6,0,6,8,10,1,13,23,10,7,0,3,6,0,6,9,10,0,15,25,2.88,4.15,976,27,103.37,110.99</script>
+<script>
+const csv = document.querySelector('#measurements').textContent.trim()
+const [header,...lines] = csv.split('\n')
+const rows=lines.map(line=>{
+  const cells=line.split(',')
+  return Object.fromEntries(header.split(',').map((k,i)=>[k,i<2?cells[i]:Number(cells[i])]))
+})
+const byId=id=>document.getElementById(id)
+const pct=(n,d)=>Number((100*n/d).toFixed(1))+'%'
+let english=location.hash==='#en',group='all'
+const t=(zh,en)=>english?en:zh
+const n=(r,k)=>group==='all'?r['zh_'+k]+r['en_'+k]:r[group+'_'+k]
+const total=k=>rows.reduce((a,r)=>a+n(r,k),0)
+function table(head,body){
+  return '<table><thead><tr>'+head.map(h=>'<th scope="col">'+h+'</th>').join('')+
+    '</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map((value,i)=>i===0?
+      '<th scope="row">'+value+'</th>':'<td data-key="'+head[i]+'">'+value+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+function heading(num,title,extra=''){
+  return '<div class="head"><h2><b>0'+num+'</b>'+title+'</h2>'+extra+'</div>'
+}
+function box(content,note=''){
+  return '<div class="box">'+content+(note?'<p class="note">'+note+'</p>':'')+'</div>'
+}
+function render(){
+  const label=t(['常用导航','办公导航','播放器口语请求','地图导航'],['Everyday tasks','Office tasks','Spoken requests','Map navigation'])
+  const names=t(['全部请求','中文请求','英文请求'],['All','Chinese','English'])
+  const filters=['all','zh','en']
+  const selected=names[filters.indexOf(group)]
+  const buttons=filters.map((id,i)=>'<button data-group="'+id+'" aria-pressed="'+(id===group)+'">'+names[i]+'</button>').join('')
+  const positive=total('positive'),correct=total('correct'),negative=total('negative')
+  const rate=pct(correct,positive)
+  const title=t('自然语言导航复用评测','Natural language navigation report')
+  document.documentElement.lang=t('zh-CN','en')
+  document.title='OpenSkydive · '+title
+  byId('switch').textContent=t('English','简体中文')
+  for(const [id,name] of [['print',t('打印报告','Print report')],['export',t('导出 CSV','Export CSV')]]){
+    const button=byId(id)
+    button.setAttribute('aria-label',name)
+    button.title=name
+    button.querySelector('span').textContent=name
+  }
+  const intro=`<div class="intro"><div class="kicker">CLI + MCP　/　93182d4</div><h1>${title}</h1>
+    <p>${t('用户只说目标，OpenSkydive 从已验证的操作中选择路径并核对结果。本机 Qwen3-VL 4B 在模拟界面上完成评测。','Can OpenSkydive reuse a verified action when a request omits the expected page title? This test uses local Qwen3-VL 4B inference with simulated controls and page transitions.')}</p></div>`
+  const summary=`<div class="summary" aria-live="polite"><div class="hero">
+    <svg class="ring" aria-hidden="true" viewBox="0 0 100 100"><defs><linearGradient id="ink"><stop stop-color="#234ee4"/><stop offset="1" stop-color="#15b1f0"/></linearGradient></defs>
+    <circle cx="50" cy="50" r="42" fill="none" stroke="#d5e4fa" stroke-width="10"/>
+    <circle cx="50" cy="50" r="42" fill="none" stroke="url(#ink)" stroke-width="10" pathLength="100" stroke-dasharray="${100*correct/positive} 100"/>
+    <path d="M33 51l11 11 23-25" transform="rotate(90 50 50)" fill="none" stroke="#235de0" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/></svg>
+    <div><span>${t('正确复用率','Correct reuse rate')}</span><strong>${rate}</strong><p>${selected} · ${correct} / ${positive}</p></div></div>
+    <div><span>${t('未点击','No click')}</span><strong>${total('no_click')} <small>/ ${positive}</small></strong><p>${t('有可用策略的请求','Requests with a saved route')}</p></div>
+    <div><span>${t('反例误选','False picks')}</span><strong class="green">${total('false_accept')} <small>/ ${negative}</small></strong><p>${t('应放弃复用的请求','Requests to decline')}</p></div></div>`
+  const results=table(t(['任务场景','正确复用率','成功 / 请求','未点击','选错目标','反例误选'],['Scenario','Correct reuse rate','Correct / total','No click','Wrong target','False picks']),rows.map((r,i)=>{
+    const p=pct(n(r,'correct'),n(r,'positive'))
+    return [label[i],`<div class="bar"><i style="--pct:${p}"></i><b>${p}</b></div>`,n(r,'correct')+' / '+n(r,'positive'),n(r,'no_click'),n(r,'wrong'),n(r,'false_accept')+' / '+n(r,'negative')]
+  }))
+  const outcome=heading(1,t('导航结果','Navigation outcomes'),'<div class="filter" role="group" aria-label="'+t('请求语言','Request language')+'">'+buttons+'</div>')+
+    box(summary+results,t('成功需要选对目标，并在点击后看到已保存的页面标志。未点击表示记忆复用阶段没有发出点击。反例单独统计，包含前置规则拦截的请求。','Success requires the correct selection and the saved page label to appear after the click. No click means memory issued no action. Negative cases include requests filtered before model review and are counted separately.'))
+  const retrieval=heading(2,t('候选检索','Candidate retrieval'),'<span class="soft">'+selected+'</span>')+
+    box(table(t(['任务场景','可复用请求','首位命中','前三命中','前十六命中','规则拦截'],['Scenario','Eligible cases','Top 1','Top 3','Top 16','Filtered']),rows.map((r,i)=>[label[i],...['positive','top1','top3','top16','filtered_positive'].map(k=>n(r,k))])),
+    t('混合检索在 '+positive+' 条请求中有 '+total('top16')+' 条把正确策略排入前十六。排名只使用请求文本。复用还需通过权限、控件、对象和意图检查。规则拦截统计正例中被前置规则跳过的请求。','Hybrid retrieval placed the correct procedure in the top 16 for '+total('top16')+' of '+positive+' requests. Ranking uses the request alone. Replay also requires permission, visible controls, matching objects and intent. Filtered counts positive cases skipped before review.'))
+  const speed='<section id="speed">'+heading(3,t('本地复核耗时','Local review latency'),'<span class="soft">'+t('全部语言 · 毫秒','All languages · milliseconds')+'</span>')+
+    box(table(t(['任务场景','检索中位数','首次复核','预热后样本','复核中位数','复核 P95'],['Scenario','Retrieval P50','First review','Warm samples','Review P50','Review P95']),rows.map((r,i)=>[label[i],r.retrieval_p50_ms,r.first_ms,r.warm_n,'<strong class="green">'+r.warm_p50_ms.toFixed(2)+'</strong>',r.warm_p95_ms.toFixed(2)])),
+    t('检索单独计时。复核包含检索、本地判断和模拟回执，每组共用模型服务。中位数和 P95 排除每组首次复核，仅计入调用模型的请求，包含反例。P95 表示约 95% 的样本在该时长内完成。','Retrieval is also measured separately. Review includes retrieval, local inference and simulated feedback. Each suite shares a model service. Warm P50 and P95 exclude the first review and cover model-reviewed requests, including negatives. About 95% finish within the P95 time.'))
+  const timings=[
+    [t('进程内缓存命中','In-process cache hit'),'0.005','0.006'],
+    [t('精确查询','Exact lookup'),'0.020','0.028'],
+    [t('保存策略及文字索引','Save procedure and text index'),'0.389','0.648'],
+    [t('记录执行结果','Record outcome'),'0.065','0.101'],
+    [t('FTS5 全文检索','FTS5 text search'),'0.814','1.007'],
+    [t('混合检索，含查询向量','Hybrid search with embedding'),'6.879','7.409']
+  ]
+  const memory=heading(4,t('记忆读写与检索','Memory operations'),'<span class="soft">'+t('1,000 条策略 · 毫秒','1,000 procedures · milliseconds')+'</span>')+
+    box(table(t(['独立存储测试','中位数','P95'],['Storage microbenchmark','Median','P95']),timings),
+    t('每项测量 100 次。全量生成向量用时 2.24 秒。已有向量时，重启向量助手后的首次混合查询为 24 毫秒。此项不含语言模型复核。','100 samples per operation. Indexing took 2.24 seconds. With stored vectors, the first hybrid query after restarting the encoder took 24 ms. These timings exclude language model review.'))
+  const notes=[
+    [t('样本设计','Test design'),t('中英文各 70 条改写和 36 条反例，均未指定预期结果。四组共 212 条请求。每个模拟界面有 10 或 20 个去向，地图组的按钮与结果页标题不同。','70 paraphrases and 36 negatives per language, 212 requests in total. Each simulated screen has 10 or 20 destinations. Map buttons and page titles differ. No expected outcome was supplied.')],
+    [t('运行环境','Environment'),t('Apple Silicon Mac，Node.js 24.10，Qwen3-VL 4B Instruct。SQLite FTS5 与 sqlite-vec 0.1.9 使用 macOS NaturalLanguage 生成的本地向量。','Apple Silicon Mac, Node.js 24.10 and Qwen3-VL 4B Instruct. SQLite FTS5 and sqlite-vec 0.1.9 with local macOS NaturalLanguage embeddings.')],
+    [t('测量边界','Measurement scope'),t('检索与模型推理在本机实际运行。模拟可见控件、点击和页面变化。计时不含 CLI 启动、语音识别、真实桌面操作或后续宿主规划。','Retrieval and inference ran locally. Controls, clicks and page changes were simulated. Timings exclude CLI startup, speech recognition, desktop actions and host replanning.')],
+    [t('如何解读','Interpretation'),t('样本参与过开发调试，每次请求独立执行，不学习测试别名。这里的成功率仅适用于这组回归测试，无法推断真实桌面的端到端成功率或误点风险。','The suites informed development. Queries run independently without learning aliases. These regression results do not establish real desktop completion rates or the risk of incorrect clicks.')]
+  ]
+  const method=heading(5,t('测试方法与复现','Method and reproduction'))+
+    box('<div class="method">'+notes.map(([h,p])=>'<div><h3>'+h+'</h3><p>'+p+'</p></div>').join('')+
+    '</div><pre>node scripts/bench-recall.mjs --model\nnode scripts/bench-recall.mjs --model --holdout\nnode scripts/bench-recall.mjs --model --spoken\nnode scripts/bench-recall.mjs --model --varied\nnode scripts/bench-memory.mjs</pre>')+'</section>'
+  byId('report').innerHTML=intro+outcome+retrieval+speed+memory+method
+}
+byId('report').addEventListener('click',e=>{
+  const id=e.target.closest('[data-group]')?.dataset.group
+  if(id){ group=id;render();document.querySelector('[aria-pressed=true]').focus({preventScroll:true}) }
+})
+byId('switch').onclick=()=>{english=!english;render()}
+byId('print').onclick=()=>window.print()
+byId('export').onclick=()=>{
+  const link=document.createElement('a')
+  link.download='openskydive-navigation.csv'
+  link.href=URL.createObjectURL(new Blob([csv+'\n'],{type:'text/csv;charset=utf-8'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+render()
+</script>
+</body>
+</html>

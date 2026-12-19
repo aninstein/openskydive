@@ -5,7 +5,7 @@
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">CLI 与 MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop">独立桌面版</a>
+  <a href="http://www.lichangan.com/">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">CLI 与 MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop">独立桌面版</a>
 </p>
 
 <p align="center">
@@ -23,6 +23,16 @@ OpenSkydive 是一款开源的实时语音 Mac 桌面助手，能帮你搜索、
 [**完整录屏 · 1 分 17 秒**](docs/media/liveclick.mp4) · [结算截图](docs/media/liveclick-result.png) · [滑轨与长按明细](docs/media/liveclick-gestures.png) · [挑战规则](examples/LiveClick/README.md)
 
 本机 Qwen3-VL 4B 选择操作策略，评测专用控制器根据截图识别目标、轨道和圆环，通过 macOS 鼠标事件执行。控制器未随应用发布。动图节选自同一局的第 6 至 14 秒。
+
+## 自然语言导航评测
+
+用户只说「看看剩余电量」，无需指定结果页名称。OpenSkydive 从已验证的操作中选择路径，点击后核对页面。**140 条中英文请求中，113 条正确复用，27 条未点击。** 另外 72 条应放弃复用的请求中，误选 0 条。
+
+![四组导航的正确复用率与复核耗时。常用导航 90%，办公导航 80%，播放器口语请求 80%，地图导航 65%。](docs/benchmarks/navigation.zh.svg)
+
+本机 Qwen3-VL 4B 在模拟界面上完成回归测试。表中耗时为模型预热后的中位数，包含检索、本地判断和模拟回执。首次复核约 0.97 秒。计时不含语音识别和真实桌面操作。
+
+[**完整 HTML 报告**](docs/benchmarks/report.html)（在 GitHub 点击「Download raw file」，下载后用浏览器打开） · [评测数据 CSV](docs/benchmarks/navigation.csv) · [测试方法与复现](docs/benchmarks.md#自然语言导航评测)
 
 ## 从 git clone 到 Erupt 后台填表
 
@@ -61,7 +71,7 @@ OpenSkydive 是一款开源的实时语音 Mac 桌面助手，能帮你搜索、
 | ![LiveWord 三轮选词和完成回执](docs/media/visual-practice.gif) | ![本地视觉模型选择九片花瓣、青瓷配色和光带](docs/media/orbit.gif) |
 | [13 秒实测回放](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4) | [22 秒 Orbit Lab 录屏](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4) |
 
-通过 CLI 或 MCP 接入时，对话、记忆和技能由你已有的 Agent 管理。你可以在[悬浮窗](docs/window-states.md)里查看进度，随时暂停或接管。想直接在一个 Mac 应用里聊天、切换会话和复用技能，可以用 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。[了解实时语音协作](docs/realtime.md#实时协作)
+通过 CLI 或 MCP 接入时，已有的 Agent 管理对话和技能，OpenSkydive 在本机记录和复用已验证的导航操作。你可以在[悬浮窗](docs/window-states.md)里查看进度，随时暂停或接管。想直接在一个 Mac 应用里聊天、切换会话和复用技能，可以用 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。[了解实时语音协作](docs/realtime.md#实时协作)
 
 ## 快速开始
 
