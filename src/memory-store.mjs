@@ -1,6 +1,7 @@
 // Local to this OS user. No screenshots, action payloads or model answers in episodes.
 import { join } from 'node:path'
 import { closeSync, constants, lstatSync, mkdirSync, openSync } from 'node:fs'
+import { Retrieval, locale } from './retrieval.mjs'
 
 function terms(text) {
   const words = new Set()
@@ -15,6 +16,7 @@ function terms(text) {
 export class MemoryStore {
   constructor(root) {
     this.root = root
+    this.retrieval = new Retrieval(this)
   }
   directory() {
     const dir = join(this.root, 'strategies')
@@ -27,6 +29,7 @@ export class MemoryStore {
     return dir
   }
   close() {
+    this.retrieval.close()
     this.connection?.close()
     this.connection = undefined
   }
@@ -41,21 +44,22 @@ export class MemoryStore {
     }
     closeSync(openSync(file, constants.O_CREAT | constants.O_NOFOLLOW | constants.O_RDWR, 0o600))
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
-    const db = (this.connection = new DatabaseSync(file))
+    const db = (this.connection = new DatabaseSync(file, { allowExtension: true }))
     try {
+      db.enableLoadExtension(false)
       db.exec(
         'PRAGMA busy_timeout=15; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF',
       )
-      if (db.prepare('PRAGMA user_version').get().user_version !== 2)
+      if (db.prepare('PRAGMA user_version').get().user_version !== 3)
         this.transaction(() => {
           const version = db.prepare('PRAGMA user_version').get().user_version
-          if (version === 2) return
+          if (version === 3) return
           if (version === 1) {
-            db.exec('ALTER TABLE aliases ADD COLUMN binding TEXT; PRAGMA user_version=2')
-            return
+            db.exec('ALTER TABLE aliases ADD COLUMN binding TEXT')
           }
-          if (version !== 0) throw Error('Unsupported memory format')
-          db.exec(`
+          if (version > 3) throw Error('Unsupported memory format')
+          if (version === 0)
+            db.exec(`
           CREATE TABLE plans(id TEXT PRIMARY KEY, source TEXT, app TEXT, pattern TEXT, body TEXT,
             updated INTEGER, wins INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0, total_ms INTEGER DEFAULT 0);
           CREATE INDEX lookup ON plans(source,pattern,app);
@@ -68,10 +72,18 @@ export class MemoryStore {
           CREATE TABLE episodes(seq INTEGER PRIMARY KEY,at INTEGER,route TEXT,status TEXT,completed INTEGER,
             verified INTEGER,ms INTEGER,plan_id TEXT REFERENCES plans ON DELETE SET NULL);
           CREATE INDEX history ON episodes(plan_id);
-          PRAGMA user_version=2;
         `)
-          this.importLegacy(dir)
+          db.exec(`
+            ALTER TABLE plans ADD COLUMN language TEXT;
+            CREATE TABLE embeddings(id TEXT PRIMARY KEY REFERENCES plans ON DELETE CASCADE,model TEXT NOT NULL,vector BLOB NOT NULL);
+            PRAGMA user_version=3;
+          `)
+          const update = db.prepare('UPDATE plans SET language=? WHERE id=?')
+          for (const row of db.prepare('SELECT id,pattern FROM plans').all())
+            update.run(locale(row.pattern), row.id)
+          if (version === 0) this.importLegacy(dir)
         })
+      this.retrieval.init(db)
       return db
     } catch (error) {
       this.close()
@@ -93,9 +105,10 @@ export class MemoryStore {
   put({ id, source, plan }, pattern) {
     const db = this.db
     db.prepare(
-      `INSERT INTO plans(id,source,app,pattern,body,updated) VALUES(?,?,?,?,?,?)
+      `INSERT INTO plans(id,source,app,pattern,body,updated,language) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated=excluded.updated,blocked=0`,
-    ).run(id, source, plan.bundle, pattern, JSON.stringify(plan), Date.now())
+    ).run(id, source, plan.bundle, pattern, JSON.stringify(plan), Date.now(), locale(pattern))
+    this.retrieval.replace(db, id, plan)
     db.prepare('DELETE FROM aliases WHERE id=?').run(id)
     db.prepare('DELETE FROM concepts WHERE id=?').run(id)
     const add = db.prepare('INSERT INTO concepts VALUES(?,?,?,?)')
@@ -103,7 +116,7 @@ export class MemoryStore {
     for (const t of terms(facts.join(' ').replaceAll('{value}', ' '))) add.run(id, source, plan.bundle, t)
   }
   // The application and source are hard boundaries. Only return a small shortlist.
-  candidates(source, app, text) {
+  candidates(source, app, text, includeRecent = true) {
     const db = this.db
     const words = terms(text).slice(0, 16)
     const ranked = words.length
@@ -115,6 +128,7 @@ export class MemoryStore {
           )
           .all(source, app, ...words)
       : []
+    if (!includeRecent) return ranked.filter((row) => !row.blocked)
     const recent = db
       .prepare('SELECT * FROM plans WHERE source=? AND app=? ORDER BY updated DESC LIMIT 5')
       .all(source, app)
@@ -138,6 +152,7 @@ export class MemoryStore {
         db.prepare(
           `UPDATE plans SET wins=wins+?, failures=failures+?, blocked=?,total_ms=total_ms+?,updated=? WHERE id=?`,
         ).run(success ? 1 : 0, success ? 0 : 1, success ? 0 : 1, ms, Date.now(), id)
+        if (!success || alias) this.retrieval.clear()
         if (success && alias) {
           db.prepare('INSERT OR REPLACE INTO aliases VALUES(?,?,?,?,?)').run(
             selection.source,
@@ -160,6 +175,7 @@ export class MemoryStore {
   stats() {
     const db = this.db
     return {
+      retrieval: this.retrieval.status(),
       ...db
         .prepare(
           `SELECT count(*) AS strategies,coalesce(sum(blocked),0) AS suspended,

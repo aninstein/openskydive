@@ -42,7 +42,7 @@ function bridge(scenes) {
     return { closed, stop, send: async () => scenes.shift() }
   }
 }
-const pick = async () => Response.json({ message: { content: '{"pick":1}' } })
+const pick = async () => Response.json({ message: { content: '{"relation":"equivalent","pick":1}' } })
 async function local(store, args, scenes, api = pick) {
   const experience = new Experience(store, args, 'local')
   const requests = []
@@ -90,6 +90,7 @@ test('ordinary start, act and watch teach a reusable parameterized plan on expli
     ],
     () => assert.fail('unexpected inference'),
   )
+  assert.equal(result.confidence, 'high')
   assert.equal(result.match, 'exact')
   assert.equal(result.requests[1].actions[0].x, 150)
   assert.equal(result.status, 'matched')
@@ -139,6 +140,7 @@ test('paraphrase uses local selection once then a verified alias, no cross-sourc
     assert.equal(JSON.parse(body.messages.at(-1).content).options[0].outcome, '月报详情')
     return pick()
   })
+  assert.equal(answer.confidence, 'medium')
   assert.equal(answer.match, 'semantic')
   assert.equal(answer.status, 'matched')
   assert.equal(memory.stats().aliases, 1)
@@ -208,8 +210,9 @@ test('abstention, corrections, sensitive actions, stale screens and opt-out cann
     memory,
     { ...request, goal: '打开「日报」的详细页面' },
     [state(1, ['日报'])],
-    async () => Response.json({ message: { content: '{"pick":0}' } }),
+    async () => Response.json({ message: { content: '{"relation":"different","pick":0}' } }),
   )
+  assert.equal(refused.confidence, 'low')
   assert.equal(refused.status, 'needs-host-plan')
   assert.equal(refused.requests.length, 1)
   assert.equal(memory.stats().aliases, 0)
@@ -286,4 +289,49 @@ test('an interruption while the local model is choosing prevents dispatch', asyn
   )
   assert.equal(result.status, 'interrupted')
   assert.equal(calls, 1)
+})
+
+test('a plan forgotten during semantic review cannot dispatch a click', async (t) => {
+  const memory = setup(t)
+  const record = memory.resolve({ ...request, strategy: plan })
+  memory.save(record)
+  const answer = await local(
+    memory,
+    { ...request, goal: '打开「日报」的详细页面' },
+    [state(1, ['日报'])],
+    async () => {
+      memory.forget(record.id)
+      return pick()
+    },
+  )
+  assert.equal(answer.confidence, 'low')
+  assert.equal(answer.requests.length, 1)
+  assert.equal(memory.stats().strategies, 0)
+})
+
+test('a semantic replay without a supplied outcome cannot promote itself to high confidence', async (t) => {
+  const memory = setup(t)
+  memory.save(memory.resolve({ ...request, strategy: plan }))
+  const args = { ...request, goal: '打开「日报」的明细页', until: undefined }
+  const answer = await local(memory, args, [state(1, ['日报']), state(2, ['日报详情'], { completed: 1 })])
+  assert.equal(answer.confidence, 'medium')
+  assert.equal(memory.stats().aliases, 0)
+})
+
+test('a semantic vote cannot override an explicit change of ownership scope', async (t) => {
+  const memory = setup(t)
+  const goal = '打开我的工作区'
+  const strategy = {
+    template: goal,
+    bundle: app,
+    anchor: '我的工作区',
+    steps: [{ controller: 'click', target: '我的工作区', until: '个人工作区页面' }],
+  }
+  memory.save(memory.resolve({ goal, source: request.source, strategy }))
+  const answer = await local(memory, { mode: 'control', source: request.source, goal: '打开部门工作区' }, [
+    state(1, ['我的工作区']),
+  ])
+  assert.equal(answer.confidence, 'low')
+  assert.equal(answer.requests.length, 1)
+  assert.equal(memory.stats().aliases, 0)
 })

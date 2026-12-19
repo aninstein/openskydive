@@ -1,4 +1,4 @@
-// Synthetic, private profile. Excludes Node startup, UI actions and model inference.
+// Synthetic, private profile. Excludes Node startup, UI actions and local LLM review.
 import { StrategyMemory } from '../src/strategies.mjs'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,6 +35,7 @@ try {
   }
   const row = mem.resolve(item(0))
   const lookupTimes = bench(lookup)
+  const hot = bench(() => lookup(0))
   const save = bench((i) => mem.save(mem.resolve(item(i))))
   const reopen = bench((i) => {
     mem.close()
@@ -44,7 +45,38 @@ try {
   const episode = bench(() =>
     mem.episode({ route: 'local', status: 'matched', selection: row, completed: 1, verified: 1, ms: 100 }),
   )
-  console.log({ size: 1000, lookup: lookupTimes, save, reopen, candidates, episode })
+  const indexStart = performance.now()
+  const index = await mem.retrieval.index(AbortSignal.timeout(60000))
+  if (!index.fts5 || !index.sqliteVec || index.indexed !== 1000) throw Error('Missing local retrieval backend')
+  const indexMs = performance.now() - indexStart
+  const fullText = bench((i) =>
+    mem.retrieval.search('', 'org.example.Workspace', '帮我打开集合' + i + '的详情'),
+  )
+  mem.retrieval.encoder.close()
+  const times = []
+  let coldMs
+  for (let i = 0; i < 105; i++) {
+    const start = performance.now()
+    const rows = await mem.retrieval.rank('', 'org.example.Workspace', '帮我打开集合' + i + '的详情')
+    if (!rows.some((r) => r.via.includes('vector'))) throw Error('Vector channel missing')
+    if (!i) coldMs = Math.round(performance.now() - start)
+    if (i >= 5) times.push(performance.now() - start)
+  }
+  times.sort((a, b) => a - b)
+  const hybrid = { p50_ms: +times[50].toFixed(3), p95_ms: +times[95].toFixed(3) }
+  console.log({
+    size: 1000,
+    lookup: lookupTimes,
+    hot,
+    save,
+    reopen,
+    candidates,
+    episode,
+    indexMs: Math.round(indexMs),
+    fullText,
+    coldMs,
+    hybrid,
+  })
 } finally {
   mem.close?.()
   rmSync(dir, { recursive: true, force: true })

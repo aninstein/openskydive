@@ -21,6 +21,7 @@ try {
     'NOTICE.md',
     'cordis.patch.yml',
     'bin/compat/OpenSkydive.app',
+    'bin/compat/openskydive-embed',
   ]) {
     cpSync(name, join(dir, name), { recursive: true })
   }

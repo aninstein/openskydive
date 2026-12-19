@@ -35,7 +35,7 @@ openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
 openskydive play URL SCORE [--evidence]
-openskydive workflow JSON [--plan-only] | strategy JSON | memory
+openskydive workflow JSON [--plan-only] | strategy JSON | memory [--index]
 openskydive bench [review.json] | schema`)
   if (op === 'workflow') {
     if(args.length!==1 && !(args.length===2&&args[1]==='--plan-only'))throw Error('Expected workflow JSON [--plan-only]')
@@ -150,7 +150,11 @@ openskydive bench [review.json] | schema`)
   if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
   if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
   const engine = createEngine()
-  if (op === 'memory')return print(await engine.call({op}))
+  if (op === 'memory'){
+    if(!args.length)return print(await engine.call({op}))
+    if(args.length!==1 || args[0]!=='--index')throw Error('Expected memory [--index]')
+    return print(await engine.call({op,index:true}))
+  }
   if (op === 'strategy') {
     if(args.length!==1)throw Error('Expected strategy JSON')
     const abort=new AbortController()

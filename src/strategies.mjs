@@ -150,6 +150,10 @@ export class StrategyMemory extends MemoryStore {
     if (idFor(plan, source) !== id) throw Error('Invalid strategy record')
     return { id, source, plan, blocked: !!blocked }
   }
+  current({ id, source, plan }) {
+    const row = this.db.prepare('SELECT body FROM plans WHERE id=? AND source=? AND blocked=0').get(id, source)
+    return row?.body === JSON.stringify(plan)
+  }
   records() {
     return this.db
       .prepare('SELECT * FROM plans')
@@ -164,28 +168,33 @@ export class StrategyMemory extends MemoryStore {
     } catch (e) {
       if (e.code !== 'ENOENT') throw e
     }
-    db.prepare('DELETE FROM plans WHERE id=?').run(id)
+    this.transaction(() => {
+      this.retrieval.remove(db, id)
+      db.prepare('DELETE FROM plans WHERE id=?').run(id)
+    })
     return { status: 'forgotten', id }
   }
   matches(goal, source, app) {
     const text = normalized(goal)
     const pattern = text.replace(/「[^「」]+」|"[^"]+"/u, (x) => x[0] + slot + x.at(-1))
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM plans WHERE source=? AND pattern IN (?,?)' + (app ? ' AND app=?' : '') + ' LIMIT 16',
-      )
-      .all(source, text, pattern, ...(app ? [app] : []))
-    return rows
-      .map((row) => this.decode(row))
-      .map((r) => ({ ...r, bound: bind(r.plan, goal) }))
-      .filter((r) => r.bound)
+    const records = this.retrieval.cached(['plans', source, app, text], () =>
+      this.db
+        .prepare(
+          'SELECT * FROM plans WHERE source=? AND pattern IN (?,?)' + (app ? ' AND app=?' : '') + ' LIMIT 16',
+        )
+        .all(source, text, pattern, ...(app ? [app] : []))
+        .map((row) => this.decode(row)),
+    )
+    return records.map((r) => ({ ...r, bound: bind(r.plan, goal) })).filter((r) => r.bound)
   }
   alias(source, app, phrase) {
-    const row = this.db
-      .prepare(
-        'SELECT p.*,a.binding FROM aliases a JOIN plans p ON a.id=p.id WHERE a.source=? AND a.app=? AND a.phrase=?',
-      )
-      .get(source, app, phrase)
+    const row = this.retrieval.cached(['alias', source, app, phrase], () =>
+      this.db
+        .prepare(
+          'SELECT p.*,a.binding FROM aliases a JOIN plans p ON a.id=p.id WHERE a.source=? AND a.app=? AND a.phrase=?',
+        )
+        .get(source, app, phrase),
+    )
     if (row && row.source === source && row.app === app) return { ...this.decode(row), binding: row.binding }
   }
   // A model can select a plan, never supply a new parameter. Rebind only
