@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="http://www.harnessmono.com/"><img src="../brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
+  <a href="http://www.lichangan.com/"><img src="../brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.harnessmono.com/">Website</a> · <a href="http://www.harnessmono.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="demos.en.md">Demos</a> · <a href="cli.en.md">CLI &amp; MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md">Desktop</a> · <a href="../README.md">简体中文</a>
+  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="demos.en.md">Demos</a> · <a href="cli.en.md">CLI &amp; MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md">Desktop</a> · <a href="../README.md">简体中文</a>
 </p>
 
 OpenSkydive is an open-source Mac assistant that responds to your voice in real time. It can search, click, type and check the results. Connect it to an agent like Codex or Claude Code, or use the standalone desktop app.

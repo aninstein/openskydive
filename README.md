@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="http://www.harnessmono.com/"><img src="brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
+  <a href="http://www.lichangan.com/"><img src="brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.harnessmono.com/">官网</a> · <a href="http://www.harnessmono.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">CLI 与 MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop">独立桌面版</a> · <a href="docs/README.en.md">English</a>
+  <a href="http://www.lichangan.com/">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">CLI 与 MCP</a> · <a href="https://github.com/aninstein/openskydive-desktop">独立桌面版</a> · <a href="docs/README.en.md">English</a>
 </p>
 
 OpenSkydive 是一款开源的实时语音 Mac 桌面助手，能帮你搜索、点击、输入并核对结果。你可以把它接入 Codex、Claude Code 等 Agent，也可以直接使用独立桌面版。
