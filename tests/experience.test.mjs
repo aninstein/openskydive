@@ -42,7 +42,12 @@ function bridge(scenes) {
     return { closed, stop, send: async () => scenes.shift() }
   }
 }
-const pick = async () => Response.json({ message: { content: '{"relation":"equivalent","pick":1}' } })
+const vote = (token, logprob = 0) =>
+  Response.json({ message: { content: token }, logprobs: [{ token, logprob }] })
+const pick = async (_path, body) =>
+  body?.logprobs
+    ? vote(JSON.parse(body.messages[1].content).pages ? 'A' : 'Y')
+    : Response.json({ message: { content: '{"relation":"equivalent","pick":1}' } })
 async function local(store, args, scenes, api = pick) {
   const experience = new Experience(store, args, 'local')
   const requests = []
@@ -334,4 +339,96 @@ test('a semantic vote cannot override an explicit change of ownership scope', as
   assert.equal(answer.confidence, 'low')
   assert.equal(answer.requests.length, 1)
   assert.equal(memory.stats().aliases, 0)
+})
+
+test('short requests can select beyond the first three and verify the saved outcome without until', async (t) => {
+  const memory = setup(t)
+  const items = ['星图', '极光', '气压', '潮汐', '湿度']
+  const candidates = items.map((name) => {
+    const goal = '打开' + name
+    const strategy = {
+      template: goal,
+      bundle: app,
+      anchor: name,
+      steps: [{ controller: 'click', target: name, until: name + '详情' }],
+    }
+    const record = memory.resolve({ goal, strategy, source: request.source })
+    memory.save(record)
+    return { ...record, via: ['vector'] }
+  })
+  memory.retrieval.rank = async () => candidates
+  const args = { mode: 'control', source: request.source, goal: '看看海水涨落情况' }
+  const calls = []
+  const answer = await local(
+    memory,
+    args,
+    [state(1, items), state(2, ['潮汐详情'], { completed: 1 })],
+    async (path, body) => {
+      calls.push(body)
+      return vote(calls.length === 1 ? 'D' : 'Y')
+    },
+  )
+  assert.equal(calls.length, 2)
+  assert.ok(calls.every((x) => x.options.num_predict === 1 && x.logprobs && !x.messages[1].images))
+  assert.equal(JSON.parse(calls[0].messages[1].content).pages.D, '潮汐详情')
+  assert.deepEqual(JSON.parse(calls[1].messages[1].content), { request: args.goal, label: '潮汐' })
+  assert.equal(answer.requests[1].actions[0].x, 350)
+  assert.equal(answer.id, candidates[3].id)
+  assert.equal(answer.status, 'matched')
+  assert.equal(answer.verified, 1)
+  assert.equal(answer.confidence, 'medium')
+  assert.equal(memory.stats().aliases, 0)
+})
+
+test('uncertain or invalid intent answers and failed independent checks never dispatch', async (t) => {
+  const memory = setup(t)
+  memory.save(memory.resolve({ ...request, strategy: plan }))
+  const args = { ...request, goal: '打开「日报」的明细页', until: undefined }
+  for (const replies of [
+    [vote('X')],
+    [vote('B')],
+    [vote('A', -0.15)],
+    [vote('A', 0.01)],
+    [vote('A'), vote('N')],
+    [vote('A'), vote('Y', -0.02)],
+    [vote('A'), Response.json({ message: { content: 'Y' } })],
+    [vote('A'), vote('YES')],
+    [Response.json({ message: { content: 'A' }, logprobs: [{ token: 'X', logprob: 0 }] })],
+  ]) {
+    const answer = await local(memory, args, [state(1, ['日报'])], async () => replies.shift())
+    assert.equal(answer.requests.length, 1)
+    assert.equal(answer.confidence, 'low')
+    assert.equal(answer.handoff.to, 'host')
+  }
+})
+
+test('forgetting during second intent check invalidates the pending replay', async (t) => {
+  const memory = setup(t)
+  const selection = memory.resolve({ ...request, strategy: plan })
+  memory.save(selection)
+  let calls = 0
+  const answer = await local(
+    memory,
+    { ...request, goal: '打开「日报」的明细页', until: undefined },
+    [state(1, ['日报'])],
+    async () => {
+      if (++calls === 1) return vote('A')
+      memory.forget(selection.id)
+      return vote('Y')
+    },
+  )
+  assert.equal(calls, 2)
+  assert.equal(answer.confidence, 'low')
+  assert.equal(answer.requests.length, 1)
+  assert.equal(memory.stats().strategies, 0)
+})
+
+test('a change request cannot be satisfied by replaying a navigation', (t) => {
+  const memory = setup(t)
+  for (const goal of ['把字号调小一点', '速度设为两倍', 'Turn down the volume', 'Increase the contrast']) {
+    assert.equal(new Experience(memory, { ...request, goal }, 'local').invalid, true)
+  }
+  for (const goal of ['看看字体设置', 'Show me the zoom controls']) {
+    assert.equal(new Experience(memory, { ...request, goal }, 'local').invalid, false)
+  }
 })

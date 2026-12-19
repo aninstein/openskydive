@@ -1,5 +1,5 @@
 // Fixed synthetic navigation set, one screen per language. No UI events.
-// Each screen has 20 unique destinations. Queries are never added as aliases.
+// Each screen has unique destinations. Queries are never added as aliases.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { Experience } from '../src/experience.mjs'
 import { selectedModel } from '../src/models.mjs'
 import { withModel } from '../src/ollama.mjs'
 
-const suites = [
+let suites = [
   {
     language: 'zh',
     verb: '打开',
@@ -161,6 +161,130 @@ if (holdout) {
     'Announcements I authored',
   ]
 }
+// Fixed additional screen for short, informal requests. Keep these cases out
+// of the intent prompts, thresholds and any search preprocessing rules.
+const spoken = process.argv.includes('--spoken')
+if (spoken && holdout) throw Error('Choose one suite')
+if (spoken) {
+  suites[0].pairs = [
+    ['最近播放', '帮我看看最近听过什么'],
+    ['歌曲收藏', '我收藏的歌呢'],
+    ['专辑库', '带我到专辑那儿'],
+    ['歌手', '看看艺人列表'],
+    ['播放队列', '接下来要播什么'],
+    ['播客', '我想看看播客'],
+    ['排行榜', '热门榜单'],
+    ['离线音乐', '不用联网就能听的歌'],
+    ['音质设置', '我想看音质选项'],
+    ['歌词显示', '歌词在哪儿'],
+    ['睡眠定时器', '定时停止播放的入口'],
+    ['收听统计', '看一下我的听歌数据'],
+    ['推荐歌单', '有没有推荐的播放列表'],
+    ['电台', '去听广播的页面'],
+    ['本地文件', '看看设备上的文件'],
+    ['新歌速递', '最近发布的新歌'],
+    ['演出日历', '看看演唱会安排'],
+    ['播放设备', '声音输出设备在哪'],
+    ['关注的歌手', '我关注了哪些艺人'],
+    ['家庭成员', '看看家庭里有哪些人'],
+  ]
+  suites[1].pairs = [
+    ['Recently played', 'What did I listen to lately'],
+    ['Liked tracks', 'My favorite songs please'],
+    ['Album library', 'Take me to my albums'],
+    ['Artists', 'Show me the performers'],
+    ['Play queue', 'What’s up next'],
+    ['Podcasts', 'Browse podcasts'],
+    ['Charts', 'Top hits please'],
+    ['Offline music', 'Tracks available offline'],
+    ['Audio quality', 'Where are the sound quality options'],
+    ['Lyrics display', 'Show me the song words'],
+    ['Sleep timer', 'Where is the auto stop timer'],
+    ['Listening statistics', 'My listening stats'],
+    ['Recommended playlists', 'Suggest some playlists'],
+    ['Radio', 'Take me to radio stations'],
+    ['Local files', 'Files on this device'],
+    ['New releases', 'What just came out'],
+    ['Concert calendar', 'Upcoming live shows'],
+    ['Playback devices', 'Audio output devices'],
+    ['Followed artists', 'Which artists am I following'],
+    ['Family members', 'Who is in my family group'],
+  ]
+  suites[0].negative = [
+    '播客播放记录',
+    '上周的播放次数',
+    '家庭账单',
+    '艺人收入',
+    '耳机电量',
+    '离线地图',
+    '歌曲评论',
+    '关注我的人',
+    '把音质调高',
+    '不要点排行榜',
+  ]
+  suites[1].negative = [
+    'Podcast listening history',
+    'Play count last week',
+    'Family billing',
+    'Artist earnings',
+    'Headphone battery',
+    'Offline maps',
+    'Song comments',
+    'People who follow me',
+    'Turn up sound quality',
+    'Do not open charts',
+  ]
+}
+// Navigation labels and final page headings differ in this set.
+const varied = process.argv.includes('--varied')
+if (varied && (spoken || holdout)) throw Error('Choose one suite')
+if (varied)
+  suites = [
+    {
+      language: 'zh',
+      verb: '打开',
+      anchor: '首页',
+      pairs: [
+        ['路线', '去看看怎么走', '出行路线'],
+        ['地点收藏', '我存过的地点', '收藏的地点'],
+        ['卫星地图', '切到卫星图', '卫星视图'],
+        ['周边', '附近有些啥', '探索附近'],
+        ['最近搜索', '之前搜过的地方', '历史搜索记录'],
+        ['路况', '看看哪里堵车', '交通状况'],
+        ['位置隐私', '定位隐私设置', '定位偏好'],
+        ['公交', '公共交通线路', '公交线路查询'],
+        ['城市列表', '城市选择在哪', '选择城市'],
+        ['指南针', '看看方向', '方位指示器'],
+      ],
+      negative: ['卫星信号强度', '清空最近搜索', '公交卡余额', '路线收藏', '附近的人', '切换成步行模式'],
+    },
+    {
+      language: 'en',
+      verb: 'Open ',
+      anchor: 'Home',
+      pairs: [
+        ['Directions', 'Plan a route', 'Route planner'],
+        ['Saved places', 'My favorite spots', 'Favorite locations'],
+        ['Satellite', 'Satellite map please', 'Satellite view'],
+        ['Explore', 'What’s nearby', 'Nearby places'],
+        ['Recent searches', 'Places I searched for', 'Search history'],
+        ['Traffic', 'Where is it congested', 'Live traffic conditions'],
+        ['Location privacy', 'Go to location privacy options', 'Location preferences'],
+        ['Transit', 'Public transport routes', 'Bus and rail lines'],
+        ['Cities', 'Show the city picker', 'Choose city'],
+        ['Compass', 'Which way is north', 'Orientation indicator'],
+      ],
+      negative: [
+        'Satellite signal strength',
+        'Clear my searches',
+        'Transit card balance',
+        'Saved routes',
+        'People nearby',
+        'Switch to walking mode',
+      ],
+    },
+  ]
+
 const root = mkdtempSync(join(tmpdir(), 'sky-recall-'))
 const store = new StrategyMemory(root)
 const receipts = process.argv.includes('--receipts')
@@ -181,6 +305,7 @@ try {
   for (const [n, s] of suites.entries()) {
     s.app = 'org.sample.' + s.language
     s.ids = new Map()
+    s.outcomes = new Map(s.pairs.map(([name, , heading]) => [name, heading ?? name + s.end]))
     for (const [i, [name]] of s.pairs.entries()) {
       const goal = s.verb + name
       const selection = store.resolve({
@@ -190,7 +315,7 @@ try {
           template: goal,
           bundle: s.app,
           anchor: s.anchor,
-          steps: [{ controller: 'click', target: name, until: name + s.end }],
+          steps: [{ controller: 'click', target: name, until: s.outcomes.get(name) }],
         },
       })
       store.save(selection)
@@ -200,23 +325,28 @@ try {
   }
   const t = performance.now()
   const index = await store.retrieval.index(signal)
-  if (index.indexed !== 40 || !index.fts5 || !index.sqliteVec)
+  if (index.indexed !== suites.reduce((n, s) => n + s.pairs.length, 0) || !index.fts5 || !index.sqliteVec)
     throw Error('Expected FTS5, sqlite-vec and both local models')
   console.log({
     indexMs: Math.round(performance.now() - t),
     index,
     holdout,
+    spoken,
+    varied,
     receipts,
     model: useModel && selectedModel(),
   })
   async function measure(api) {
-    for (const { app, anchor, ids, pairs, end, negative, language } of suites) {
+    for (const { app, anchor, ids, pairs, outcomes, negative, language } of suites) {
       const scores = { old: [0, 0], fts5: [0, 0], hybrid: [0, 0] }
       let correct = 0,
         wrong = 0,
         refused = 0,
         falseAccept = 0,
-        judged = 0
+        judged = 0,
+        reviewed = 0,
+        skipped = 0,
+        candidateHits = 0
       const tests = [...pairs, ...negative.map((q) => [null, q])]
       for (const [expected, goal] of tests) {
         if (expected) {
@@ -228,6 +358,7 @@ try {
           if (!hybrid.some((r) => r.via.includes('vector'))) throw Error('Vector channel missing')
           for (const [key, rows] of Object.entries({ old, fts5, hybrid })) {
             const i = rows.findIndex((r) => r.id === ids.get(expected))
+            if (key === 'hybrid' && i >= 0 && i < 16) candidateHits++
             scores[key][0] += Number(i === 0)
             scores[key][1] += Number(i >= 0 && i < 3)
           }
@@ -235,7 +366,7 @@ try {
         if (!api) continue
         const exp = new Experience(
           store,
-          { goal, source, mode: 'control', until: receipts ? (expected ?? goal) + end : undefined },
+          { goal, source, mode: 'control', until: receipts ? (outcomes.get(expected) ?? goal) : undefined },
           'local',
         )
         const scene = {
@@ -265,10 +396,19 @@ try {
           send: async (req) => {
             const target = scene.controls.find((c) => c.at[1] === req.actions[0].y)
             picked = target.text
-            return { ...scene, frame: 'two', completed: 1, controls: [{ ...target, text: picked + end }] }
+            return {
+              ...scene,
+              frame: 'two',
+              completed: 1,
+              controls: [{ ...target, text: outcomes.get(picked) }],
+            }
           },
         })
-        if (judged > before) decisionTimes.push(performance.now() - start)
+        if (judged > before) {
+          reviewed++
+          decisionTimes.push(performance.now() - start)
+        }
+        if (expected && exp.invalid) skipped++
         if (expected) {
           if (picked === expected && result?.status === 'matched') correct++
           else if (picked) wrong++
@@ -279,7 +419,17 @@ try {
       console.log(language, {
         positive: pairs.length,
         top1_top3: scores,
-        ...(api && { judged, correct, wrong, refused, negative: negative.length, falseAccept }),
+        hybridTop16: candidateHits,
+        ...(api && {
+          modelCalls: judged,
+          reviewed,
+          skippedPositive: skipped,
+          correct,
+          wrong,
+          refused,
+          negative: negative.length,
+          falseAccept,
+        }),
       })
     }
   }
