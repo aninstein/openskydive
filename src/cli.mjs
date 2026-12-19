@@ -24,7 +24,48 @@ openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
+openskydive play URL SCORE [--evidence]
+openskydive workflow JSON [--plan-only]
 openskydive bench [review.json] | schema`)
+  if (op === 'workflow') {
+    if(args.length!==1 && !(args.length===2&&args[1]==='--plan-only'))throw Error('Expected workflow JSON [--plan-only]')
+    const payload=JSON.parse(args[0])
+    if(Object.keys(payload).some(k=>!['goal','mode','controllers'].includes(k)))throw Error('Unknown workflow option')
+    const {goal,mode='guide',controllers:host}=payload
+    const {selectedModel}=await import('./models.mjs')
+    const {withModel}=await import('./ollama.mjs')
+    const {planTasks}=await import('./workflow.mjs')
+    const {runDesktop}=await import('./assistant.mjs')
+    const abort=new AbortController()
+    const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(900000)])
+    const cancel=()=>abort.abort()
+    const model=selectedModel()
+    process.once('SIGINT',cancel)
+    try {
+      if(args[1]){
+        const build=api=>planTasks({goal,mode,model,signal,host,api})
+        return print(host?await build():await withModel(signal,build))
+      }
+      return print(await runDesktop({goal,mode,model,host,kind:'conversation',limit:24},signal))
+    } finally {process.off('SIGINT',cancel)}
+  }
+  if (op === 'play') {
+    if (args.length !== 2 && !(args.length===3 && args[2]==='--evidence')) throw Error('Expected play URL SCORE [--evidence]')
+    const { playGame }=await import('./motion-auto.mjs')
+    const { mkdtemp, writeFile }=await import('node:fs/promises')
+    const evidence=args[2]?await mkdtemp('play-'):undefined
+    const abort=new AbortController()
+    const cancel=()=>abort.abort()
+    process.once('SIGINT',cancel)
+    try {
+      const result=await playGame({url:args[0],goal:Number(args[1])},{
+        signal:abort.signal,
+        report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
+        save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
+      })
+      return print({...result,evidence})
+    } finally { process.off('SIGINT',cancel) }
+  }
   if (op === 'motion') {
     const { runMotion } = await import('./motion-native.mjs')
     const abort = new AbortController()

@@ -209,3 +209,27 @@ func webObservation(_ window:AXUIElement, _ display:Display, _ expected:String?,
     }
     return nil
 }
+
+// Resolve “this game” from the foreground browser only. Never transfer a login,
+// fragment or query into a temporary profile. Do not inspect page controls.
+@MainActor func currentPublicPage() throws -> String {
+    guard let app = NSWorkspace.shared.frontmostApplication,
+          ["com.google.Chrome", "com.apple.Safari"].contains(app.bundleIdentifier ?? ""),
+          let window = focusedWindow(app.processIdentifier) else { throw Failure("请切到游戏所在的浏览器窗口") }
+    var queue = [window], i = 0
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.8
+    while i < queue.count && ProcessInfo.processInfo.systemUptime < deadline {
+        let node = queue[i]
+        i += 1
+        AXUIElementSetMessagingTimeout(node, 0.08)
+        if attribute(node,kAXRoleAttribute) as? String == "AXWebArea" {
+            guard let url = webAddress(node), url.query == nil, url.fragment == nil,
+                  url.scheme == "https", url.absoluteString.count <= 512 else { break }
+            return url.absoluteString
+        }
+        if queue.count < 450, let children = attribute(node,kAXChildrenAttribute) as? [AXUIElement] {
+            queue += children.prefix(450-queue.count)
+        }
+    }
+    throw Failure("请提供公开游戏网址")
+}

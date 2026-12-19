@@ -201,7 +201,7 @@ export function motionConfig(input) {
   return { mode, area, anchor, color, radius, tolerance, level, direction, scroll, interval, lead }
 }
 
-export function createMotion(input, width, height) {
+export function createMotion(input, width, height, inferScroll = false) {
   const opts = motionConfig(input)
   const [left, top, right, bottom] = opts.area.map((v, i) => Math.round(v * (i % 2 ? height : width)))
   const area = { left, top, right, bottom }
@@ -216,6 +216,7 @@ export function createMotion(input, width, height) {
     tolerance: opts.tolerance,
   })
   const control = new PulseControl(radius, opts.direction)
+  let edge, scroll = opts.scroll
   let last = -Infinity,
     lost,
     prior
@@ -241,8 +242,18 @@ export function createMotion(input, width, height) {
       gap
     if (opts.mode === 'passage') {
       const gaps = passages(frame, area, radius)
-      if (opts.scroll > 0) gaps.reverse()
-      const ahead = opts.scroll < 0 ? (g) => g.right - p.x : (g) => p.x - g.left
+      // Measure the leading edge of an incoming opening before it reaches the player.
+      if (inferScroll && gaps.length === 1) {
+        const g = gaps[0]
+        const side = g.left > p.x ? 1 : g.right < p.x ? -1 : 0
+        const pos = side === 1 ? g.left : g.right
+        if (side && edge?.side === side && (pos-edge.pos)*side < -radius*.25) {
+          scroll=-side
+          inferScroll=false
+        } else if (edge?.side !== side) edge={side,pos}
+      }
+      if (scroll > 0) gaps.reverse()
+      const ahead = scroll < 0 ? (g) => g.right - p.x : (g) => p.x - g.left
       gap = gaps.find((g) => ahead(g) > -radius)
       if (gap) {
         // At contact the tracked object itself splits the opening. Retain the
@@ -257,6 +268,6 @@ export function createMotion(input, width, height) {
       prior = gap
     }
     const pulse = control.update(p, target, time, lead, opts.interval, kick)
-    return { point: p, target, gap, pulse, stroke: control.stroke }
+    return { point: p, target, gap, pulse, scroll, stroke: control.stroke }
   }
 }

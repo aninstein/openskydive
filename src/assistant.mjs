@@ -1,3 +1,6 @@
+import { planTasks, executePlan, PlanMemory, gameRequest } from './workflow.mjs'
+import { playGame } from './motion-auto.mjs'
+import { gameReceipt } from './live-game.mjs'
 import { serveCards } from './result.mjs'
 import { BrowserRun, formPlan, fillForm } from './browser.mjs'
 import { journal } from './journal.mjs'
@@ -22,13 +25,56 @@ import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
+  const args=[signal,progress,blocked,submitted,onAnswer,trace,caption,attach]
+  // These already have their own planner or an explicit, fixed user-selected action.
+  if(job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
+    return runStep(job,...args)
+  const plan=api=>planTasks({goal:job.goal,mode:job.mode,model:job.model,signal,api,until:job.until,
+    context:job.context,memory:job.planMemory,host:job.host})
+  const workflow=job.host ? await plan() : await withModel(signal,plan)
+  let completed=0
+  const run=await executePlan(workflow,signal,async (step,index,total)=>{
+    trace('workflow',{step:index+1,total,controller:step.controller})
+    if(completed>=job.limit)return {status:'step-limit',completed:0}
+    if(step.mode==='control' && blocked())throw Error('DSH 已禁止系统输入')
+    const part={...job,...step,context:job.context,limit:job.limit-completed}
+    const count=(n,kind)=>progress(completed+n,kind)
+    let result
+    if(step.controller==='game'){
+      const input=gameRequest(step.goal)
+      if(!input.url){
+        if(!submitted)return {status:'handoff',completed:0}
+        const browser=new Bridge()
+        try {input.url=(await browser.send({op:'gamePage',submitted:true},signal)).url}
+        finally {await browser.stop()}
+      }
+      const data=await playGame(input,{signal,model:job.model,
+        report:phase=>trace(phase==='result'?'verify':'plan',{step:index+1}),
+        trace:()=>{if(blocked())throw Error('DSH 已禁止系统输入')}})
+      result=gameReceipt(data)
+      onAnswer?.(result.answer)
+      count(1,'click')
+    } else {
+      let response
+      result=await runStep(part,signal,count,blocked,submitted,text=>{response=text;onAnswer?.(text)},trace,caption,attach)
+      if(response && step.mode==='read' && result.status==='model-reports-done')result={...result,status:'read-answered',answer:response}
+      job.logId=part.logId
+    }
+    completed+=result.completed||0
+    return result
+  })
+  return {...run.results.at(-1),...run}
+}
+
+async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
   const log = journal()
   job.logId = log.info.logId
   log.write('begin',{route:'desktop'})
   const form = !job.remote && !job.duplex && job.mode === 'control' && !job.until && formPlan(job.goal)
-  const search=submitted && !job.remote && !job.duplex && job.kind==="conversation" && job.mode==="control" && searchTask(job.goal)
-  const lesson=!annotationIntent(job.goal) && !search && submitted && !job.remote && !job.duplex && job.kind==='conversation' && lessonPlan(job.goal)
-  const plan=lesson||search?null:submitted?personalPlan(job):direct(job)
+  const search=(!job.controller||job.controller==='search') && (submitted||job.host) && !job.remote && !job.duplex && job.kind==="conversation" && job.mode==="control" && searchTask(job.goal)
+  const lesson=(job.mode==='control'||!lessonPlan(job.goal)?.demo) && !annotationIntent(job.goal) && !search && submitted && !job.remote && !job.duplex && job.kind==='conversation' && lessonPlan(job.goal)
+  const plan=lesson||search||(job.controller&&job.controller!=='quick')?null:
+    submitted||job.controller==='quick'?personalPlan(job):direct(job)
   if (!form && !plan && !search && !job.remote && !ready(job.model)) {
     log.write('error',{status:'model-unavailable'})
     throw Error('请先准备本地模型')
@@ -95,7 +141,7 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
     log.write('result',{...result,answer:result.answer ?? job.answer ?? answer})
     return result
   } catch (error) {
-    log.write('error',{status:signal.aborted?'cancelled':'interrupted'})
+    log.write('error',{status:signal.aborted?'cancelled':error.message.includes('屏幕已锁定')?'locked':'interrupted'})
     throw error
   } finally { await bridge.stop() }
 }
@@ -123,6 +169,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
     })
   }
   let queue
+  const plans = new PlanMemory()
   let preparing = false, download, syncing = false
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
@@ -202,6 +249,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
             if(!formPlan(goal)&&!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
             // A chat model selection does not authorize sending screen data to it.
             const id=queue.add({goal,mode,model:modelID,kind:'conversation',sessionId:personal.sessionId})
+            Object.defineProperty(queue.jobs.find(j=>j.id===id),'planMemory',{value:plans,configurable:true})
             // Keep contextual references in RAM, out of run storage and UI snapshots.
             if(input)Object.defineProperty(queue.jobs.find(j=>j.id===id),'context',{value:{
               history:input.history.slice(-6), preferences:input.preferences, skills:input.skills
@@ -285,7 +333,22 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         if (command.op==='duplex' && Personal && workspace && !blocked()) {
           if (!ready(workspace.vision)) return refresh('请先准备本地视觉模型')
           if (queue.active || queue.held) return refresh('请先结束当前任务并解除队列暂停')
-          queue.startLive(workspace.vision,personal.sessionId)
+          const id=queue.startLive(workspace.vision,personal.sessionId)
+          const live=queue.jobs.find(j=>j.id===id)
+          Object.defineProperties(live,{
+            planMemory:{value:plans,configurable:true},
+            recall:{value:text=>({preferences:personal.lookup(text,'个人',false).slice(0,3).map(m=>m.text.slice(0,520))}),configurable:true}
+          })
+          if (command.evidence === true)
+            Object.defineProperty(queue.jobs.find(j=>j.id===id),'evidence',{value:true,configurable:true})
+          if (typeof command.voiceDraft==='string'){
+            const job=queue.jobs.find(j=>j.id===id)
+            Object.defineProperties(job,{
+              voiceDraft:{value:command.voiceDraft,configurable:true},
+              voiceRun:{value:command.voiceRun===true,configurable:true},
+              page:{value:command.page,configurable:true}
+            })
+          }
           return
         }
         if (command.op === 'add') {

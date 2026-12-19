@@ -142,3 +142,13 @@ Substitute a page with a moving blue marker near the center. Supply a measured R
 Input stops if the target disappears, the image goes stale or the window is obscured. `completed` counts clicks. Check the results screen for the score.
 
 </details>
+
+## Task planning and live voice
+
+Choose live collaboration from the floating window menu. Speak several tasks in order. A new instruction interrupts the previous plan. An unverified step stops dependent actions. Local preferences and previously successful controller sequences can inform new plans.
+
+Use `openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control"}' --plan-only` to inspect a plan. A host agent can supply an ordered `controllers` array with entries from `quick`, `search`, `read`, `guide`, `vision` and `game`. A visual step may require new visible text with `{"controller":"vision","until":"Results"}`. Guide mode is the default.
+
+On macOS 26+ with Chinese speech assets, import an audio file from the floating window. Launch Desktop with `--voice-draft FILE` to review a transcript or `--voice-run FILE` to execute a trusted recording directly. Optional `--page URL` and `--evidence` flags precede the voice option. The latter saves game frames and scores locally under `~/.openskydive/recordings/`. File input leaves the microphone off.
+
+Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.

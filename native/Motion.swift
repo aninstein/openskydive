@@ -7,6 +7,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     let queue = DispatchQueue(label: "openskydive.motion.frames", qos: .userInteractive)
     private var latest: (CVPixelBuffer, Double)?
     private let clock = SessionClock()
+    private var recent: (CVPixelBuffer, Double)?
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sample.isValid, let pixel = sample.imageBuffer,
@@ -18,13 +19,15 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             let time = clock.at(hostTicks: ticks)
         else { return }
         latest = (pixel, time)
+        recent = latest
     }
 
     func age(_ time: Double) -> Double { clock.ms(since: time) }
 
-    func take() -> (Data, Double)? {
+    func take(readOnly: Bool = false) -> (Data, Double)? {
         guard
             let (pixel, time) = queue.sync(execute: {
+                if readOnly { return recent }
                 defer { latest = nil }
                 return latest
             }),
@@ -53,7 +56,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
 }
 
 @MainActor final class MotionSession {
-    private struct Message: Decodable {
+    struct Message: Decodable {
         let op: String
         let pid: Int32?
         let x, y: Double?
@@ -61,6 +64,18 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         let click: Bool?
     }
     private var lease: Int32 = -1
+    private let sharedLease: Bool
+    init(sharedLease: Bool = false) { self.sharedLease = sharedLease }
+
+    func stop() async {
+        cancelled = true
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        cursor.hide()
+        try? await stream?.stopCapture()
+        stream = nil
+        if lease >= 0 { close(lease); lease = -1 }
+    }
     private var window: SCWindow?
     private var stream: SCStream?
     private let frames = WindowFrames()
@@ -93,12 +108,14 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     private func begin(_ pid: pid_t) async throws -> JSON {
         guard window == nil, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess()
         else { throw Failure("Motion requires screen recording and accessibility access") }
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-            "Library/Application Support/dsh-openskydive")
-        try FileManager.default.createDirectory(
-            at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
-        guard lease >= 0, flock(lease, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Desktop busy") }
+        if !sharedLease {
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/dsh-openskydive")
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
+            guard lease >= 0, flock(lease, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Desktop busy") }
+        }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         let candidates = content.windows.filter {
             $0.owningApplication?.processID == pid && $0.owningApplication?.bundleIdentifier == "com.google.Chrome"
@@ -142,7 +159,9 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     }
 
     private func check(_ win: SCWindow, at point: CGPoint? = nil) throws {
-        guard !cancelled, let pid = win.owningApplication?.processID,
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard session?["CGSSessionScreenIsLocked"] as? Bool != true,
+            !cancelled, let pid = win.owningApplication?.processID,
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
             let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [JSON]
@@ -180,8 +199,13 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         throw Failure("Motion window changed")
     }
 
-    private func handle(_ req: Message) async throws -> JSON {
+    func handle(_ req: Message) async throws -> JSON {
         if req.op == "init", let pid = req.pid { return try await begin(pid) }
+        if req.op == "snapshot", let win = window, let (rgb, _) = frames.take(readOnly: true) {
+            try check(win)
+            // Read-only output for post-run review, never an input token.
+            return ["rgb": rgb.base64EncodedString()]
+        }
         guard let win = window, req.op == "step", req.frame == seq, !cancelled, now - started < 121
         else { throw Failure("Expired motion request or user takeover") }
         var clicked = false

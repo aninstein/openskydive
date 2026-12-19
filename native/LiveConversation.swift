@@ -38,12 +38,14 @@ import AVFoundation
         }
     }
 
-    func start() throws {
-        try voice.start()
+    func start(muted: Bool = false) throws {
+        self.muted = muted
+        if !muted { try voice.start() }
         panel.configureLive()
+        panel.setRecording(!muted)
         panel.announce.target = self
         panel.announce.action = #selector(feedbackChanged)
-        panel.show("正在听 · 说“停一下”可打断")
+        panel.show(muted ? "收音已关闭" : "正在听 · 说“停一下”可打断")
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, !self.ended else { return }
@@ -88,6 +90,12 @@ import AVFoundation
 
     func check(_ id: Int?) throws {
         guard !ended, !panel.paused, epoch == id else { throw Failure("旧指令已中止") }
+    }
+
+    func submitRecording(_ text: String) {
+        guard muted, !ended, !panel.paused, !text.isEmpty else { return }
+        voice.onset()
+        voice.words(text,true)
     }
 
     func typed(_ text:String) {
@@ -171,6 +179,7 @@ import AVFoundation
     func receipt(_ note: String, status: String) {
         panel.show(String(note.prefix(180)) + " · " + listeningStatus)
         if reading { reading = false; return }
+        if ["game-verified","game-review"].contains(status) { speak(String(note.prefix(90))); return }
         speak(status == "opened" ? "已就绪" : status == "marked" ? "已标注" : "请核对")
     }
 

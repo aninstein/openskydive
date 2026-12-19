@@ -1,3 +1,5 @@
+import { planTasks, executePlan, PlanMemory, verified } from './workflow.mjs'
+import { liveGame } from './live-game.mjs'
 import {runSearch} from './web-task.mjs'
 import { annotationIntent, direct, outcomes, personalPlan, searchTask } from './intent.mjs'
 import { runLocal } from './local.mjs'
@@ -137,6 +139,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
   let displayPending=false
   const vision=new Perception(api,job.model,signal,()=>{displayPending=true;wake()})
   const turns=new SpeechTurns()
+  const memory=job.planMemory??new PlanMemory()
   let active, queued, complete, stopped, lastResult, count=0, earlyStatus
   const wake=()=>complete?.()
   const finish=status=>{stopped=status;active?.abort();wake()}
@@ -154,8 +157,10 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
       queued=null
       earlyStatus=null
     }
-    if(message.event==='pause'){vision.reset();displayPending=false}
+    if(message.event==='pause'){vision.reset();displayPending=false;if(job.duplex)active?.abort()}
     if(message.event==='resume'){vision.resume()}
+    // Never launch a prefix of an unfinished multi-step request in the planner.
+    if(job.duplex && message.event==='speech' && !message.final && !stop.test(clean(message.text||'')))return
     const command=turns.accept(message)
     if(!command)return
     if(command.end)return finish('live-ended')
@@ -170,9 +175,9 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
     wake()
   }
   try {
-    const start=await send({op:'duplex',mode:'control',local:true,image:true,realtime:true,submitted:true,goal:job.goal})
+    const start=await send({op:'duplex',voiceDraft:job.voiceDraft,voiceRun:job.voiceRun,mode:'control',local:true,image:true,realtime:true,submitted:true,goal:job.goal})
     if(start.status!=='listening')return {status:start.status,completed:0}
-    trace('listen')
+    trace('listen',{recording:!!job.voiceDraft})
     while(!stopped && count<job.limit) {
       if(!queued && displayPending) {
         displayPending=false
@@ -201,14 +206,34 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
       }
       const status=(note,round)=>request({op:'activity',round,step:count,limit:job.limit,
         engine:vision.failed?'后台识别失败 · 逐步看屏':'实时协作 · 已感知 '+vision.seen+' 帧',note})
-      const marking=annotationIntent(goal)
-      const search=!marking && searchTask(goal)
-      const plan=!marking && personalPlan({mode:'control',goal})
-      const startAt=count
       let answer
       try {
         trace('utterance',{early,step:count+1,frames:vision.seen})
-        if(search){
+        let workflow
+        if(job.duplex){
+          vision.suspend()
+          await status('正在理解目标并安排步骤')
+          workflow=await planTasks({goal,api,model:job.model,signal:current,memory,context:job.recall?.(goal)})
+        } else workflow={steps:[{goal}],commit(){}}
+        await executePlan(workflow,current,async ({goal,controller,mode:plannedMode},index,total)=>{
+          if(count>=job.limit)return {status:lastResult='step-limit'}
+          if(controller){
+            answer=undefined
+            trace('workflow',{step:index+1,total,controller})
+            await status('第 '+(index+1)+' / '+total+' 步 · '+goal.slice(0,75))
+          }
+          const marking=annotationIntent(goal)
+          const search=!marking && (!controller||controller==='search') && searchTask(goal)
+          const plan=!marking && (!controller||controller==='quick') && personalPlan({mode:'control',goal})
+          const startAt=count
+          if(controller==='game'){
+            vision.suspend()
+            const result=await liveGame({goal,api,model:job.model,signal:current,request,send,epoch,status,evidence:job.evidence,page:job.page})
+            lastResult=result.status
+            answer=result.answer
+            progress(++count,'click')
+            trace('game',{step:count,score:result.best,target:result.target})
+          } else if(search){
           vision.suspend()
           const result=await runSearch(async fields=>{
             if(fields.op!=='start')return request(fields)
@@ -230,7 +255,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
           if(result.completed>0)progress(count+=result.completed,'open')
           trace('verify',{step:startAt+1,completed:result.completed,interrupted:result.status!=='opened'})
         } else {
-          const mode=marking?'guide':/^(?:请|帮我)?(?:读一下|看看|读出|屏幕上|现在是什么|描述一下|说说屏幕|这是什么|现在屏幕)/u.test(goal)?'read':'control'
+          const mode=plannedMode??(marking?'guide':/^(?:请|帮我)?(?:读一下|看看|读出|屏幕上|现在是什么|描述一下|说说屏幕|这是什么|现在屏幕)/u.test(goal)?'read':'control')
           const foreground=async(...args)=>{
             vision.suspend()
             return api(...args)
@@ -251,18 +276,32 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
           lastResult=mode==='read' && answer && run.status==='model-reports-done'?'live-ended':run.status
           if(early)earlyStatus=run.status
         }
+          return {status:lastResult==='live-ended'?'read-answered':lastResult,completed:count-startAt}
+        })
         if(!queued)await request({op:'liveResult',note:answer??outcomes[lastResult]??'请核对结果',goal: lastResult, step:count})
+        if(job.voiceRun && !current.aborted){
+          job.answer=answer??outcomes[lastResult]
+          if(!queued)await new Promise(resolve=>setTimeout(resolve,2000))
+        }
       } catch(error) {
         signal.throwIfAborted()
-        if(!current.aborted)throw error
+        if(!current.aborted){
+          if(!job.duplex)throw error
+          lastResult='handoff'
+          const detail=String(error.message)
+          const note=/^请|^未识别/.test(detail)?detail.slice(0,100):'步骤未完成，已停止后续操作，请核对目标和当前窗口'
+          trace('verify',{step:count,interrupted:true})
+          await request({op:'liveResult',note,goal:lastResult,step:count})
+        }
       } finally {
         active=null
-        if(!bridge.livePaused)vision.resume()
+        if(job.voiceRun && !queued)finish('live-ended')
+        else if(!bridge.livePaused)vision.resume()
       }
     }
     signal.throwIfAborted()
     const status=stopped??'step-limit'
-    return {completed:count,status:status==='live-ended' && lastResult && !['opened','matched','marked','navigated','calculated','web-verified'].includes(lastResult)?lastResult:status}
+    return {completed:count,status:status==='live-ended' && lastResult && !verified(lastResult)?lastResult:status}
   } finally {
     vision.reset()
     signal.removeEventListener('abort',abort)

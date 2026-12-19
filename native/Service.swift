@@ -3,6 +3,8 @@ import AppKit
 struct Request: Decodable {
     let op: String
     let permission: String?
+    let voiceDraft: String?
+    let voiceRun: Bool?
     let routine: String?
     let submitted: Bool?
     let step, limit, epoch, round: Int?
@@ -18,6 +20,7 @@ struct Request: Decodable {
     let expected: String?
     let commandID: String?
     let actions: [Action]?
+    let motion: MotionSession.Message?
 }
 
 func reply(_ result: JSON) {
@@ -44,6 +47,8 @@ final class Service {
     private var live: LiveScreen?
     private var feedStartup: Task<Void,Error>?
     private var conversation: LiveConversation?
+    private var liveMotion: MotionSession?
+    private var motionEpoch: Int?
     private var lastObservation = -Double.infinity
     private var liveEnabled = false
     private var observedRevision: UInt32?
@@ -222,7 +227,23 @@ final class Service {
             try await self.ensureFeed()
             return try self.live?.current()
         }
-        do { try session.start() }
+        do {
+            if let path = request.voiceDraft {
+                guard #available(macOS 26, *) else { return ["status":"voice-unavailable"] }
+                let draft = try await transcribeDraft(path)
+                try session.start(muted: true)
+                if request.voiceRun == true {
+                    panel.display()
+                    panel.title(draft)
+                    panel.show("语音已识别 · 即将规划，可点击停止")
+                    let epoch = session.epoch
+                    try await Task.sleep(for:.seconds(2))
+                    try session.check(epoch)
+                    try session.allowed()
+                    session.submitRecording(draft)
+                } else { panel.showVoiceDraft(draft) }
+            } else { try session.start() }
+        }
         catch { return ["status":"voice-unavailable"] }
         return ["status":"listening"]
     }
@@ -405,6 +426,10 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+        if request.op == "gamePage", request.submitted == true, Bundle.main.bundleIdentifier == personalBundle {
+            try requireDesktop()
+            return ["url": try currentPublicPage()]
+        }
         if request.op == "webStart" {
             guard let origin=request.goal, let url=URL(string:origin), let scheme=url.scheme,
                   ["https","http"].contains(scheme), url.host != nil, url.user == nil,
@@ -433,17 +458,39 @@ final class Service {
         }
         if request.op=="duplex" { return try await startConversation(request) }
         if let session=conversation, let panel=bar {
+            if request.op == "liveMotionEnd", request.epoch == motionEpoch {
+                await liveMotion?.stop()
+                liveMotion = nil
+                motionEpoch = nil
+                return [:]
+            }
             if request.op=="visionStatus" {
                 if !panel.paused && panel.commandEpoch==nil && !session.ended && request.note != "ok" {
                     panel.show("后台识别失败 · 逐步看屏")
                 }
                 return [:]
             }
+            if request.op == "liveMotion", panel.paused { throw Failure("实时操作已暂停") }
             try await panel.waitUntilResumed()
             try session.check(request.epoch)
             try session.allowed()
             panel.commandEpoch = request.epoch
             switch request.op {
+            case "livePage":
+                return ["url": try currentPublicPage()]
+            case "liveMotion":
+                guard let message = request.motion, lease >= 0, control else { throw Failure("无效的运动任务") }
+                if message.op == "init" {
+                    guard liveMotion == nil else { throw Failure("运动任务正在运行") }
+                    try await panel.confirm("允许在本局游戏窗口内进行实时鼠标操作？")
+                    try session.check(request.epoch)
+                    frame = nil
+                    liveMotion = MotionSession(sharedLease: true)
+                    motionEpoch = request.epoch
+                }
+                guard let motion = liveMotion, motionEpoch == request.epoch else { throw Failure("运动任务已结束") }
+                panel.lastActivity = ProcessInfo.processInfo.systemUptime
+                return try await motion.handle(message)
             case "liveGoal":
                 guard let text=request.goal, !text.isEmpty, text.count<=1500 else { throw Failure("缺少语音任务") }
                 applications = requestedApplications(text)

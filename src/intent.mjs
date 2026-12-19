@@ -34,6 +34,7 @@ export function direct(job){
 }
 
 export const outcomes={
+  'game-verified':'已核对游戏得分，达到目标','game-review':'本局未核实达到目标','read-answered':'已读出画面内容',
   'web-verified':'已核对网页结果', 'web-unverified':'页面未显示预期结果，已停止，未重放操作',
   taught:'已完成分步讲解', navigated:'浏览器已打开目标地址', 'web-submitted':'网址已交给浏览器，尚未核对页面内容',
   calculated:'已核对计算器结果', 'calc-local':'已在本机算出结果，未能核对计算器显示',
@@ -179,6 +180,7 @@ export function annotationPlan(raw) {
 
 export function explicitDesktop(text) {
   const goal=trim(text)
+  if(/^(?:请|麻烦)?你?(?:帮我|给我|替我)?(?:试|来)?玩.+分[。！!]?$/u.test(goal)&&!/[?？]|能不能|不要|能否|怎么/.test(goal))return true
   if(annotationIntent(goal)||searchTask(goal)||lessonPlan(goal)||personalPlan({goal,mode:'control'})||webContinuation(goal))return true
   return /^(?:打开|启动|切换到|访问|点击|单击|双击|右键|滚动|拖动|输入|标出|指出|标注|操作一下电脑|操作电脑|在(?:浏览器|微信|飞书|电脑|屏幕)|读一下屏幕|看看屏幕)/u.test(goal)
     && !/[?？]|(?:吗|怎么办|怎么做|的方法|的步骤|的原理|是什么意思|会怎样)$/u.test(goal)

@@ -127,7 +127,7 @@ export class TaskQueue {
         job.result = result.status
         if(result.status==='doc-created')job.url=result.url
         if(result.status==='quote')job.quote=result.quote
-        job.state = ['web-verified','taught','navigated','calculated','live-ended','marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
+        job.state = ['game-verified','read-answered','web-verified','taught','navigated','calculated','live-ended','marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
       } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
         job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'
@@ -139,6 +139,11 @@ export class TaskQueue {
         // Wait for the helper to release the desktop before the next job starts.
         if (job.state !== 'done' && this.jobs.some(j=>j.state==='queued')) this.held = true
         delete job.context
+        delete job.page
+        delete job.voiceRun
+        delete job.voiceDraft
+        delete job.planMemory
+        delete job.recall
         record(job,job.state)
         this.active = undefined
         this.save()

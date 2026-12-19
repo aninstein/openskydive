@@ -153,3 +153,20 @@ openskydive motion '{"url":"http://127.0.0.1:8000/","mode":"follow","anchor":[0.
 目标丢失、画面过期或窗口被遮挡时会停止输入。`completed` 统计点击次数，游戏得分以结算画面为准。
 
 </details>
+
+## 任务规划与实时协作
+
+在桌面版悬浮窗的更多菜单里选择「实时协作 · 持续看屏」。可以一次说出多个任务。新指令会打断旧计划，步骤没有得到预期回执时，后续步骤暂停。模型可参考本机个人记忆和当前进程内成功过的控制器组合。每次都会重新定位目标。
+
+宿主 Agent 可先查看计划，再用同一份任务和选定的控制器执行。默认模式只提供指引，操作桌面需明确指定 `control`。
+
+```sh
+openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control"}' --plan-only
+openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control","controllers":["quick","guide"]}'
+```
+
+可选控制器有快捷操作 `quick`、搜索 `search`、指引 `guide`、读屏 `read`、视觉操作 `vision` 和实时游戏 `game`。视觉步骤可写为 `{"controller":"vision","until":"筛选结果"}`，只有看见新增的指定文字才继续。
+
+在 macOS 26 或更高版本，安装中文听写资源后可从悬浮窗导入语音文件。桌面版启动参数 `--voice-draft 文件路径` 只生成草稿，`--voice-run 文件路径` 会直接执行，请只使用自己确认过的录音。可在这些参数前加 `--page 公开游戏网址` 和 `--evidence`。后者把本局开始画面、结算画面和分数存到本机 `~/.openskydive/recordings/`。文件输入不打开麦克风。
+
+命令行也可用 `openskydive play URL 目标分数`。支持基于点击控制高度、穿越空隙或跟随目标的场景。自动模式最多尝试三局，读不到结算结果时停止。

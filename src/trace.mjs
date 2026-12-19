@@ -4,7 +4,7 @@ import { outcomes } from './intent.mjs'
 // Persist a small vocabulary of phases, verified actions and counts only.
 // Never store the planner's prompt, input text, screen labels or an image.
 const phases = {
-  listen:'实时协作',utterance:'语音指令',connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
+  game:'核对游戏成绩',workflow:'任务规划',listen:'实时协作',utterance:'语音指令',connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
   queued:'进入队列', start:'启动执行器', observe:'观察屏幕', plan:'规划下一步',
   repair:'重新定位', act:'执行动作', verify:'检查结果', cancel:'请求停止',
   done:'已完成', review:'待核对', cancelled:'已取消', interrupted:'已中断'
@@ -26,7 +26,9 @@ export function record(job,phase,info={}) {
   const at=Math.max(Date.now(),prev?.at??job.created)
   if(prev && prev.end==null)prev.end=at
   let detail=notes[phase]??''
-  if(phase==='listen')detail='本机收音中，可随时打断'
+  if(phase==='game')detail=Number.isInteger(info.score)?'最高 '+count(info.score)+' 分 · 目标 '+count(info.target)+' 分':'未核实本局分数'
+  if(phase==='workflow')detail='第 '+count(info.step)+' / '+count(info.total)+' 步 · '+({quick:'快捷操作',game:'实时控制',vision:'视觉操作',read:'读取画面',guide:'指引',search:'网页搜索'}[info.controller]??'核对目标')
+  if(phase==='listen')detail=info.recording?'已载入本机语音 · 麦克风关闭':'本机收音中，可随时打断'
   if(phase==='utterance')detail=(info.early?'先执行已识别的启动或标注指令':'收到新指令')+' · 视觉模型已读 '+count(info.frames)+' 帧'
   if(phase==='host')detail='目标 '+count(info.step)+(info.ok?' · 成功':' · 需核对')
   if(phase==='start'&&job.execution)detail=job.execution.engine

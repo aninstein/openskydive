@@ -889,6 +889,13 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.onHome = { [weak self] in
       if isPersonalApp { self?.chat() } else { self?.tasks() }
     }
+    #if SKY_DESKTOP
+    companion.onLiveStart = { [weak self] in self?.model.startLive() }
+    companion.onVoiceDraft = { [weak self] file in
+      guard let self, self.model.running == nil, !self.model.listening, !self.model.connecting else { return }
+      reply(["op":"duplex","voiceDraft":file])
+    }
+    #endif
     companion.onMicrophone = { [weak self] in self?.stopMicrophone() }
     companion.onPreferences = { [weak self] _ in self?.publishPreferences() }
     companion.resize()
@@ -922,10 +929,24 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #else
       reply(["op": "ready"])
       publishPreferences()
+      #if SKY_DESKTOP
+      if ["--voice-draft","--voice-run"].contains(CommandLine.arguments.dropLast().last ?? ""), let file = CommandLine.arguments.last {
+        var command: JSON = ["op":"duplex", "voiceDraft":file, "evidence":CommandLine.arguments.contains("--evidence"),
+                             "voiceRun":CommandLine.arguments.dropLast().last == "--voice-run"]
+        if let i=CommandLine.arguments.firstIndex(of:"--page"), i+1 < CommandLine.arguments.count-2 {
+          command["page"] = CommandLine.arguments[i+1]
+        }
+        reply(command)
+      }
+      #endif
     #endif
   }
   @objc func openRequested(_ note:Notification?) {
     let mode = (note?.userInfo?["mode"] as? String) ?? CommandLine.arguments.last ?? ""
+    if isPersonalApp, note == nil, ["--voice-draft","--voice-run"].contains(CommandLine.arguments.dropLast().last ?? "") {
+      showMini()
+      return
+    }
     if mode == "--float" { showMini(); return }
     if !isPersonalApp && ["--config","--store"].contains(mode) {
       model.shop = mode == "--store"

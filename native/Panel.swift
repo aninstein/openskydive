@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -114,6 +115,8 @@ final class Controls: NSObject, NSWindowDelegate {
     var onResume: ((String) -> Void)?
     var onEnd: (() -> Void)?
     var onHome: (() -> Void)?
+    var onLiveStart: (() -> Void)?
+    var onVoiceDraft: ((String) -> Void)?
     var onPreferences: ((PanelPreferences) -> Void)?
     var pauseChanged: ((Bool) -> Void)?
     var onMicrophone: (() -> Void)?
@@ -393,6 +396,15 @@ final class Controls: NSObject, NSWindowDelegate {
             applyPage()
         default: break
         }
+    }
+
+    func showVoiceDraft(_ text: String) {
+        if ball { toggleBall() }
+        display()
+        composer.value = text
+        show("语音已转写 · 请核对后发送")
+        resize()
+        focusDraft()
     }
 
     func configureLive() {
@@ -791,6 +803,10 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         if !recent.isEmpty && pending == nil { add(menu,"最近指令",#selector(recall)) }
         add(menu,ball ? "打开输入栏" : "收为悬浮球",#selector(toggleBall))
+        if !homeBusy && !recording && submitting == nil {
+            if onLiveStart != nil { add(menu,"实时协作 · 持续看屏",#selector(beginConversation)) }
+            if #available(macOS 26, *), onVoiceDraft != nil { add(menu,"导入语音指令…",#selector(chooseRecording)) }
+        }
         if onHome != nil { add(menu,"打开主窗口",#selector(openHome)) }
         menu.addItem(.separator())
         add(menu,"关闭悬浮窗",#selector(closeFloat))
@@ -800,6 +816,14 @@ final class Controls: NSObject, NSWindowDelegate {
         if ball { toggleBall() }
         composer.value = recent
         focusDraft()
+    }
+    @objc private func beginConversation() { onLiveStart?() }
+    @objc private func chooseRecording() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.audio]
+        picker.prompt = "转写为草稿"
+        picker.allowsMultipleSelection = false
+        if picker.runModal() == .OK, let file = picker.url { onVoiceDraft?(file.path) }
     }
     @objc private func showMore() {
         moreMenu().popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)

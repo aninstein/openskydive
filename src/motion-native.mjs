@@ -12,10 +12,18 @@ import { journal } from './journal.mjs'
 // DOM access, scripted browser input or game-state integration.
 export async function runMotion(
   opts,
-  { signal = new AbortController().signal, ready, finished, trace = () => {} } = {}
+  {
+    signal = new AbortController().signal,
+    ready,
+    finished,
+    perceive,
+    review,
+    makeHelper,
+    trace = () => {},
+  } = {}
 ) {
-  const { url, seconds = 30, kick = false, settle = 5000, inspect = 2000, offset = [0, 0] } = opts
-  const settings = motionConfig(opts)
+  let { url, seconds = 30, kick = false, settle = 5000, inspect = 2000, offset = [0, 0] } = opts
+  let settings = perceive ? null : motionConfig(opts)
   const dest = webURL(url)
   if (
     !Number.isInteger(seconds) ||
@@ -69,20 +77,31 @@ export async function runMotion(
     await sleep(settle, undefined, { signal: active })
     await ready?.(active)
     active.throwIfAborted()
-    helper = new Bridge(executable, ['--service', '--motion'])
+    helper = makeHelper ? makeHelper() : new Bridge(executable, ['--service', '--motion'])
     const { width, height } = await helper.send({ op: 'init', pid: chrome.pid }, active)
-    const control = createMotion(settings, width, height)
+    const decode = (frame) => ({ width, height, data: Buffer.from(frame.rgb, 'base64') })
+    let seq = 0
+    if (perceive) {
+      const initial = await helper.send({ op: 'step', frame: 0 }, active)
+      seq = initial.frame
+      const decision = await perceive(decode(initial))
+      settings = motionConfig(decision)
+      kick = decision.kick
+      offset = decision.offset
+    }
+    const control = createMotion(settings, width, height, !!perceive)
+    let scroll = settings.scroll
     const start = performance.now()
     const [left, top, right, bottom] = settings.area
-    let request = { op: 'step', frame: 0 },
+    let request = { op: 'step', frame: seq },
       status = 'duration',
       lastMove = 0
     while (performance.now() - start < seconds * 1000) {
       const frame = await helper.send(request, active)
       if (frame.clicked) completed++
       const now = performance.now()
-      const data = Buffer.from(frame.rgb, 'base64')
-      const result = control({ width, height, data }, frame.time, frame.age, kick && completed === 0)
+      const result = control(decode(frame), frame.time, frame.age, kick && completed === 0)
+      scroll = result.scroll ?? scroll
       trace({ elapsed: now - start, age: frame.age, ...result })
       frames++
       maxAge = Math.max(maxAge, frame.age)
@@ -105,17 +124,23 @@ export async function runMotion(
       moves++
     }
     const durationMs = Math.round(performance.now() - start)
+    let endFrame
+    if (review) {
+      await sleep(inspect, undefined, { signal: active })
+      endFrame = decode(await helper.send({ op: 'snapshot' }, active))
+    }
     await helper.stop()
-    const info = { ...input, status, completed, moves, frames, maxAge, durationMs }
+    if (review) await review(endFrame)
+    const info = { ...input, status, completed, moves, frames, maxAge, durationMs, scroll }
     log.write('result', info)
-    if (inspect) await sleep(inspect, undefined, { signal: active })
+    if (!review && inspect) await sleep(inspect, undefined, { signal: active })
     if (finished) await finished(active)
     return { ...info, ...log.info }
   } catch (error) {
     log.write('result', { ...input, status: active.aborted ? 'aborted' : 'failed', completed })
     throw error
   } finally {
-    await helper?.stop()
+    await helper?.stop().catch(() => {})
     if (!abort.signal.aborted) chrome.kill('SIGTERM')
     if (await Promise.race([closed.then(() => true), sleep(3000, false, { ref: false })]))
       await rm(profile, { recursive: true, force: true, maxRetries: 2 })
