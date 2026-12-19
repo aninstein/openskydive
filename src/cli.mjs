@@ -23,7 +23,34 @@ openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
+openskydive motion JSON [--arm]
 openskydive bench [review.json] | schema`)
+  if (op === 'motion') {
+    const { runMotion } = await import('./motion-native.mjs')
+    const abort = new AbortController()
+    const cancel = () => abort.abort()
+    const armed = args[1] === '--arm'
+    if (args.length !== (armed ? 2 : 1)) throw Error('Expected motion JSON [--arm]')
+    const opts = JSON.parse(args[0])
+    if (armed && (!process.stdin.isTTY || opts.headless)) throw Error('--arm requires a visible window and terminal')
+    const terminal = armed ? (await import('node:readline/promises')).createInterface({input:process.stdin,output:process.stderr}) : null
+    process.once('SIGINT', cancel)
+    terminal?.on('SIGINT', cancel)
+    const pause = async (message, active) => {
+      const signal = AbortSignal.any([active, AbortSignal.timeout(240000)])
+      await terminal.question(message, {signal})
+    }
+    try {
+      return print(await runMotion(opts, {
+        signal:abort.signal,
+        ready:armed ? active => pause('Ready. Press Enter to start, Ctrl+C to cancel.\n', active) : undefined,
+        finished:armed ? active => pause('Control stopped. Press Enter to close the window.\n', active) : undefined,
+      }))
+    } finally {
+      terminal?.close()
+      process.off('SIGINT', cancel)
+    }
+  }
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
   if (['config', 'store', 'settings', 'float'].includes(op)) {

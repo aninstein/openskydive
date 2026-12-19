@@ -123,3 +123,15 @@ Hand control back for sign-ins, sensitive data, payments, sending messages and d
 List records with `openskydive logs`, read one with `openskydive logs LOG_ID` and display findings with `openskydive report`. Logs in `~/.openskydive/logs/` may contain private information. Set `OPENSKYDIVE_NO_LOG=1` before launch to stop new logs. [Workflow and chart details in Chinese](agent-workflows.md).
 
 `openskydive bench` exports [evaluation tasks](benchmarks.md). Run `openskydive bench review.json` to summarize manually reviewed evidence.
+
+## Native motion control
+
+Run `npm run build` and grant screen recording and accessibility access on the Mac. `openskydive motion` opens a temporary Chrome profile on the main display, reads window pixels through ScreenCaptureKit and drives the system pointer. Use it only on pages you are authorized to control. Esc, manual clicks, scrolling, a focus change or Ctrl+C interrupt control. With `--arm`, press Enter once to start after loading and again to dismiss the result.
+
+```sh
+openskydive motion '{"url":"http://127.0.0.1:8000/","mode":"follow","anchor":[0.5,0.5],"color":"#1347cb","radius":0.035,"seconds":12}' --arm
+```
+
+Substitute a page with a moving blue marker near the center. Supply a measured RGB color, initial `anchor` and optional `area` [left, top, right, bottom] in normalized window coordinates, including browser chrome. The radius is a fraction of the shorter dimension. Use `offset` [dx, dy] to avoid covering the tracked object. The `follow` task only moves the pointer. The `level` task clicks to maintain a relative height (default 0.5). The `passage` task clicks to align with moving openings. Set `kick` to true to click on initial acquisition. The defaults are upward impulses and leftward scrolling. Set `direction` or `scroll` to 1 to reverse either. Motion is limited to 120 seconds.
+
+Tracking depends on visible contrast, stable colors and a clear initial location. The controller uses local geometry and feedback, without Playwright or per-frame language model calls. Ordinary desktop repeat checks are unchanged. The returned click count is not a task score. Verify the result independently.

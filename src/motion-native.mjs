@@ -1,0 +1,124 @@
+import { spawn } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { Bridge, executable } from './bridge.mjs'
+import { webURL } from './browser.mjs'
+import { createMotion, motionConfig } from './motion.mjs'
+import { journal } from './journal.mjs'
+
+// Use a new Chrome process. No debugging port, extensions, stored credentials,
+// DOM access, scripted browser input or game-state integration.
+export async function runMotion(
+  opts,
+  { signal = new AbortController().signal, ready, finished, trace = () => {} } = {}
+) {
+  const { url, seconds = 30, kick = false, settle = 5000, inspect = 2000, offset = [0, 0] } = opts
+  const settings = motionConfig(opts)
+  const dest = webURL(url)
+  if (
+    !Number.isInteger(seconds) ||
+    seconds < 1 ||
+    seconds > 120 ||
+    !Number.isInteger(settle) ||
+    settle < 0 ||
+    settle > 15000 ||
+    !Number.isInteger(inspect) ||
+    inspect < 0 ||
+    inspect > 10000 ||
+    !Array.isArray(offset) ||
+    offset.length !== 2 ||
+    offset.some((v) => !Number.isFinite(v) || Math.abs(v) > 0.2) ||
+    typeof kick !== 'boolean' ||
+    opts.headless ||
+    opts.key
+  )
+    throw Error('Invalid native motion settings')
+  signal.throwIfAborted()
+  const log = journal()
+  const input = { route: 'motion', action: 'native-mouse' }
+  log.write('begin', { ...input, origin: dest.origin })
+  const profile = await mkdtemp(join(tmpdir(), 'openskydive-motion-'))
+  const chrome = spawn(
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    [
+      '--user-data-dir=' + profile,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--start-maximized',
+      dest.href,
+    ],
+    { stdio: 'ignore' }
+  )
+  const abort = new AbortController()
+  const closed = new Promise((resolve) =>
+    chrome.once('close', () => {
+      abort.abort()
+      resolve()
+    })
+  )
+  chrome.on('error', () => abort.abort())
+  const active = AbortSignal.any([signal, abort.signal])
+  let helper,
+    completed = 0,
+    moves = 0,
+    frames = 0,
+    maxAge = 0
+  try {
+    await sleep(settle, undefined, { signal: active })
+    await ready?.(active)
+    active.throwIfAborted()
+    helper = new Bridge(executable, ['--service', '--motion'])
+    const { width, height } = await helper.send({ op: 'init', pid: chrome.pid }, active)
+    const control = createMotion(settings, width, height)
+    const start = performance.now()
+    const [left, top, right, bottom] = settings.area
+    let request = { op: 'step', frame: 0 },
+      status = 'duration',
+      lastMove = 0
+    while (performance.now() - start < seconds * 1000) {
+      const frame = await helper.send(request, active)
+      if (frame.clicked) completed++
+      const now = performance.now()
+      const data = Buffer.from(frame.rgb, 'base64')
+      const result = control({ width, height, data }, frame.time, frame.age, kick && completed === 0)
+      trace({ elapsed: now - start, age: frame.age, ...result })
+      frames++
+      maxAge = Math.max(maxAge, frame.age)
+      if (result.stop) {
+        status = result.stop
+        break
+      }
+      request = { op: 'step', frame: frame.frame }
+      if (!result.point) continue
+      if (!result.pulse && now - lastMove < 25) continue
+      const [px, py] = result.move ?? [result.point.x, result.point.y]
+      const x = px / width + offset[0],
+        y = py / height + offset[1]
+      if (x < left || x >= right || y < top || y >= bottom) {
+        status = 'outside-area'
+        break
+      }
+      request = { ...request, x, y, click: result.pulse === true }
+      lastMove = now
+      moves++
+    }
+    const durationMs = Math.round(performance.now() - start)
+    await helper.stop()
+    const info = { ...input, status, completed, moves, frames, maxAge, durationMs }
+    log.write('result', info)
+    if (inspect) await sleep(inspect, undefined, { signal: active })
+    if (finished) await finished(active)
+    return { ...info, ...log.info }
+  } catch (error) {
+    log.write('result', { ...input, status: active.aborted ? 'aborted' : 'failed', completed })
+    throw error
+  } finally {
+    await helper?.stop()
+    if (!abort.signal.aborted) chrome.kill('SIGTERM')
+    if (await Promise.race([closed.then(() => true), sleep(3000, false, { ref: false })]))
+      await rm(profile, { recursive: true, force: true, maxRetries: 2 })
+    log.write('stop')
+  }
+}

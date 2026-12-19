@@ -684,6 +684,12 @@ struct OpenSkydive {
         let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         termination.setEventHandler { terminateHelper() }
         termination.resume()
+        if CommandLine.arguments.contains("--motion") {
+            let motion = MotionSession()
+            motion.receive()
+            withExtendedLifetime(termination) { app.run() }
+            return
+        }
         let service = Service()
         service.receive()
         withExtendedLifetime(termination) { app.run() }

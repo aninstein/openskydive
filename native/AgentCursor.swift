@@ -152,6 +152,11 @@ struct CursorMotion {
         surface.motion.pressed=now
         show(seconds:1.25)
     }
+    func track(to point:CGPoint) {
+        drag(to:point)
+        if panel?.isVisible == true { expires=now+1.25 }
+        else { show(seconds:1.25) }
+    }
     func drag(to point:CGPoint) {
         surface.motion.destination=point
         surface.motion.duration=0

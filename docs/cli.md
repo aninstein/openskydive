@@ -121,3 +121,28 @@ openskydive install --codex
 用 `openskydive logs` 列出本机记录，`openskydive logs LOG_ID` 读取任务，`openskydive report` 展示结论。日志位于 `~/.openskydive/logs/`，可能包含个人信息。进程启动前设 `OPENSKYDIVE_NO_LOG=1` 可停写。详见[逐步操作、隐私范围与图表参数](agent-workflows.md)。
 
 `openskydive bench` 导出[验收题](benchmarks.md)，`openskydive bench review.json` 汇总人工核过的证据。
+
+## 原生实时运动控制
+
+`openskydive motion` 在独立的 Chrome 临时窗口内执行短时视觉跟踪。需要主屏可见、辅助功能和屏幕录制权限。先用 `npm run build` 构建原生助手。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
+
+例如，以下命令在本地测试页上跟随从窗口中心附近开始移动的蓝色色块，只移动指针。
+
+```sh
+openskydive motion '{"url":"http://127.0.0.1:8000/","mode":"follow","anchor":[0.5,0.5],"color":"#1347cb","radius":0.035,"seconds":12}' --arm
+```
+
+`--arm` 在窗口加载后和操作结束后分别等待一次回车，便于核对画面或录屏。省略时在加载等待后直接运行并自动关闭。Chromium 页面缩放和系统显示比例会影响标定。
+
+| 参数 | 含义 |
+|---|---|
+| `mode` | `follow` 预测二维位置并跟随，`level` 通过短点击保持指定高度，`passage` 通过短点击对准横向移动的高对比度间隙 |
+| `area`、`anchor` | 相对整个 Chrome 窗口的 [左,上,右,下] 和初始 [横坐标,纵坐标]。左上角为原点，包含工具栏。区域默认覆盖整个窗口 |
+| `color`、`tolerance`、`radius` | 要跟踪的颜色、RGB 距离阈值（默认 58）和目标半径占窗口短边的比例 |
+| `offset` | 指针相对目标的偏移，按窗口宽、高比例给出。在接收任意位置点击的区域，可用偏移避免遮住跟踪点 |
+| `direction`、`scroll` | 点击使目标向上用 −1，向下用 1。障碍从右向左用 −1，反向用 1 |
+| `level`、`lead`、`interval` | 默认高度为区域中线 0.5。默认前瞻 18 毫秒，最小操作间隔 140 毫秒 |
+| `kick` | 设为 true 时，点击任务首次定位目标后主动点击一次，默认关闭 |
+| `settle`、`seconds`、`inspect` | 默认等待加载 5000 毫秒、最多运行 30 秒（上限 120 秒）、结束保留画面 2000 毫秒 |
+
+设置由调用方按可见画面指定。ScreenCaptureKit 只采集目标窗口，控制器从像素估计速度、每次操作的运动幅度和间隙位置，使用 OpenSkydive 指针与 macOS 鼠标事件。目标丢失、画面过期或窗口被遮挡时会停止输入。相同颜色的干扰物、快速变色、动态标题和低对比度间隙都可能导致失败。该入口不调用视觉语言模型，不使用 Playwright，不改变普通桌面任务的重复动作检查。`completed` 统计已发出的点击，最终成绩需独立查看目标应用。

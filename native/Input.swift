@@ -77,7 +77,7 @@ private func post(_ event: CGEvent?) {
     event?.post(tap: .cghidEventTap)
 }
 
-private func mouse(_ type: CGEventType, _ point: CGPoint, right: Bool = false, count: Int = 1) {
+func mouse(_ type: CGEventType, _ point: CGPoint, right: Bool = false, count: Int = 1) {
     let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
                         mouseButton: right ? .right : .left)
     event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))

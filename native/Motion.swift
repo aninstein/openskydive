@@ -1,0 +1,220 @@
+import AppKit
+import ScreenCaptureKit
+
+// A single-window frame source with back pressure. No OCR, application state
+// or cursor overlay is included in the stream used for feedback.
+private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable {
+    let queue = DispatchQueue(label: "openskydive.motion.frames", qos: .userInteractive)
+    private var latest: (CVPixelBuffer, Double)?
+    private let clock = SessionClock()
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sample.isValid, let pixel = sample.imageBuffer,
+            let data =
+                (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]])?.first,
+            data[.status] as? Int == SCFrameStatus.complete.rawValue,
+            let ticks = (data[.displayTime] as? NSNumber)?.uint64Value,
+            let time = clock.at(hostTicks: ticks)
+        else { return }
+        latest = (pixel, time)
+    }
+
+    func age(_ time: Double) -> Double { clock.ms(since: time) }
+
+    func take() -> (Data, Double)? {
+        guard
+            let (pixel, time) = queue.sync(execute: {
+                defer { latest = nil }
+                return latest
+            }),
+            CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess
+        else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
+        guard let src = CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let w = CVPixelBufferGetWidth(pixel)
+        let h = CVPixelBufferGetHeight(pixel)
+        let stride = CVPixelBufferGetBytesPerRow(pixel)
+        var rgb = Data(count: w * h * 3)
+        rgb.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+            let dst = bytes.bindMemory(to: UInt8.self)
+            for y in 0..<h {
+                let row = src.advanced(by: y * stride)
+                for x in 0..<w {
+                    let i = (y * w + x) * 3
+                    dst[i] = row[4 * x + 2]
+                    dst[i + 1] = row[4 * x + 1]
+                    dst[i + 2] = row[4 * x]
+                }
+            }
+        }
+        return (rgb, time)
+    }
+}
+
+@MainActor final class MotionSession {
+    private struct Message: Decodable {
+        let op: String
+        let pid: Int32?
+        let x, y: Double?
+        let frame: Int?
+        let click: Bool?
+    }
+    private var lease: Int32 = -1
+    private var window: SCWindow?
+    private var stream: SCStream?
+    private let frames = WindowFrames()
+    private let cursor = AgentCursor()
+    private var seq = 0
+    private var started = 0.0
+    private var captured = 0.0
+    private var lastClick = -Double.infinity
+    private var cancelled = false
+    private var monitor: Any?
+    private var title = ""
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    func receive() {
+        DispatchQueue.global().async {
+            guard let line = readLine() else { exit(0) }
+            Task { @MainActor in
+                do {
+                    let request = try JSONDecoder().decode(Message.self, from: Data(line.utf8))
+                    reply(try await self.handle(request))
+                    self.receive()
+                } catch {
+                    reply(["error": error.localizedDescription])
+                    exit(1)
+                }
+            }
+        }
+    }
+
+    private func begin(_ pid: pid_t) async throws -> JSON {
+        guard window == nil, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess()
+        else { throw Failure("Motion requires screen recording and accessibility access") }
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Application Support/dsh-openskydive")
+        try FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lease >= 0, flock(lease, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Desktop busy") }
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let candidates = content.windows.filter {
+            $0.owningApplication?.processID == pid && $0.owningApplication?.bundleIdentifier == "com.google.Chrome"
+                && $0.windowLayer == 0 && $0.frame.width > 320 && $0.frame.height > 240
+        }
+        guard candidates.count == 1, let win = candidates.first, let name = win.title, !name.isEmpty,
+            CGDisplayBounds(CGMainDisplayID()).contains(win.frame)
+        else { throw Failure("Expected one unobstructed browser window on the main display") }
+        window = win
+        title = name
+        try check(win)
+        let config = SCStreamConfiguration()
+        let scale = min(1, 800 / win.frame.width, 640 / win.frame.height)
+        config.width = Int(win.frame.width * scale) / 2 * 2
+        config.height = Int(win.frame.height * scale) / 2 * 2
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        config.queueDepth = 3
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        let capture = SCStream(
+            filter: SCContentFilter(desktopIndependentWindow: win), configuration: config, delegate: nil)
+        try capture.addStreamOutput(frames, type: .screen, sampleHandlerQueue: frames.queue)
+        try await capture.startCapture()
+        stream = capture
+        // Warm up the non-activating surface and accessibility server before
+        // starting the latency budget for the first tracked sample.
+        _ = cursor.fly(to: CGEvent(source: nil)?.location ?? .zero, speed: 0, hold: 0.25)
+        var hit: AXUIElement?
+        _ = AXUIElementCopyElementAtPosition(
+            AXUIElementCreateSystemWide(), Float(win.frame.midX), Float(win.frame.midY), &hit)
+        started = now
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [
+            .keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel,
+        ]) { [weak self] event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != eventTag {
+                Task { @MainActor in self?.cancelled = true }
+            }
+        }
+        return ["width": config.width, "height": config.height]
+    }
+
+    private func check(_ win: SCWindow, at point: CGPoint? = nil) throws {
+        guard !cancelled, let pid = win.owningApplication?.processID,
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [JSON]
+        else { throw Failure("Motion stopped on takeover or focus change") }
+        // The Dock and Stage Manager can own transparent display-sized surfaces.
+        // Check the actual hit-test owner, including overlaid panels.
+        if let point {
+            var hit: AXUIElement?
+            var owner: pid_t = 0
+            guard
+                AXUIElementCopyElementAtPosition(
+                    AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+                let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid
+            else { throw Failure("Pointer target covered") }
+        }
+        for item in list {
+            guard let id = item[kCGWindowNumber as String] as? CGWindowID,
+                let raw = item[kCGWindowBounds as String] as? [String: Any],
+                let rect = CGRect(dictionaryRepresentation: raw as CFDictionary)
+            else { continue }
+            if id == win.windowID {
+                guard rect == win.frame else { throw Failure("Window resized") }
+                // Chrome can decorate the original title during media playback.
+                guard let current = item[kCGWindowName as String] as? String, current.contains(title)
+                else { throw Failure("Window title changed") }
+                guard item[kCGWindowOwnerPID as String] as? pid_t == pid else { break }
+                return
+            }
+            if let point, rect.contains(point), item[kCGWindowLayer as String] as? Int == 0,
+                item[kCGWindowOwnerPID as String] as? pid_t == pid
+            {
+                throw Failure("Different browser window")
+            }
+        }
+        throw Failure("Motion window changed")
+    }
+
+    private func handle(_ req: Message) async throws -> JSON {
+        if req.op == "init", let pid = req.pid { return try await begin(pid) }
+        guard let win = window, req.op == "step", req.frame == seq, !cancelled, now - started < 121
+        else { throw Failure("Expired motion request or user takeover") }
+        var clicked = false
+        if let x = req.x, let y = req.y, frames.age(captured) < 100 {
+            guard seq > 0, (0.0..<1).contains(x), (0.0..<1).contains(y)
+            else { throw Failure("Expired motion frame") }
+            let p = CGPoint(x: win.frame.minX + x * win.frame.width, y: win.frame.minY + y * win.frame.height)
+            guard win.frame.insetBy(dx: 8, dy: 8).contains(p), p.y > win.frame.minY + 100
+            else { throw Failure("Outside the content region") }
+            try check(win, at: p)
+            mouse(.mouseMoved, p)
+            cursor.track(to: p)
+            if req.click == true, frames.age(captured) < 100 {
+                guard now - lastClick >= 0.075 else { throw Failure("Unsafe click timing") }
+                mouse(.leftMouseDown, p)
+                mouse(.leftMouseUp, p)
+                lastClick = now
+                cursor.press()
+                clicked = true
+            }
+        }
+        let deadline = now + 0.65
+        while now < deadline {
+            if let (rgb, time) = frames.take(), frames.age(time) < 80 {
+                captured = time
+                seq += 1
+                return [
+                    "frame": seq, "time": time * 1000, "age": frames.age(time), "rgb": rgb.base64EncodedString(),
+                    "clicked": clicked,
+                ]
+            }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        throw Failure("Motion stream stalled")
+    }
+}
