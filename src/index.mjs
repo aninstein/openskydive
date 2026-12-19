@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Bridge, doctor } from './bridge.mjs'
 import { actionSchema, matched, resolveActions } from './actions.mjs'
 import { catalog, checkModel, selectedModel } from './models.mjs'
-import { prepare, ready, withModel } from './ollama.mjs'
+import { prepare, ready, withModel, withLazyModel } from './ollama.mjs'
 import { EmbeddedBoard, registerPanel } from './embedded.mjs'
 import { flow } from './flow.mjs'
 import { runStrategy } from './strategies.mjs'
@@ -125,9 +125,10 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
         const play=api=>strategy
           ? runStrategy({bound:strategy,goal,model,api,signal:bounded,send:localSend,
               turn:()=>current.bridge.turn?.signal,video:exec.video && needsVision})
-          : runLocal(api,localSend,{model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,
+          : runLocal(api,localSend,{model,goal,mode,until,experience:exec.experience,video:exec.video,turn:()=>current.bridge.turn?.signal,
               rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer},bounded)
-        const result=await (strategy && !needsVision ? play() : withModel(bounded,play))
+        const serve=exec.experience ? withLazyModel : withModel
+        const result=await (strategy && !needsVision ? play() : serve(bounded,play))
         return exec.video ? {...result,video} : result
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined

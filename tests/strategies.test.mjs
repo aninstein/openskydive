@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { StrategyMemory, runStrategy } from '../src/strategies.mjs'
@@ -71,7 +71,7 @@ test('host strategy is verified before persistence, then rebound across engines 
   assert.equal(result.status, 'matched')
   assert.equal(result.saved, true)
   assert.equal(result.verified, 2)
-  assert.doesNotMatch(readFileSync(join(path, 'strategies', result.id), 'utf8'), /日报|local-image|frame/)
+  assert.doesNotMatch(JSON.stringify(new StrategyMemory(path).records()), /日报|local-image|frame/)
   value = '月报'
   const second = engine()
   const recall = await second.call({ ...request, goal: '请帮我查看「月报」明细' })

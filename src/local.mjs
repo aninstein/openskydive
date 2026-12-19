@@ -96,7 +96,7 @@ export function decodeStep(answer, state) {
 
 // Only these bounded status fields cross back to DSH. Never return planner exceptions,
 // generated text, screen labels, captions, local feedback or screenshots here.
-export async function runLocal(api, send, { goal, mode, until, remote, model = selectedModel(), rounds = 8, activity = async()=>{}, onAnswer, onRead, interactive = false, context, navigate, trace=()=>{}, turn=()=>undefined, perception, video }, signal, progress = () => {}) {
+export async function runLocal(api, send, { goal, mode, until, remote, model = selectedModel(), rounds = 8, activity = async()=>{}, onAnswer, onRead, interactive = false, context, navigate, trace=()=>{}, turn=()=>undefined, perception, video, experience }, signal, progress = () => {}) {
   checkModel(model)
   let completed = 0
   const report = status => ({ status, completed, model:remote?.model ?? model })
@@ -105,6 +105,14 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
     const cues=()=>!remote && mode!=='read' ? annotationPlan(goal) : []
     let marks=cues()
     if(marks.length)mode='guide'
+    if(experience && !remote && mode==='control' && !navigate){
+      const dispatch=send
+      send=async request=>{
+        const result=await dispatch(request)
+        experience.capture(request,result)
+        return result
+      }
+    }
     const page=navigate && !remote && mode==='control'
     if(page)trace('act',{step:1,action:'open'})
     let state = await send({ op: 'start', goal, mode:mode==='read'?'guide':mode, image, local: !remote,
@@ -116,6 +124,10 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       progress(++completed,'open')
       trace('verify',{step:1,completed:1})
       rounds--
+    }
+    if(experience && !remote && !page && mode==='control'){
+      const reused=await experience.recall(state,{api,model,send,signal,turn})
+      if(reused)return reused
     }
     const previous = []
     let last,correction,repairCount=0

@@ -1,3 +1,4 @@
+import { Experience } from './experience.mjs'
 import { planTasks, executePlan, PlanMemory, gameRequest } from './workflow.mjs'
 import { playGame } from './motion-auto.mjs'
 import { gameReceipt } from './live-game.mjs'
@@ -19,7 +20,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
-import { withModel, ready } from './ollama.mjs'
+import { withModel, withLazyModel, ready } from './ollama.mjs'
 import { market,catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
@@ -52,6 +53,11 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
         report:phase=>trace(phase==='result'?'verify':'plan',{step:index+1}),
         trace:()=>{if(blocked())throw Error('DSH 已禁止系统输入')}})
       result=gameReceipt(data)
+      if(job.experienceStore){
+        try{job.experienceStore.episode({route:'workflow',status:result.status,completed:result.completed,
+          ms:data.trials.reduce((n,t)=>n+t.durationMs,0)})}
+        catch{result.memory={status:'unavailable'}}
+      }
       onAnswer?.(result.answer)
       count(1,'click')
     } else {
@@ -66,7 +72,22 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
   return {...run.results.at(-1),...run}
 }
 
-async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
+async function runStep(job,...args) {
+  if(!job.experienceStore)return runDesktopStep(job,...args)
+  const experience=new Experience(job.experienceStore,{...job,rounds:job.limit},'workflow')
+  try {
+    const task={...job,experience}
+    const result=await runDesktopStep(task,...args)
+    job.logId=task.logId
+    const learned=experience.finish(result,!args[0].aborted)
+    if(learned)result.memory=learned
+    return result
+  }catch(error){
+    experience.finish({status:'interrupted'},false)
+    throw error
+  }
+}
+async function runDesktopStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
   const log = journal()
   job.logId = log.info.logId
   log.write('begin',{route:'desktop'})
@@ -124,7 +145,7 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
     if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
     else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
     else if(plan)result=await runRoutine(plan,send,combined)
-    else result=job.remote?await run(null):await withModel(combined,run)
+    else result=job.remote?await run(null):await (job.experience ? withLazyModel : withModel)(combined,run)
     if((search||lesson) && result.answer)onAnswer?.(result.answer)
     if (launching) {
       if (result.completed>0) progress(result.completed,'open')

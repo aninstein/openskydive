@@ -12,10 +12,20 @@ import { launchAssistant } from './assistant.mjs'
 import { createEngine } from './engine.mjs'
 import { serveMcp } from './mcp.mjs'
 import { startRun, daemon, runCommand } from './daemon.mjs'
+import { automatic } from './experience.mjs'
+import { StrategyMemory } from './strategies.mjs'
 import { install } from './install.mjs'
 
 const [op, ...args] = process.argv.slice(2)
 const print = (data) => console.log(JSON.stringify(data))
+// Persist only the outcome, after the realtime controller releases the pointer.
+function motionReceipt(status,completed,ms) {
+  if(!automatic({}))return
+  const memory=new StrategyMemory()
+  try{memory.episode({route:op,status,completed,ms})}
+  catch{console.error('Task memory unavailable')}
+  finally{memory.close()}
+}
 async function main() {
   if (!op || ['-h', 'help', '--help'].includes(op))
     return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
@@ -25,13 +35,14 @@ openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
 openskydive play URL SCORE [--evidence]
-openskydive workflow JSON [--plan-only] | strategy JSON
+openskydive workflow JSON [--plan-only] | strategy JSON | memory
 openskydive bench [review.json] | schema`)
   if (op === 'workflow') {
     if(args.length!==1 && !(args.length===2&&args[1]==='--plan-only'))throw Error('Expected workflow JSON [--plan-only]')
     const payload=JSON.parse(args[0])
-    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video'].includes(k)))throw Error('Unknown workflow option')
-    const {goal,mode='guide',controllers:host,video=true}=payload
+    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','memory','source'].includes(k)))throw Error('Unknown workflow option')
+    const {goal,mode='guide',controllers:host,video=true,memory=true,source=''}=payload
+    if(typeof memory!=='boolean'||typeof source!=='string'||source.length>120)throw Error('Invalid workflow memory options')
     if(typeof video!=='boolean')throw Error('Expected boolean video option')
     const {selectedModel}=await import('./models.mjs')
     const {withModel}=await import('./ollama.mjs')
@@ -47,7 +58,9 @@ openskydive bench [review.json] | schema`)
         const build=api=>planTasks({goal,mode,model,signal,host,api})
         return print(host?await build():await withModel(signal,build))
       }
-      return print(await runDesktop({goal,mode,model,host,video,kind:'conversation',limit:24},signal))
+      const experienceStore=automatic({memory})?new StrategyMemory():undefined
+      try{return print(await runDesktop({goal,mode,model,host,video,experienceStore,source,kind:'conversation',limit:24},signal))}
+      finally{experienceStore?.close()}
     } finally {process.off('SIGINT',cancel)}
   }
   if (op === 'play') {
@@ -64,6 +77,8 @@ openskydive bench [review.json] | schema`)
         report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
         save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
       })
+      motionReceipt(result.reached?'game-verified':'unverified',
+        result.trials.reduce((n,t)=>n+t.completed,0),result.trials.reduce((n,t)=>n+t.durationMs,0))
       return print({...result,evidence})
     } finally { process.off('SIGINT',cancel) }
   }
@@ -83,11 +98,13 @@ openskydive bench [review.json] | schema`)
       await terminal.question(message, {signal})
     }
     try {
-      return print(await runMotion(opts, {
+      const outcome=await runMotion(opts, {
         signal:abort.signal,
         ready:armed ? active => pause('Ready. Press Enter to start, Ctrl+C to cancel.\n', active) : undefined,
         finished:armed ? active => pause('Control stopped. Press Enter to close the window.\n', active) : undefined,
-      }))
+      })
+      motionReceipt(outcome.status,outcome.completed,outcome.durationMs)
+      return print(outcome)
     } finally {
       terminal?.close()
       process.off('SIGINT', cancel)
@@ -133,6 +150,7 @@ openskydive bench [review.json] | schema`)
   if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
   if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
   const engine = createEngine()
+  if (op === 'memory')return print(await engine.call({op}))
   if (op === 'strategy') {
     if(args.length!==1)throw Error('Expected strategy JSON')
     const abort=new AbortController()

@@ -153,6 +153,12 @@ On macOS 26+ with Chinese speech assets, import an audio file from the floating 
 
 Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.
 
+## Automatic local memory
+
+Use `local` with a stable source, authorized mode and an exact new visible receipt in `until`. Local visual steps in CLI workflows share this behavior. Native start/act/watch sessions learn on explicit stop. Start alone never replays actions. Only verified, single-app navigation using unique controls is promoted. Disable automatic memory with `"memory":false` at start or `OPENSKYDIVE_NO_MEMORY=1`. Keep private names and data out of goals, receipts and labels. Unspecialized text can persist verbatim.
+
+Working memory tracks the current observation and up to 12 steps. The latest 1,000 episodes contain outcome metadata. SQLite stores verified procedures and indexes goals, controls and receipts. The local model can select from up to three applicable plans for paraphrases. Successful paraphrases are cached by fingerprint. A failed replay suspends that strategy. The calling agent receives a handoff and must check progress before planning remaining work. Never retry uncertain input. Use `openskydive memory` or MCP `op=memory` for statistics. See [memory behavior and boundaries](cli.md#日常任务如何积累经验).
+
 ## Reusable strategies and local video
 
 Call `openskydive strategy JSON` or MCP `op=strategy` with the current goal and stable source. Default is preview. Only use `mode=control` with explicit user authorization. On `needs-host-plan` the calling agent supplies a strategy with the same goal template, foreground bundle ID, initial anchor label and up to 12 ordered steps. Each uses a controller (click, scrollUp, scrollDown or vision), target and a newly visible exact label in until. Vision selects one current control locally. See [the example](cli.md#宿主设计策略与本地复用).

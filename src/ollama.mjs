@@ -58,6 +58,29 @@ async function freePort() {
 }
 
 // Isolate the cache from the user's Ollama, never attach to a configured remote server.
+// Keep one server alive across streamed responses, but never spawn a model
+// process for a verified label-only replay. Join it on cancellation as well.
+export async function withLazyModel(signal, work, start = withModel) {
+  signal.throwIfAborted()
+  let running
+  const ready = Promise.withResolvers()
+  const done = Promise.withResolvers()
+  async function request(...args) {
+    signal.throwIfAborted()
+    running ??= start(signal, api => {
+      ready.resolve(api)
+      return done.promise
+    }).catch(ready.reject)
+    const api = await ready.promise
+    return api(...args)
+  }
+  try { return await work(request) }
+  finally {
+    done.resolve()
+    await running
+  }
+}
+
 export async function withModel(signal, work) {
   signal.throwIfAborted()
   const host = '127.0.0.1:' + await freePort()

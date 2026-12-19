@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { mkdirSync, lstatSync, readFileSync, writeFileSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
+import { lstatSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
+import { MemoryStore } from './memory-store.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { clean } from './journal.mjs'
 import { locate } from './actions.mjs'
@@ -44,14 +45,14 @@ export const strategySchema = {
 const unsafe =
   /密码|验证码|授权|删除|付款|支付|提交|购买|发送|转账|登录|安装|允许|不要|禁止|取消操作|\b(?:send|submit|purchase|delete|remove|pay|allow|grant|install|login|password|secret|token|never|not)\b/iu
 const slot = '{value}'
-const normalized = (text) =>
+export const normalized = (text) =>
   text
     .trim()
     .replace(/[“”]/gu, '"')
     .replace(/^(?:请你?|麻烦你?)?(?:帮我|给我)\s*/u, '')
     .replace(/[。！!]$/u, '')
     .trim()
-function safe(text) {
+export function safe(text) {
   return (
     typeof text === 'string' &&
     text.trim() === text &&
@@ -129,38 +130,82 @@ const idFor = (plan, source) =>
     .digest('hex')
 const validID = /^[a-f0-9]{64}$/
 
-export class StrategyMemory {
+export class StrategyMemory extends MemoryStore {
   constructor(root = join(homedir(), '.openskydive')) {
-    this.root = root
+    super(root)
   }
-  directory() {
-    const dir = join(this.root, 'strategies')
-    for (const path of [this.root, dir]) {
-      mkdirSync(path, { mode: 0o700, recursive: true })
+  importLegacy(dir) {
+    for (const id of readdirSync(dir).filter((name) => validID.test(name))) {
+      const path = join(dir, id)
       const st = lstatSync(path)
-      if (!st.isDirectory() || st.uid !== process.getuid() || st.mode & 0o077)
-        throw Error('Expected private strategy directory')
+      if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid() || st.mode & 0o077 || st.size > 32768)
+        throw Error('Unsafe strategy record')
+      const { version, plan, source } = JSON.parse(readFileSync(path, 'utf8'))
+      if (version !== 1) throw Error('Invalid strategy record')
+      this.storePlan({ id, plan, source })
     }
-    return dir
+  }
+  decode({ id, source, body, blocked }) {
+    const plan = validate(JSON.parse(body))
+    if (idFor(plan, source) !== id) throw Error('Invalid strategy record')
+    return { id, source, plan, blocked: !!blocked }
   }
   records() {
-    const dir = this.directory()
-    return readdirSync(dir)
-      .filter((id) => validID.test(id))
-      .map((id) => {
-        const path = join(dir, id)
-        const st = lstatSync(path)
-        if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid() || st.mode & 0o077 || st.size > 32768)
-          throw Error('Unsafe strategy record')
-        const { version, plan, source } = JSON.parse(readFileSync(path, 'utf8'))
-        if (version !== 1 || idFor(validate(plan), source) !== id) throw Error('Invalid strategy record')
-        return { id, plan, source }
-      })
+    return this.db
+      .prepare('SELECT * FROM plans')
+      .all()
+      .map((r) => this.decode(r))
   }
   forget(id) {
     if (!validID.test(id)) throw Error('Invalid strategy ID')
-    unlinkSync(join(this.directory(), id))
+    const db = this.db
+    try {
+      unlinkSync(join(this.directory(), id))
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
+    db.prepare('DELETE FROM plans WHERE id=?').run(id)
     return { status: 'forgotten', id }
+  }
+  matches(goal, source, app) {
+    const text = normalized(goal)
+    const pattern = text.replace(/「[^「」]+」|"[^"]+"/u, (x) => x[0] + slot + x.at(-1))
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM plans WHERE source=? AND pattern IN (?,?)' + (app ? ' AND app=?' : '') + ' LIMIT 16',
+      )
+      .all(source, text, pattern, ...(app ? [app] : []))
+    return rows
+      .map((row) => this.decode(row))
+      .map((r) => ({ ...r, bound: bind(r.plan, goal) }))
+      .filter((r) => r.bound)
+  }
+  alias(source, app, phrase) {
+    const row = this.db
+      .prepare(
+        'SELECT p.*,a.binding FROM aliases a JOIN plans p ON a.id=p.id WHERE a.source=? AND a.app=? AND a.phrase=?',
+      )
+      .get(source, app, phrase)
+    if (row && row.source === source && row.app === app) return { ...this.decode(row), binding: row.binding }
+  }
+  // A model can select a plan, never supply a new parameter. Rebind only
+  // quoted values or a unique visible label literally present in the request.
+  rephrase(record, goal, labels) {
+    const { plan } = record
+    const quoted = [...goal.matchAll(/「([^「」]+)」|"([^"]+)"|“([^”]+)”/gu)]
+    if (!plan.template.includes(slot)) {
+      // A paraphrase may not silently replace a named object.
+      if (quoted.length && !quoted.every((m) => plan.template.includes(m[1] ?? m[2] ?? m[3]))) return
+      return plan
+    }
+    const names = quoted.length
+      ? quoted.map((m) => m[1] ?? m[2] ?? m[3])
+      : labels.filter((s) => s && goal.includes(s))
+    if (names.length !== 1 || !safe(names[0])) return
+    return bind(
+      plan,
+      plan.template.replace(slot, () => names[0]),
+    )
   }
   resolve({ goal, strategy, source = '' }) {
     if (!safe(goal) || (source && !safe(source))) throw Error('Expected a short non-sensitive task and source')
@@ -169,10 +214,13 @@ export class StrategyMemory {
       if (!bound) throw Error('Strategy does not match the full request')
       return { bound, plan: strategy, source, id: idFor(strategy, source), origin: 'host' }
     }
-    const hits = this.records()
-      .filter((r) => r.source === source)
-      .map((r) => ({ ...r, bound: bind(r.plan, goal) }))
-      .filter((r) => r.bound)
+    const hits = this.matches(goal, source)
+    if (hits.some((r) => r.blocked))
+      return {
+        status: 'needs-host-plan',
+        completed: 0,
+        next: 'Previous strategy failed. Check current state and provide a revised plan.',
+      }
     if (hits.length === 1) return { ...hits[0], origin: 'memory' }
     return {
       status: hits.length ? 'ambiguous' : 'needs-host-plan',
@@ -180,19 +228,14 @@ export class StrategyMemory {
       next: 'Host agent: inspect authorized context, design strategy per schema and resubmit the original goal with strategy and explicit mode=control. Use ordinary tools for unsupported tasks. Never replay a partially completed operation.',
     }
   }
-  save({ id, plan, source }) {
-    const dir = this.directory()
-    const temp = join(dir, '.' + randomUUID())
-    try {
-      writeFileSync(temp, JSON.stringify({ version: 1, source, plan }), { flag: 'wx', mode: 0o600 })
-      renameSync(temp, join(dir, id))
-    } finally {
-      try {
-        unlinkSync(temp)
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e
-      }
-    }
+  storePlan(record) {
+    const { plan, id, source } = record
+    if ((source && !safe(source)) || idFor(validate(plan), source) !== id)
+      throw Error('Invalid strategy record')
+    this.put(record, normalized(plan.template))
+  }
+  save(record) {
+    this.transaction(() => this.storePlan(record))
   }
 }
 
@@ -245,15 +288,17 @@ export async function runStrategy(options) {
     verified = 0
   const report = (status) => ({ status, completed, verified })
   try {
-    let scene = await send({
-      op: 'start',
-      goal,
-      mode: 'control',
-      local: true,
-      realtime: true,
-      image: true,
-      video,
-    })
+    let scene =
+      options.initial ??
+      (await send({
+        op: 'start',
+        goal,
+        mode: 'control',
+        local: true,
+        realtime: true,
+        image: true,
+        video,
+      }))
     const valid = () =>
       scene.frame &&
       scene.bundle === bound.bundle &&
