@@ -1,3 +1,4 @@
+import { VideoWindow } from './video.mjs'
 import { existsSync } from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -20,8 +21,10 @@ export class Bridge {
   // A new frame after resume creates a new cancellation scope.
   turn = new AbortController()
   constructor(command = executable, args = command === executable ? ['--service'] : []) {
+    const video = new VideoWindow()
     const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => child.once('close', () => {
+      video.clear()
       this.ended = true
       this.pending?.reject(new Error('OpenSkydive 已停止或空闲超时，请勿自行重启。'))
       resolve()
@@ -35,6 +38,12 @@ export class Bridge {
     createInterface({ input: child.stdout }).on('line', line => {
       try {
         const data = JSON.parse(line)
+        if (data.event === 'streamFrame') {
+          video.push(data)
+          return
+        }
+        if (data.event === 'panelPaused' || data.event === 'takeover') video.clear()
+        if (data.frame && data.scope) data.video = video.prior(data)
         if (data.event === 'panel') {
           this.onPanel?.(data)
           return

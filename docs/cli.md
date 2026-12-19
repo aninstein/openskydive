@@ -2,7 +2,7 @@
 
 [English](cli.en.md)
 
-CLI、MCP 和 [Desktop](https://github.com/aninstein/openskydive-desktop) 共用本仓库的原生执行器、模型目录定义和下载校验逻辑。主 Agent 负责理解对话、选择业务技能和验收。CLI 保留本机模型设置和从任务看板发起的任务记录，不维护对话记忆，也不索引用户的技能库。
+CLI 和 MCP 共用原生执行器与本地模型。宿主 Agent 负责理解对话、选择业务技能和设计策略。使用这两个入口无需安装独立桌面版。
 
 ## 安装与窗口
 
@@ -170,3 +170,25 @@ openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode
 在 macOS 26 或更高版本，安装中文听写资源后可从悬浮窗导入语音文件。桌面版启动参数 `--voice-draft 文件路径` 只生成草稿，`--voice-run 文件路径` 会直接执行，请只使用自己确认过的录音。可在这些参数前加 `--page 公开游戏网址` 和 `--evidence`。后者把本局开始画面、结算画面和分数存到本机 `~/.openskydive/recordings/`。文件输入不打开麦克风。
 
 命令行也可用 `openskydive play URL 目标分数`。支持基于点击控制高度、穿越空隙或跟随目标的场景。自动模式最多尝试三局，读不到结算结果时停止。
+
+## 宿主设计策略与本地复用
+
+宿主先调用 MCP 的 `op=strategy` 或 CLI 的 `openskydive strategy JSON`。传当前 `goal` 和固定的技能版本 `source`。默认只预览。用户已授权实际操作时才传 `mode=control`。已有策略命中后，控制模式会立即走本机执行和原生权限确认。
+
+遇到 `needs-host-plan` 时，调用方根据业务知识或已授权观察到的页面设计步骤，带上 `strategy` 重发请求。命令本身不另行访问云模型。没有宿主的终端会原样输出规划请求。假设应用提供以下控件，可以先预览模板。
+
+```sh
+openskydive strategy '{"goal":"查看「季度」明细","source":"reports-v1","strategy":{"template":"查看「{value}」明细","bundle":"org.example.reports","anchor":"报表","steps":[{"controller":"click","target":"{value}","until":"{value}列表"},{"controller":"vision","target":"打开当前分类的明细按钮","until":"{value}详情"}]}}'
+```
+
+把上面的示例替换为当前应用的真实控件和回执。首次授权执行后，检查 `status=matched`、`verified` 步数和 `saved=true`。后续请求只需传新目标和相同的来源，例如 `{"goal":"查看「月度」明细","source":"reports-v1","mode":"control"}`。返回 `origin=memory` 表示复用了模板。用 `openskydive strategy '{"forget":"返回的策略ID"}'` 删除模板。
+
+- 每条策略限定一个前台应用，最多 12 步。支持唯一标签点击、以标签为起点的上下滚动和本机模型选择控件。后者可通过 `model` 指定本地视觉模型。每一步都需要新出现的唯一文字作为证据。宿主还应核对业务结果。
+- 匹配完整任务，忽略部分礼貌前缀和句尾标点。可用一处 `「{value}」` 或 `"{value}"` 替代变化的名称。多条命中或其他说法由宿主重新判断。标签缺失、应用切换、中断、回执已存在或无法核对都会停止。先检查已有进度，避免从头重跑。
+- 仅用这种方式保存非敏感导航任务。`~/.openskydive/strategies/` 持久化模板、标签、回执条件和来源，参数替换后的执行实例不写入策略库。模板中写死的文字会原样保存。不要放入账户信息、个人信息或凭据。普通 `local`、`workflow` 和 `act` 不会自动录制成策略。
+
+## 本地视频输入
+
+`local`、`strategy` 和 CLI `workflow` 的本地视觉路径默认订阅主屏 ScreenCaptureKit 视频流。在取得屏幕录制与辅助功能权限且能确认焦点窗口时，原生助手每隔约 250 毫秒取最新变化帧，长边最多 512 像素。只保留最近两秒范围内最多八张缩略图供选取，每次推理最多使用两张较早的图和一张当前图。仅当前观察的控件和帧令牌能用于操作。没有历史帧时仍可单帧工作。暂停、切窗和停止会隔离旧画面。
+
+历史画面不经 MCP 返回，不写入策略库。结果中的 `video.observations`、`streamObservations` 和 `historyFrames` 分别计数观察次数、启用视频上下文的观察次数和可供使用的历史帧总数。这些数字不代表模型调用次数。模型只支持单图时传 `"video":false`。替换本地多帧输入格式时从 `src/video.mjs` 的 `localVideo` 接口开始。更新原生采集代码后需重新构建助手。

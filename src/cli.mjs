@@ -25,13 +25,14 @@ openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
 openskydive play URL SCORE [--evidence]
-openskydive workflow JSON [--plan-only]
+openskydive workflow JSON [--plan-only] | strategy JSON
 openskydive bench [review.json] | schema`)
   if (op === 'workflow') {
     if(args.length!==1 && !(args.length===2&&args[1]==='--plan-only'))throw Error('Expected workflow JSON [--plan-only]')
     const payload=JSON.parse(args[0])
-    if(Object.keys(payload).some(k=>!['goal','mode','controllers'].includes(k)))throw Error('Unknown workflow option')
-    const {goal,mode='guide',controllers:host}=payload
+    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video'].includes(k)))throw Error('Unknown workflow option')
+    const {goal,mode='guide',controllers:host,video=true}=payload
+    if(typeof video!=='boolean')throw Error('Expected boolean video option')
     const {selectedModel}=await import('./models.mjs')
     const {withModel}=await import('./ollama.mjs')
     const {planTasks}=await import('./workflow.mjs')
@@ -46,7 +47,7 @@ openskydive bench [review.json] | schema`)
         const build=api=>planTasks({goal,mode,model,signal,host,api})
         return print(host?await build():await withModel(signal,build))
       }
-      return print(await runDesktop({goal,mode,model,host,kind:'conversation',limit:24},signal))
+      return print(await runDesktop({goal,mode,model,host,video,kind:'conversation',limit:24},signal))
     } finally {process.off('SIGINT',cancel)}
   }
   if (op === 'play') {
@@ -132,6 +133,14 @@ openskydive bench [review.json] | schema`)
   if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
   if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
   const engine = createEngine()
+  if (op === 'strategy') {
+    if(args.length!==1)throw Error('Expected strategy JSON')
+    const abort=new AbortController()
+    const cancel=()=>abort.abort()
+    process.once('SIGINT',cancel)
+    try { return print(await engine.call({...JSON.parse(args[0]),op},abort.signal)) }
+    finally { process.off('SIGINT',cancel); await engine.stop() }
+  }
   if (op === 'report') return print(await engine.call({...JSON.parse(args[0] || '{}'),op}))
   if (op === 'web') {
     const existing = args.length > 1

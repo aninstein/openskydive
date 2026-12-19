@@ -195,3 +195,18 @@ extension LiveScreen {
         guard feed.latest == nil, feed.stale(3,x:w/2,y:h/2) else { throw Failure("live stop") }
     }
 }
+
+
+extension LiveScreen.Frame {
+    func previewJPEG(maxEdge: Int) -> String {
+        let w = image.width, h = image.height
+        let scale = min(1,Double(maxEdge)/Double(max(w,h)))
+        guard let bitmap = CGContext(data:nil,width:Int(Double(w)*scale),height:Int(Double(h)*scale),
+            bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return "" }
+        bitmap.interpolationQuality = .medium
+        bitmap.draw(image,in:CGRect(x:0,y:0,width:bitmap.width,height:bitmap.height))
+        guard let image = bitmap.makeImage() else { return "" }
+        return NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.65])?.base64EncodedString() ?? ""
+    }
+}

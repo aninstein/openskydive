@@ -16,7 +16,7 @@ struct Request: Decodable {
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
     let mode, goal, frame: String?
-    let image, ocr, local, realtime, web, moreMarks: Bool?
+    let image, ocr, local, realtime, web, moreMarks, video: Bool?
     let expected: String?
     let commandID: String?
     let actions: [Action]?
@@ -51,6 +51,11 @@ final class Service {
     private var motionEpoch: Int?
     private var lastObservation = -Double.infinity
     private var liveEnabled = false
+    private var videoEnabled = false
+    private var videoTask: Task<Void,Never>?
+    private var videoScope: String?
+    private var videoWindow: AXUIElement?
+    private var videoPID: pid_t?
     private var observedRevision: UInt32?
     private var earliestFrame: Double = 0
     private var commands = SeenCommands()
@@ -166,6 +171,7 @@ final class Service {
         if request.realtime == true && request.local == true && online == nil {
             liveEnabled = images && CGPreflightScreenCaptureAccess()
             if request.op == "duplex" { return }
+            videoEnabled = liveEnabled && request.video == true && request.op == "start"
             panel.onPause = { [weak self] in
                 self?.stopStream()
                 reply(["event":"takeover"])
@@ -173,7 +179,65 @@ final class Service {
         }
     }
 
+    private func resetVideo() {
+        videoTask?.cancel()
+        videoTask = nil
+        videoScope = nil
+        videoWindow = nil
+        videoPID = nil
+    }
+
+    // Only the local CLI/MCP consumer subscribes. One encoder at a time,
+    // sampling the newest changed surface even while the model is busy.
+    private func videoContext(pid: pid_t, window: AXUIElement?, panel: Controls) -> String? {
+        guard videoEnabled, let live, let window, AXIsProcessTrusted() else {
+            resetVideo()
+            return nil
+        }
+        if let scope = videoScope, videoPID == pid, let old = videoWindow, CFEqual(old,window) {
+            return scope
+        }
+        resetVideo()
+        let scope = UUID().uuidString
+        videoScope = scope
+        videoWindow = window
+        videoPID = pid
+        let generation = panel.generation
+        videoTask = Task { [weak self, weak live] in
+            var revision: UInt32?
+            defer { if self?.videoScope == scope { self?.resetVideo() } }
+            while !Task.isCancelled {
+                guard let self, let live, self.videoScope == scope else { return }
+                @MainActor func valid() -> Bool {
+                    guard !Task.isCancelled, self.videoScope == scope, !panel.paused,
+                          generation == panel.generation, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
+                          self.display.id == CGMainDisplayID(), self.display.bounds == CGDisplayBounds(self.display.id),
+                          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                          (try? self.requireDesktop()) != nil, let active = focusedWindow(pid),
+                          CFEqual(window,active), !secureInput(pid) else { return false }
+                    return true
+                }
+                guard valid() else { return }
+                if let sample = try? live.current(), sample.revision != revision,
+                   live.now() - sample.captured < 0.4 {
+                    let jpeg = await Task.detached(priority:.utility) {
+                        sample.previewJPEG(maxEdge:512)
+                    }.value
+                    guard valid() else { return }
+                    revision = sample.revision
+                    if !jpeg.isEmpty {
+                        reply(["event":"streamFrame","scope":scope,"sequence":Int(sample.sequence),
+                               "revision":Int(sample.revision),"captured":sample.captured,"jpeg":jpeg])
+                    }
+                }
+                try? await Task.sleep(for:.milliseconds(250))
+            }
+        }
+        return scope
+    }
+
     private func stopStream() {
+        resetVideo()
         live?.stop()
         live = nil
         observedRevision = nil
@@ -367,6 +431,10 @@ final class Service {
                 if let fresh {
                     observedRevision = fresh.revision
                     result["live"] = true
+                    if wantImage, let scope = videoContext(pid:pid,window:win,panel:panel) {
+                        result["scope"] = scope
+                        result["captured"] = fresh.captured
+                    }
                     result["sequence"] = Int(fresh.sequence)
                     result["revision"] = Int(fresh.revision)
                 }
@@ -403,6 +471,10 @@ final class Service {
             guard let current = focusedWindow(pid), CFEqual(win,current) else { throw Failure("焦点窗口已变化，请重新观察") }
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("正在切换应用，请重新观察") }
+        if let scope = result["scope"] as? String, scope != videoScope || panel.feedback != nil {
+            result.removeValue(forKey:"scope")
+            resetVideo()
+        }
         if let note = panel.feedback {
             if !note.isEmpty && planning && control {applications = requestedApplications(note)}
             result["userCorrection"] = note

@@ -67,15 +67,7 @@ import AVFoundation
             guard let frame = try await preview(), frame.revision != lastRevision,
                   generation == panel.generation, !ended, !panel.paused else { return }
             let encoded = await Task.detached(priority:.utility) {
-                let w = frame.image.width, h = frame.image.height
-                let scale = min(1,768/Double(max(w,h)))
-                guard let bitmap = CGContext(data:nil,width:Int(Double(w)*scale),height:Int(Double(h)*scale),
-                    bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return "" }
-                bitmap.interpolationQuality = .medium
-                bitmap.draw(frame.image,in:CGRect(x:0,y:0,width:bitmap.width,height:bitmap.height))
-                guard let image = bitmap.makeImage() else { return "" }
-                return NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.65])?.base64EncodedString() ?? ""
+                frame.previewJPEG(maxEdge:768)
             }.value
             try allowed()
             guard !ended, !panel.paused, panel.generation == generation, !encoded.isEmpty,

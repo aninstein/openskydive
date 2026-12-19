@@ -2,7 +2,7 @@
 
 [简体中文](cli.md) · [Get started](README.en.md#get-started) · [Connect an agent](#connect-an-agent) · [Models](#recommended-models-and-the-ollama-store)
 
-The CLI, MCP server and [Desktop](https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md) share the native worker, model catalog and download checks. The host agent manages the conversation, chooses skills and checks outcomes. The CLI keeps local model settings and task board records. It does not manage chat memory or index your skill library.
+CLI and MCP share a native worker and local vision models. The host agent manages the conversation, chooses skills, designs strategies and checks outcomes. No standalone desktop app is required.
 
 ## Installation and windows
 
@@ -152,3 +152,11 @@ Use `openskydive workflow '{"goal":"打开计算器，然后标出数字按钮",
 On macOS 26+ with Chinese speech assets, import an audio file from the floating window. Launch Desktop with `--voice-draft FILE` to review a transcript or `--voice-run FILE` to execute a trusted recording directly. Optional `--page URL` and `--evidence` flags precede the voice option. The latter saves game frames and scores locally under `~/.openskydive/recordings/`. File input leaves the microphone off.
 
 Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.
+
+## Reusable strategies and local video
+
+Call `openskydive strategy JSON` or MCP `op=strategy` with the current goal and stable source. Default is preview. Only use `mode=control` with explicit user authorization. On `needs-host-plan` the calling agent supplies a strategy with the same goal template, foreground bundle ID, initial anchor label and up to 12 ordered steps. Each uses a controller (click, scrollUp, scrollDown or vision), target and a newly visible exact label in until. Vision selects one current control locally. See [the example](cli.md#宿主设计策略与本地复用).
+
+Fully verified templates persist in `~/.openskydive/strategies/`. Keep sensitive data out of all literals. Use one quoted `"{value}"` slot in the template and `{value}` in the corresponding labels. Reuse the same source and change the quoted value on later calls. Stop and inspect after any partial result. Pass only `forget` with the returned strategy ID to remove it.
+
+Local and strategy vision can receive up to two recent thumbnails from the same active window before the current image. Only the current observation authorizes input. The native helper samples changed frames for this local adapter. No stream frames are returned to the host. Pass `"video":false` for single-image models.

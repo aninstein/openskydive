@@ -7,6 +7,7 @@ import { catalog, checkModel, selectedModel } from './models.mjs'
 import { prepare, ready, withModel } from './ollama.mjs'
 import { EmbeddedBoard, registerPanel } from './embedded.mjs'
 import { flow } from './flow.mjs'
+import { runStrategy } from './strategies.mjs'
 import { runLocal } from './local.mjs'
 
 export const name = 'dsh-openskydive'
@@ -85,8 +86,10 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (args.rounds !== undefined && (!Number.isInteger(args.rounds) || args.rounds < 1 || args.rounds > 12)) throw new Error('步数应为 1–12')
     if (op === 'watch' && !until?.trim()) throw new Error('请指定等待文字')
     if ((starting || op === 'prepare') && session) throw new Error('请先结束已有会话')
-    const plan=op==='local' && direct({goal,mode,until})
-    if (op === 'local' && !plan && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
+    const strategy = exec.strategy
+    const needsVision = strategy?.steps.some(s=>s.controller==='vision')
+    const plan=op==='local' && !strategy && direct({goal,mode,until})
+    if (op === 'local' && !plan && (!strategy || needsVision) && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
     const preference = ctx.get('cuaInputPreference')
     if (mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
     busy = true
@@ -109,7 +112,23 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
       if (op === 'local') {
         const bounded = AbortSignal.any([combined, AbortSignal.timeout(600000)])
         if (plan) return await runRoutine(plan,send,bounded)
-        return await withModel(bounded, api => runLocal(api, request => send(request, bounded), { model, goal, mode, until, turn:()=>current.bridge.turn?.signal, rounds:args.rounds, context:args.context, onAnswer:exec.onAnswer }, bounded))
+        const video = { observations:0, streamObservations:0, historyFrames:0 }
+        const localSend = async request => {
+          const state=await send(request,bounded)
+          if (state.frame) {
+            video.observations++
+            if (state.scope) video.streamObservations++
+            video.historyFrames+=Math.min(2,state.video?.length??0)
+          }
+          return state
+        }
+        const play=api=>strategy
+          ? runStrategy({bound:strategy,goal,model,api,signal:bounded,send:localSend,
+              turn:()=>current.bridge.turn?.signal,video:exec.video && needsVision})
+          : runLocal(api,localSend,{model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,
+              rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer},bounded)
+        const result=await (strategy && !needsVision ? play() : withModel(bounded,play))
+        return exec.video ? {...result,video} : result
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined
       const options = { image: !!store, ocr: args.ocr !== false }
