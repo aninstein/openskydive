@@ -107,3 +107,26 @@ const report = readFileSync(new URL('report.html', dir), 'utf8')
 const slot = /<script id="measurements" type="text\/csv">[^<]*<\/script>/
 assert.match(report, slot)
 save('report.html', report.replace(slot, `<script id="measurements" type="text/csv">${csv}</script>`))
+
+// Render locally for Markdown clients that block SVGs. Requires installed Chrome.
+if (process.argv.includes('--png')) {
+  const { chromium } = await import('playwright-core')
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 432 },
+      deviceScaleFactor: 2,
+      colorScheme: 'light',
+    })
+    for (const lang of ['zh', 'en']) {
+      await page.goto(new URL('navigation.' + lang + '.svg', dir).href)
+      await page.evaluate(() => document.fonts.ready)
+      const data = await page.screenshot({ omitBackground: true })
+      const file = new URL('navigation.' + lang + '.png', dir)
+      if (process.argv.includes('--check')) assert.ok(data.equals(readFileSync(file)), 'Stale ' + lang + ' PNG')
+      else writeFileSync(file, data)
+    }
+  } finally {
+    await browser.close()
+  }
+}

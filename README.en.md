@@ -14,6 +14,16 @@
 
 OpenSkydive is an open-source, real-time voice assistant for macOS. It helps you search, click, type and verify results across desktop apps. Connect it to Codex, Claude Code or another AI agent through CLI/MCP, or use the standalone desktop app.
 
+## Navigation benchmark
+
+<img src="docs/benchmarks/navigation.en.png" width="900" alt="Correct reuse and median review time by scenario. Everyday tasks 90%, office tasks 80%, spoken requests 80%, map navigation 65%.">
+
+A request like “Show the remaining charge” gives OpenSkydive a goal without naming the destination page. It selects a saved procedure and verifies the result after clicking. **It correctly reused a procedure for 113 of 140 requests in Chinese and English.** It made no click on the other 27 and no false selection across 72 separate requests that called for abstention.
+
+This regression test ran Qwen3-VL 4B locally with simulated controls and page transitions. The medians include retrieval, model review and simulated feedback after warm-up. First review took about 0.97 seconds. Timings exclude speech recognition and desktop actions.
+
+[**Full HTML report**](docs/benchmarks/report.html) · [Data CSV](docs/benchmarks/navigation.csv) · [Benchmark script](scripts/bench-recall.mjs)
+
 ## LiveClick · 15 mouse challenges
 
 **819 out of 820 points in this run.** Across eight click rounds, all 40 targets were hit three times with no misses. All four drag rounds and three timed holds scored full points. The only deduction was for releasing a slider at 44.1% instead of 44%.
@@ -23,16 +33,6 @@ OpenSkydive is an open-source, real-time voice assistant for macOS. It helps you
 [**Full recording · 1:17**](docs/media/liveclick.mp4) · [Scorecard](docs/media/liveclick-result.png) · [Drag and hold details](docs/media/liveclick-gestures.png) · [Challenge rules (Chinese)](examples/LiveClick/README.md)
 
 The local Qwen3-VL 4B model chose the strategy. A test-only controller located targets, tracks and rings in screenshots and executed macOS mouse events. This controller is not included in the released app. The preview shows seconds 6–14 of the same run.
-
-## Navigation benchmark
-
-A request like “Show the remaining charge” gives OpenSkydive a goal without naming the destination page. It selects a saved procedure and verifies the result after clicking. **It correctly reused a procedure for 113 of 140 requests in Chinese and English.** It made no click on the other 27 and no false selection across 72 separate requests that called for abstention.
-
-![Correct reuse and median review time by scenario. Everyday tasks 90%, office tasks 80%, spoken requests 80%, map navigation 65%.](docs/benchmarks/navigation.en.svg)
-
-This regression test ran Qwen3-VL 4B locally with simulated controls and page transitions. The medians include retrieval, model review and simulated feedback after warm-up. First review took about 0.97 seconds. Timings exclude speech recognition and desktop actions.
-
-[**Full HTML report**](docs/benchmarks/report.html) (select **Download raw file** on GitHub and open it in a browser) · [Data CSV](docs/benchmarks/navigation.csv) · [Benchmark script](scripts/bench-recall.mjs)
 
 ## From cloning Erupt to saving an admin form
 

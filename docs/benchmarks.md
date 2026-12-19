@@ -120,4 +120,4 @@ A32 的个股试测由本机模型选择标的及操作，宿主转发控件动�
 
 CSV 按场景保存测量值。`zh_` 与 `en_` 为对应语言的计数。`top1`、`top3`、`top16` 为正确策略进入相应名次的次数。`filtered_positive` 为前置规则跳过的正例数，`reviewed` 为调用模型的请求数，`model_calls` 为模型调用次数。`warm_n` 为预热后计时样本数。耗时单位为毫秒。
 
-运行 `node scripts/render-recall.mjs` 可从 CSV 生成中英文图表并更新独立报告中的数据。加 `--check` 只检查文件是否同步。报告可下载后用浏览器离线打开。
+运行 `node scripts/render-recall.mjs` 可从 CSV 生成中英文图表并更新独立报告中的数据。加 `--png` 可使用本机 Chrome 同步生成 README 内嵌的高清 PNG。加 `--check` 只检查文件是否同步。报告可下载后用浏览器离线打开。

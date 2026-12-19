@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta name="description" content="OpenSkydive 自然语言导航评测。查看本地模型在模拟界面上的策略复用率、反例误选和复核耗时。">
 <title>OpenSkydive · 自然语言导航复用评测</title>
 <style>
 *{box-sizing:border-box}
@@ -14,6 +15,7 @@ header>div,main,footer{width:min(1100px,92%);margin:auto}
 header>div,.brand,nav,button,.head,.summary,.legend,.chart,.filter,footer{display:flex;align-items:center}
 header>div,footer,.head{justify-content:space-between}
 header>div{min-height:74px}
+a{color:inherit;text-decoration:none}a:hover{color:var(--blue)}
 .brand{font-size:22px;font-weight:720;letter-spacing:-.8px;gap:6px}
 .brand svg{width:43px;height:43px}
 nav{gap:10px}
@@ -111,7 +113,7 @@ th,td,tbody th,thead th{padding:7px 8px;font-size:11px}th:first-child,td:last-ch
 </head>
 <body>
 <header><div>
-  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="-3 -3 108 108">
+  <a class="brand" href="http://www.lichangan.com/"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="-3 -3 108 108">
   <title>OpenSkydive</title>
   <g transform="translate(0 0)">
     <g transform="rotate(-14 50 50)">
@@ -122,7 +124,7 @@ th,td,tbody th,thead th{padding:7px 8px;font-size:11px}th:first-child,td:last-ch
   </g>
   <circle id="dot" cx="54" cy="76" r="9.4" fill="#2563F1"/>
 </svg>
- OpenSkydive</div>
+ OpenSkydive</a>
   <nav>
     <button id="switch">English</button>
     <button id="print"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 12h1"/></svg><span></span></button>
@@ -131,7 +133,7 @@ th,td,tbody th,thead th{padding:7px 8px;font-size:11px}th:first-child,td:last-ch
 </div></header>
 <main id="report"></main>
 <noscript>请启用 JavaScript 查看离线报告。 Enable JavaScript to view this offline report.</noscript>
-<footer><strong>OpenSkydive</strong><span>CLI &amp; MCP　·　93182d4　·　Apple Silicon</span></footer>
+<footer><strong>OpenSkydive</strong><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">京ICP备20021712号</a><span>CLI &amp; MCP　·　93182d4　·　Apple Silicon</span></footer>
 <script id="measurements" type="text/csv">suite,revision,zh_positive,zh_correct,zh_wrong,zh_no_click,zh_negative,zh_false_accept,zh_top1,zh_top3,zh_top16,zh_filtered_positive,zh_reviewed,zh_model_calls,en_positive,en_correct,en_wrong,en_no_click,en_negative,en_false_accept,en_top1,en_top3,en_top16,en_filtered_positive,en_reviewed,en_model_calls,retrieval_p50_ms,retrieval_p95_ms,first_ms,warm_n,warm_p50_ms,warm_p95_ms
 base,93182d4,20,19,0,1,10,0,13,18,20,1,25,47,20,17,0,3,10,0,9,16,19,0,28,48,2.65,3.91,972,52,110.75,116.77
 holdout,93182d4,20,15,0,5,10,0,15,18,20,3,26,46,20,17,0,3,10,0,17,17,20,0,30,54,2.75,4.65,973,55,112.11,144.29
@@ -227,7 +229,8 @@ byId('report').addEventListener('click',e=>{
   const id=e.target.closest('[data-group]')?.dataset.group
   if(id){ group=id;render();document.querySelector('[aria-pressed=true]').focus({preventScroll:true}) }
 })
-byId('switch').onclick=()=>{english=!english;render()}
+byId('switch').onclick=()=>{location.hash=english?'zh':'en'}
+window.addEventListener('hashchange',()=>{english=location.hash==='#en';render()})
 byId('print').onclick=()=>window.print()
 byId('export').onclick=()=>{
   const link=document.createElement('a')
