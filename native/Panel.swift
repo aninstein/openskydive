@@ -479,7 +479,8 @@ final class Controls: NSObject, NSWindowDelegate {
     private func updateStatus() {
         let prefix = [round > 0 ? "第 \(round) 轮" : "",step > 0 ? "第 \(step) 步" : ""].filter{!$0.isEmpty}
         var text = message
-        if let pending {
+        if let lesson = teaching { text = lesson.topic }
+        else if let pending {
             switch pending {
             case .question: text = "等待补充信息"
             case .confirmation: text = "等待确认操作"
@@ -562,6 +563,7 @@ final class Controls: NSObject, NSWindowDelegate {
         scroll.isHidden = ball || page == nil
         for v in [divider,commit,secondary] as [NSView] { v.isHidden = ball || !form }
         for v in body.subviews { v.isHidden = true }
+        layoutLesson(w)
         guard !ball, let page else { return }
         let header:CGFloat = hasRow ? 100 : 54
         divider.frame = NSRect(x:16,y:header,width:w-32,height:1)
@@ -962,6 +964,131 @@ final class Controls: NSObject, NSWindowDelegate {
         }
     }
 
+    private(set) var teaching: Teaching?
+    private var motionDemo = false
+
+    func demoPanel() {
+        motionDemo = true
+        hidden = false
+        ball = false
+        let area = preferredScreen.visibleFrame
+        anchor = NSPoint(x:area.minX+460,y:area.maxY-16)
+        startRunning()
+        display()
+    }
+
+    func startLearning(_ topic: String, allowed: @escaping () throws -> Void) {
+        guard teaching == nil, !hidden, !ball, page == nil,
+              let owner = NSWorkspace.shared.frontmostApplication else { return }
+        learn(topic)
+        guard let lesson = teaching else { return }
+        lesson.monitor = NSEvent.addGlobalMonitorForEvents(matching:.leftMouseDown) { [weak self, weak lesson] event in
+            MainActor.assumeIsolated {
+                guard let self, let lesson, self.teaching === lesson, !self.paused,
+                      let cg = event.cgEvent, cg.getIntegerValueField(.eventSourceUserData) != eventTag,
+                      NSWorkspace.shared.frontmostApplication == owner, !secureInput(owner.processIdentifier),
+                      (try? allowed()) != nil else { return }
+                var hit: AXUIElement?
+                var pid: pid_t = 0
+                let point = cg.location
+                guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
+                      let hit, AXUIElementGetPid(hit,&pid) == .success, pid == owner.processIdentifier else { return }
+                lesson.click(point,in:CGDisplayBounds(CGMainDisplayID()))
+                self.resize()
+            }
+        }
+    }
+
+    func learn(_ topic: String) {
+        if teaching == nil {
+            let lesson = Teaching()
+            teaching = lesson
+            if serviceGlow == nil || !UserDefaults.standard.bool(forKey:EdgeGlow.preference) {
+                lesson.glow.update(enabled: true, busy: true)
+            }
+            let label = lesson.caption
+            label.font = .systemFont(ofSize: 16, weight: .semibold)
+            label.textColor = .systemIndigo
+            headline.superview?.addSubview(label)
+        }
+        teaching?.topic = String(topic.prefix(80))
+        show(topic)
+        resize()
+    }
+
+    private func layoutLesson(_ w: CGFloat) {
+        guard !ball, page == nil, motionDemo || teaching != nil else { return }
+        composer.isHidden = true
+        more.isHidden = true
+        details.isHidden = true
+        fold.isHidden = true
+        openDetail.isHidden = true
+        primary.isHidden = motionDemo
+        speak.isHidden = motionDemo && teaching == nil
+        speak.frame.origin.x = w-46
+        status.frame.size.width = w-(motionDemo ? 76 : 112)
+        if let lesson = teaching {
+            headline.isHidden = true
+            lesson.caption.frame = NSRect(x:54,y:16,width:w-108,height:23)
+            lesson.caption.stringValue = "OpenSkydive   ·   AI 正在学习"
+            if lesson.speaking { lesson.caption.stringValue += "   ·   正在听" }
+            else if lesson.revision > 0 { lesson.caption.stringValue += "   ·   已收到 \(lesson.revision) 条教学" }
+            status.stringValue = lesson.topic
+            status.toolTip = lesson.topic
+            status.textColor = .labelColor
+            speak.toolTip = recording ? "停止收音" : "语音教学"
+        } else {
+            headline.isHidden = false
+            headline.frame = NSRect(x:54,y:16,width:w-76,height:23)
+            headline.stringValue = "OpenSkydive   ·   实时演示"
+        }
+        panel.contentView?.layer?.borderWidth = teaching == nil ? 0 : 2
+        panel.contentView?.layer?.borderColor = NSColor.systemIndigo.withAlphaComponent(0.65).cgColor
+    }
+
+    func finishLesson() {
+        guard let lesson = teaching else { return }
+        teaching = nil
+        lesson.close()
+        if liveCheck == nil { correction.cancel(); setRecording(false) }
+        message = "正在核对操作目标"
+        panel.contentView?.layer?.borderWidth = 0
+        resize()
+    }
+
+    func lessonResult(_ revision: Int?) -> JSON {
+        guard let lesson = teaching else { return ["accepted":false] }
+        let accepted = !lesson.speaking && revision == lesson.revision
+        let result: JSON = ["accepted":accepted, "revision":lesson.revision,
+                            "notes":lesson.notes, "speaking":lesson.speaking]
+        if accepted { finishLesson() }
+        return result
+    }
+
+    private func teachByVoice() {
+        guard let lesson = teaching else { return }
+        if correction.active { correction.cancel(); return }
+        lesson.speaking = true
+        resize()
+        correction.transcribe = { [weak self, weak lesson] text, final in
+            guard let self, let lesson, self.teaching === lesson, final, !text.isEmpty else { return }
+            if ["停止","取消","停一下","暂停","别动"].contains(text.trimmingCharacters(in:.punctuationCharacters)) {
+                self.stopNow()
+                return
+            }
+            lesson.add(["voice":String(text.prefix(240))])
+            self.resize()
+        }
+        correction.changed = { [weak self, weak lesson] _, error in
+            guard let self, let lesson, self.teaching === lesson else { return }
+            lesson.speaking = self.correction.active
+            self.setRecording(self.correction.capturing)
+            if !error.isEmpty { lesson.topic = error }
+            self.resize()
+        }
+        correction.toggle()
+    }
+
     func startRunning() {
         guard approved, !started else {return}
         started = true
@@ -970,6 +1097,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func pauseForCorrection() {
+        finishLesson()
         clearAnnotation()
         pointer.hide()
         paused = true
@@ -1011,6 +1139,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     @objc func dictate() {
         guard speak.isEnabled else {return}
+        if liveCheck == nil && teaching != nil { teachByVoice(); return }
         lastActivity = ProcessInfo.processInfo.systemUptime
         if correction.active { correction.cancel(); return }
         if recording || liveCheck != nil { onMicrophone?(); return }
@@ -1038,6 +1167,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func stopNow() {
+        finishLesson()
         correction.cancel()
         if home { onCancelTask?(); return }
         clearAnnotation()

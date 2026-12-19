@@ -52,7 +52,9 @@ export async function playGame(options, io = {}) {
         screen,
         score = null
       const vision = { api, model, signal }
-      const perceive = async (frame) => {
+      const perceive = async (frame, teaching) => {
+        vision.teaching =
+          teaching && io.teaching ? { before: io.teaching, current: teaching } : (teaching ?? io.teaching)
         if (audio) {
           const { readActivity, chooseCue, playSound } = await import('./sound-control.mjs')
           const png = image(frame)
@@ -94,7 +96,7 @@ export async function playGame(options, io = {}) {
       const review = async (frame) => {
         const png = image(frame, screen, 2)
         await save(n, 'result', png)
-        score = await readScore(vision, png)
+        score = await readScore({ ...vision, teaching: undefined }, png)
       }
       const result = await runMotion(
         { url, seconds: tuning.seconds, inspect: 2600 },

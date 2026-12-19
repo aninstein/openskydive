@@ -34,7 +34,7 @@ openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
-openskydive play URL SCORE [--audio] [--once] [--evidence]
+openskydive play URL SCORE [--audio] [--demo] [--once] [--evidence]
 openskydive listen SECONDS
 openskydive workflow JSON [--plan-only] | strategy JSON | memory [--index]
 openskydive bench [review.json] | schema`)
@@ -76,8 +76,8 @@ openskydive bench [review.json] | schema`)
   }
   if (op === 'play') {
     const flags = args.slice(2)
-    if (args.length < 2 || flags.some(f=>!['--audio','--once','--evidence'].includes(f)))
-      throw Error('Expected play URL SCORE [--audio] [--once] [--evidence]')
+    if (args.length < 2 || flags.some(f=>!['--audio','--demo','--once','--evidence'].includes(f)))
+      throw Error('Expected play URL SCORE [--audio] [--demo] [--once] [--evidence]')
     const { playGame }=await import('./motion-auto.mjs')
     const { mkdtemp, writeFile }=await import('node:fs/promises')
     const evidence=flags.includes('--evidence')?await mkdtemp('play-'):undefined
@@ -86,7 +86,7 @@ openskydive bench [review.json] | schema`)
     process.once('SIGINT',cancel)
     try {
       const result=await playGame({url:args[0],goal:Number(args[1]),audio:flags.includes('--audio'),attempts:flags.includes('--once')?1:3},{
-        signal:abort.signal,
+        signal:abort.signal, demo:flags.includes('--demo'),
         report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
         save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
       })

@@ -1,3 +1,4 @@
+import { learnPlan } from './learning.mjs'
 import { localVideo } from './video.mjs'
 import { randomUUID } from 'node:crypto'
 import { annotationPlan } from './intent.mjs'
@@ -163,7 +164,7 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       if(until && !initialMatch && matched(state,until))return report('matched')
       if(!state.jpeg && !state.controls?.length && !state.ocr?.length && !Object.keys(state.applications||{}).length)return report('no-screen')
       if(n===rounds && (until||mode==='guide'))break
-      const scene={...state,...(!image&&{jpeg:undefined}),...(mode!=='control'&&{mode})}
+      let scene={...state,...(!image&&{jpeg:undefined}),...(mode!=='control'&&{mode})}
       const mark=marks[0]
       const instant=!remote && !previous.length && !correction && n<rounds && (mark?annotationStep(mark,scene):instantStep(goal,scene))
       const pending=turn()
@@ -175,7 +176,21 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       let step
       try {
         pending?.throwIfAborted()
-        step=instant || await predict(api,mark?'标出'+mark.label:goal,scene,previous,model,remote?send:undefined,correction,pending,perception?.(scene),onRead,interactive,context)
+        const infer=()=>predict(api,mark?'标出'+mark.label:goal,scene,previous,model,remote?send:undefined,correction,pending,perception?.(scene),onRead,interactive,context)
+        if(!instant && n===0 && !remote && mode==='control' && state.learnable) {
+          const originalContext=context
+          step=await learnPlan({signal,topic:'识别页面，规划操作 · '+goal.slice(0,45),
+            request:({note,revision})=>send({op:'learn',note,step:revision}),
+            plan:async teaching=>{
+              if(teaching){
+                state=await send({op:'observe',image})
+                if(!state.frame || state.obsolete || state.userCorrection)throw Error('教学页面已变化，请重新确认')
+                scene={...state}
+                context={referenceData:originalContext,teaching}
+              }
+              return infer()
+            }})
+        }else step=instant || await infer()
         signal.throwIfAborted()
         pending?.throwIfAborted()
       } catch (error) {

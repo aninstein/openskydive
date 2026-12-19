@@ -17,7 +17,7 @@ export async function gameEvidence(enabled) {
 }
 
 export async function liveGame(
-  { goal, api, model, signal, request, send, epoch, status, evidence, page },
+  { goal, teaching, lesson, api, model, signal, request, send, epoch, status, evidence, page },
   play = playGame
 ) {
   const input = gameRequest(goal)
@@ -28,6 +28,8 @@ export async function liveGame(
     api,
     model,
     signal,
+    teaching,
+    lesson,
     save: files.save,
     makeHelper: () => {
       let closed = false

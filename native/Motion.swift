@@ -80,8 +80,14 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         let frame: Int?
         let click: Bool?
         let pageDown: Bool?
-        let sampleIdle: Bool?
+        let sampleIdle, demo, trail: Bool?
+        let note, label: String?
+        let revision: Int?
     }
+    weak var sharedPanel: Controls?
+    private var presentation: Controls?
+    private var previousClick: CGPoint?
+    private var clicks = 0
     private var lease: Int32 = -1
     private let sharedLease: Bool
     init(sharedLease: Bool = false) { self.sharedLease = sharedLease }
@@ -90,6 +96,9 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         cancelled = true
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        presentation?.finishLesson()
+        presentation?.clearAnnotation()
+        presentation?.panel.orderOut(nil)
         cursor.hide()
         try? await stream?.stopCapture()
         stream = nil
@@ -171,7 +180,16 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             .keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel,
         ]) { [weak self] event in
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != eventTag {
-                Task { @MainActor in self?.cancelled = true }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if event.type == .leftMouseDown, let p = event.cgEvent?.location,
+                       let bar = self.presentation ?? self.sharedPanel, let lesson = bar.teaching,
+                       p.y > win.frame.minY + 100, win.frame.contains(p),
+                       !secureInput(pid), (try? self.check(win, at:p)) != nil {
+                        if self.sharedPanel == nil { lesson.click(p, in:win.frame) }
+                        bar.resize()
+                    } else { self.cancelled = true }
+                }
             }
         }
         return ["width": config.width, "height": config.height]
@@ -219,7 +237,51 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     }
 
     func handle(_ req: Message) async throws -> JSON {
-        if req.op == "init", let pid = req.pid { return try await begin(pid) }
+        if req.op == "init", let pid = req.pid {
+            let response = try await begin(pid)
+            if req.demo == true, !sharedLease, let screen = NSScreen.screens.first {
+                let bar = Controls(goal:"实时演示",control:true,image:true,local:true,screen:screen,submitted:true)
+                presentation = bar
+                bar.onEnd = { [weak self] in self?.cancelled = true }
+                bar.demoPanel()
+                bar.learn("阅读当前页面，识别规则和目标 · 可点击或语音教学")
+            }
+            return response
+        }
+        if let bar = presentation, let win = window {
+            try check(win)
+            if req.op == "lesson" {
+                if let note = req.note { bar.learn(note) }
+                let reply = bar.lessonResult(req.revision)
+                if bar.teaching == nil { bar.show("已选择控制策略") }
+                return reply
+            }
+            if req.op == "present", let note = req.note {
+                bar.clearAnnotation()
+                cursor.hide()
+                bar.show(String(note.prefix(100)))
+                if let x = req.x, let y = req.y, (0..<1).contains(x), (0..<1).contains(y), let label = req.label {
+                    let p = CGPoint(x:win.frame.minX+x*win.frame.width,y:win.frame.minY+y*win.frame.height)
+                    bar.moveAside(p)
+                    bar.illustrate(p,tool:.arrow,size:CGSize(width:24,height:14),label:String(label.prefix(60)),seconds:4)
+                    _ = cursor.fly(to:p,hold:3)
+                }
+                return [:]
+            }
+            if req.op == "labels" {
+                let cfg = SCStreamConfiguration()
+                cfg.width = Int(win.frame.width * 2)
+                cfg.height = Int(win.frame.height * 2)
+                cfg.showsCursor = false
+                cfg.ignoreShadowsSingleWindow = true
+                let img = try await SCScreenshotManager.captureImage(
+                    contentFilter:SCContentFilter(desktopIndependentWindow:win),configuration:cfg)
+                try check(win)
+                let display = Display(CGMainDisplayID())
+                return ["labels":try display.recognize(img),"width":display.width,"height":display.height]
+            }
+        }
+
         if req.op == "snapshot", let win = window, let (rgb, _) = frames.take(readOnly: true) {
             try check(win)
             // Read-only output for post-run review, never an input token.
@@ -234,6 +296,8 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             let p = CGPoint(x: win.frame.minX + x * win.frame.width, y: win.frame.minY + y * win.frame.height)
             guard win.frame.insetBy(dx: 8, dy: 8).contains(p), p.y > win.frame.minY + 100
             else { throw Failure("Outside the content region") }
+            guard presentation?.teaching == nil, sharedPanel?.teaching == nil else { throw Failure("Learning not finished") }
+            presentation?.moveAside(p)
             try check(win, at: p)
             mouse(.mouseMoved, p)
             cursor.track(to: p)
@@ -249,6 +313,12 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                 lastClick = now
                 cursor.press()
                 clicked = true
+                if req.trail == true, let bar = presentation {
+                    if let previousClick { cursor.connect(from:previousClick,to:p) }
+                    previousClick = p
+                    clicks += 1
+                    bar.show("实时听音 · 已点击 \(clicks) 次")
+                }
             }
         }
         let deadline = now + 0.65

@@ -25,7 +25,13 @@ import AVFoundation
 
     init(_ panel: Controls) {
         self.panel = panel
-        voice.onset = { [weak self] in self?.interrupt() }
+        voice.onset = { [weak self] in
+            guard let self else { return }
+            if let lesson = self.panel.teaching {
+                lesson.speaking = true
+                self.panel.resize()
+            } else { self.interrupt() }
+        }
         voice.words = { [weak self] text,final in self?.hear(text,final) }
         voice.failed = { [weak self] in self?.end(failed:true) }
         panel.onMicrophone = { [weak self] in self?.toggleMicrophone() }
@@ -98,6 +104,7 @@ import AVFoundation
     }
 
     private func interrupt() {
+        panel.finishLesson()
         guard !ended, !panel.paused else { return }
         epoch += 1
         panel.commandEpoch = nil
@@ -116,6 +123,17 @@ import AVFoundation
     private func hear(_ text: String,_ final: Bool) {
         guard !ended, !panel.paused else { return }
         let clean = text.trimmingCharacters(in:.punctuationCharacters.union(.whitespacesAndNewlines))
+        if let lesson = panel.teaching {
+            if ["停","等一下","先暂停","先停","等等","暂停","停一下","别动","停止","取消","算了","停下来",
+                "结束协作","结束实时协作","退出协作","结束会话","退出实时协作"].contains(clean) {
+                interrupt()
+            } else {
+                lesson.speaking = !final
+                if final && !clean.isEmpty { lesson.add(["voice":String(clean.prefix(240))]) }
+                panel.resize()
+                return
+            }
+        }
         if final { speaking = false }
         if ["已就绪","已标注","请核对"].contains(clean) { return }
         if ["结束协作","结束实时协作","退出协作","结束会话","退出实时协作"].contains(clean) { end(); return }
@@ -187,6 +205,7 @@ import AVFoundation
             speaking=false
             overlap=false
         }
+        panel.teaching?.speaking = false
         muted.toggle()
         panel.setRecording(!muted)
         panel.show(listeningStatus)
@@ -195,6 +214,7 @@ import AVFoundation
     // A manual pause preserves the command epoch. Only new speech or a
     // replacement goal cancels the active instruction and its remaining steps.
     private func pause() {
+        panel.finishLesson()
         voice.stop()
         panel.setRecording(false)
         speaking=false
@@ -219,6 +239,7 @@ import AVFoundation
 
     func end(failed: Bool = false) {
         guard !ended else { return }
+        panel.finishLesson()
         ended = true
         // Release a pending RPC so that its epoch check can reject it.
         panel.paused = false

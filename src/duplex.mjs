@@ -1,4 +1,5 @@
 import { planTasks, executePlan, PlanMemory, verified } from './workflow.mjs'
+import { learnPlan } from './learning.mjs'
 import { liveGame } from './live-game.mjs'
 import {runSearch} from './web-task.mjs'
 import { annotationIntent, direct, outcomes, personalPlan, searchTask } from './intent.mjs'
@@ -209,11 +210,16 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
       let answer
       try {
         trace('utterance',{early,step:count+1,frames:vision.seen})
-        let workflow
+        let workflow, teaching
+        const lesson=({note,revision})=>request({op:'liveLearn',note,step:revision})
         if(job.duplex){
           vision.suspend()
           await status('正在理解目标并安排步骤')
-          workflow=await planTasks({goal,api,model:job.model,signal:current,memory,context:job.recall?.(goal)})
+          workflow=await learnPlan({request:lesson,signal:current,topic:'理解目标，选择操作方式 · '+goal.slice(0,45),
+            plan:examples=>{
+              teaching=examples
+              return planTasks({goal,api,model:job.model,signal:current,memory,context:{...job.recall?.(goal),teaching}})
+            }})
         } else workflow={steps:[{goal}],commit(){}}
         await executePlan(workflow,current,async ({goal,controller,mode:plannedMode},index,total)=>{
           if(count>=job.limit)return {status:lastResult='step-limit'}
@@ -228,7 +234,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
           const startAt=count
           if(controller==='game'){
             vision.suspend()
-            const result=await liveGame({goal,api,model:job.model,signal:current,request,send,epoch,status,evidence:job.evidence,page:job.page})
+            const result=await liveGame({goal,teaching,lesson,api,model:job.model,signal:current,request,send,epoch,status,evidence:job.evidence,page:job.page})
             lastResult=result.status
             answer=result.answer
             progress(++count,'click')
@@ -264,7 +270,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
             if(fields.op==='act' || fields.op==='observe')vision.resume()
             return request(fields.op==='start'?{op:'liveGoal',goal,image:true,...(fields.web && {web:true})}:fields)
           },{
-            goal,mode,model:job.model,rounds:job.limit-count,
+            goal,mode,context:teaching && {teaching},model:job.model,rounds:job.limit-count,
             turn:()=>AbortSignal.any([current,bridge.turn.signal]),
             perception:scene=>vision.context(scene),
             onRead:(chunk,text)=>request({op:'liveAnswer',note:text,goal:chunk}),

@@ -257,7 +257,7 @@ final class Service {
                           let base = self.observedRevision, seq > base, !self.obsolete else { return }
                     self.obsolete = true
                     self.conversation?.stopPlayback()
-                    reply(["event":"sceneChanged"])
+                    if self.bar?.teaching == nil { reply(["event":"sceneChanged"]) }
                 }
             }
             live = feed
@@ -492,6 +492,9 @@ final class Service {
         issued = ProcessInfo.processInfo.systemUptime
         observedPID = pid
         observedWindow = win
+        if conversation == nil, planning, online == nil, control, !panel.hidden, !panel.ball {
+            result["learnable"] = true
+        }
         result["frame"] = token
         panel.show("\(app.localizedName ?? "") · 正在规划下一步")
         return result
@@ -548,6 +551,9 @@ final class Service {
             try session.allowed()
             panel.commandEpoch = request.epoch
             switch request.op {
+            case "liveLearn":
+                if let topic = request.note { panel.startLearning(topic,allowed:session.allowed) }
+                return panel.lessonResult(request.step)
             case "livePage":
                 return ["url": try currentPublicPage()]
             case "liveMotion":
@@ -558,6 +564,7 @@ final class Service {
                     try session.check(request.epoch)
                     frame = nil
                     liveMotion = MotionSession(sharedLease: true)
+                    liveMotion?.sharedPanel = panel
                     motionEpoch = request.epoch
                 }
                 guard let motion = liveMotion, motionEpoch == request.epoch else { throw Failure("运动任务已结束") }
@@ -577,6 +584,7 @@ final class Service {
                 session.read(text,chunk:chunk)
                 return [:]
             case "liveResult":
+                panel.finishLesson()
                 panel.commandEpoch=nil
                 frame=nil
                 session.receipt(request.note ?? "",status:request.goal ?? "")
@@ -620,6 +628,14 @@ final class Service {
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
         try await panel.waitUntilResumed()
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        if request.op=="learn" {
+            guard conversation == nil, planning, online == nil, control else { throw Failure("仅支持本地教学") }
+            try verify()
+            if let topic = request.note {
+                panel.startLearning(topic) { [weak self] in try self?.verify() }
+            }
+            return panel.lessonResult(request.step)
+        }
         if request.op=="coach" {
             guard let frame, request.frame==frame, let pid=observedPID, let hint=request.actions?.first,
                   hint.kind=="mark", let label=request.note else { throw Failure("教学目标已过期") }

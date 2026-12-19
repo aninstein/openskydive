@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Bridge, executable } from './bridge.mjs'
 import { webURL } from './browser.mjs'
 import { createMotion, motionConfig } from './motion.mjs'
+import { learnPlan } from './learning.mjs'
 import { journal } from './journal.mjs'
 
 // Use a new Chrome process. No debugging port, extensions, stored credentials,
@@ -19,6 +20,8 @@ export async function runMotion(
     perceive,
     review,
     makeHelper,
+    demo = false,
+    lesson,
     trace = () => {},
   } = {},
 ) {
@@ -78,13 +81,27 @@ export async function runMotion(
     await ready?.(active)
     active.throwIfAborted()
     helper = makeHelper ? makeHelper() : new Bridge(executable, ['--service', '--motion'])
-    const { width, height } = await helper.send({ op: 'init', pid: chrome.pid }, active)
+    const { width, height } = await helper.send(
+      { op: 'init', pid: chrome.pid, ...(demo && { demo }) },
+      active,
+    )
     const decode = (frame) => ({ width, height, data: Buffer.from(frame.rgb, 'base64') })
     let seq = 0
     if (perceive) {
       const initial = await helper.send({ op: 'step', frame: 0 }, active)
       seq = initial.frame
-      const decision = await perceive(decode(initial))
+      const teach = demo ? (fields) => helper.send({ op: 'lesson', ...fields }, active) : lesson
+      const decision = teach
+        ? await learnPlan({
+            signal: active,
+            topic: '阅读页面规则，选择操作方式 · 可点击或语音教学',
+            request: teach,
+            plan: async (teaching) => {
+              const frame = teaching ? await helper.send({ op: 'snapshot' }, active) : initial
+              return perceive(decode(frame), teaching)
+            },
+          })
+        : await perceive(decode(initial))
       if (typeof decision.run === 'function') {
         // Sound callbacks and focus checks must share a single native frame sequence.
         let queue = Promise.resolve()
@@ -100,18 +117,47 @@ export async function runMotion(
           maxAge = Math.max(maxAge, out.age)
           return out
         }
-        const press = ([px, py], verify, pageDown = false) => {
+        const press = ([px, py], verify, pageDown = false, trail = false) => {
           const requested = performance.now()
           return serial(async () => {
             const fresh = decode(await step())
             if (!verify(fresh)) throw Error('Target changed before input')
             if (performance.now() - requested > 100) throw Error('Expired sound or input target')
-            const result = await step({ x: px / width, y: py / height, click: !pageDown, pageDown })
+            const result = await step({
+              x: px / width,
+              y: py / height,
+              click: !pageDown,
+              pageDown,
+              ...(trail && { trail }),
+            })
             if (!pageDown && !result.clicked) throw Error('Native input expired')
           })
         }
         const snapshot = () => serial(async () => decode(await helper.send({ op: 'snapshot' }, active)))
-        const outcome = await decision.run({ press, snapshot, signal: active })
+        const presentation = demo
+          ? {
+              announce: (note, point, label) =>
+                serial(() =>
+                  helper.send(
+                    {
+                      op: 'present',
+                      note,
+                      ...(point && { x: point[0] / width, y: point[1] / height, label }),
+                    },
+                    active,
+                  ),
+                ),
+              labels: () =>
+                serial(async () => {
+                  const data = await helper.send({ op: 'labels' }, active)
+                  return data.labels.map(({ text, at }) => ({
+                    text,
+                    point: [(at[0] * width) / data.width, (at[1] * height) / data.height],
+                  }))
+                }),
+            }
+          : undefined
+        const outcome = await decision.run({ press, snapshot, signal: active, presentation })
         completed = outcome.completed
         const info = { ...input, ...outcome, frames, maxAge }
         log.write('result', info)

@@ -14,6 +14,7 @@ export function createEngine(makeBridge, { browser = () => new BrowserRun({makeB
   const { goal, mode, frame, actions, ocr, until, model, rounds } = tool.parameters.properties
   const properties = {
     op: { type: 'string', enum: ['status', 'listen', 'play', 'local', 'strategy', 'memory', 'start', 'observe', 'act', 'watch', 'ask', 'stop', 'web', 'log', 'report'] },
+    demo:{type:'boolean',description:'Show a native learning panel during play. With audio, introduce controls and audition a clearly labeled performance replay after scoring.'},
     audio:{type:'boolean',description:'Explicit opt-in to local system output analysis. Other apps may be audible. Never uses the microphone.'},
     seconds:{type:'integer',minimum:1,maximum:60,description:'Listening duration for op=listen.'},
     score:{type:'integer',minimum:1,maximum:999,description:'Requested game score for op=play.'},
@@ -108,8 +109,9 @@ export function createEngine(makeBridge, { browser = () => new BrowserRun({makeB
     if(op==='listen'||op==='play'){
       if(run||busy||web)throw Error('Stop the previous run first')
       const listenOnly=op==='listen'
-      const allowed=listenOnly?['op','seconds','audio']:['op','mode','url','score','audio']
+      const allowed=listenOnly?['op','seconds','audio']:['op','mode','url','score','audio','demo']
       if(Object.keys(args).some(k=>!allowed.includes(k)))throw Error('Unexpected real-time option')
+      if(args.demo!==undefined && typeof args.demo!=='boolean')throw Error('Invalid demo flag')
       if(listenOnly && args.audio!==true)throw Error('Listening requires explicit audio consent')
       if(!listenOnly && (args.mode!=='control'||!args.url))throw Error('Game input requires control mode and URL')
       busy=true
@@ -121,10 +123,10 @@ export function createEngine(makeBridge, { browser = () => new BrowserRun({makeB
           return await listen(args.seconds,active)
         }
         const {playGame}=await import('./motion-auto.mjs')
-        return await playGame({url:args.url,goal:args.score,attempts:1,audio:args.audio},{signal:active})
+        return await playGame({url:args.url,goal:args.score,attempts:1,audio:args.audio},{signal:active,demo:args.demo})
       }finally{busy=false;realtime=undefined}
     }
-    if(args.audio!==undefined||args.seconds!==undefined||args.score!==undefined)throw Error('Use op=listen or play for real-time options')
+    if(args.demo!==undefined||args.audio!==undefined||args.seconds!==undefined||args.score!==undefined)throw Error('Use op=listen or play for real-time options')
     if(realtime&&op==='status')return {active:true,transport:'openskydive'}
 
     if(args.index!==undefined && op!=='memory')throw Error('Use op=memory for indexing')

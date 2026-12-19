@@ -32,12 +32,22 @@ struct CursorMotion {
     override var isFlipped:Bool {true}
     var motion=CursorMotion()
     var time=0.0
+    var connection: (CGPoint, CGPoint, Double)?
     override func draw(_ dirtyRect:NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill(using:.copy)
         let p=motion.position(time)
         let age=time-motion.pressed
         let color=NSColor(srgbRed:0.18,green:0.36,blue:0.99,alpha:1)
+        // Link confirmed clicks, without interpolating the actual mouse position.
+        if let (from,to,at) = connection, !motion.reduced, time-at < 0.55 {
+            let line = NSBezierPath()
+            line.move(to:from)
+            line.line(to:to)
+            line.lineWidth = 3
+            color.withAlphaComponent(max(0, 0.55-(time-at))).setStroke()
+            line.stroke()
+        }
         if !motion.reduced && time < motion.started+motion.duration+0.22 {
             for i in 0..<28 {
                 let alpha=Double(i+1)/28
@@ -148,6 +158,7 @@ struct CursorMotion {
         show(seconds:hold+surface.motion.duration)
         return surface.motion.duration
     }
+    func connect(from:CGPoint,to:CGPoint) { surface.connection = (from,to,now) }
     func press() {
         surface.motion.pressed=now
         show(seconds:1.25)

@@ -68,20 +68,23 @@ test('MCP requires audio opt-in and control permission and rejects unbounded or 
   await assert.rejects(listen(1, AbortSignal.abort()), { name: 'AbortError' })
 })
 
-test('the audio capture of the published demo reproduces 24 voiced events when ffmpeg is available', async (t) => {
+test('the published demo contains separate original and replay melodies with matching pitches', async (t) => {
   const { spawnSync } = await import('node:child_process')
   const { fileURLToPath } = await import('node:url')
   const video = fileURLToPath(new URL('../docs/media/pianoecho.mp4', import.meta.url))
   const result = spawnSync(
     'ffmpeg',
     ['-v', 'error', '-i', video, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'],
-    { maxBuffer: 16000000 },
+    { maxBuffer: 60000000 },
   )
   if (result.error?.code === 'ENOENT') return t.skip('ffmpeg not installed')
   assert.equal(result.status, 0, result.stderr?.toString())
   const events = [],
     pcm = result.stdout
   createDetector((event) => events.push(event))(new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4))
-  assert.equal(events.length, 24)
+  const split = events.findIndex((e, i) => i > 0 && e.onsetMs - events[i - 1].onsetMs > 5000)
+  assert.ok(split > 0)
+  const pitches = (group) => group.map((e) => e.midi)
+  assert.deepEqual(pitches(events.slice(split)), pitches(events.slice(0, split)))
   assert.ok(events.every((event) => event.midi !== null && event.confidence >= 0.85))
 })

@@ -8,11 +8,11 @@ Each preview comes from the linked recording. Erupt combines macOS window record
 
 ## PianoEcho
 
-Listen to each note and click the matching key. OpenSkydive matched all 24 notes and scored 99.4 out of 100.
+Listen to the question first. Each silent click records a key and a time. **At 01:25 the game replays the AI’s performance** using those recorded clicks.
 
-[Watch the full run with audio · 0:50](media/pianoecho.mp4) · [Scorecard](media/pianoecho-result.png)
+[Watch the full run with audio · 02:13](media/pianoecho.mp4) · [Listen to the replay](media/pianoecho-replay.m4a) · [Scorecard](media/pianoecho-result.png) · [Run log](media/pianoecho-run.json)
 
-The local model read the rules and selected the pitch strategy. OpenSkydive used the macOS pointer. On question 13 (medium), the game measured a 140 ms delay, 68.4% similarity before timing correction and 99.4% after correction. The weighted score was 157.7 / 158.6.
+Qwen3-VL read the rules, selected pitch matching and located the keyboard. The controller analyzed system audio and clicked with the native macOS pointer. All 32 notes matched on question 9 (hard). The game measured 73.6% spectral similarity before correcting for a 120 ms response delay. The corrected score was **99.3 / 100**, or 171.2 / 172.4 with difficulty weighting.
 
 ## Erupt
 

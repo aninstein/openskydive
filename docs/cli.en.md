@@ -133,6 +133,10 @@ openskydive listen 10
 openskydive play "$GAME_URL" 100 --audio --once --evidence
 ```
 
+Add `--demo` to show the native panel during play (MCP `play` accepts `"demo":true`). With audio enabled, arrows introduce the controls. A fading line connects confirmed clicks. After grading, OpenSkydive looks for a unique performance replay button, clicks it once and listens without generating further input. A separate screen recorder is required for video.
+
+**Learning.** The indigo panel shows what the model is analyzing. While learning, clicks go through to the page and are also shared as examples. Use the microphone button for on-device teaching, or speak in an active voice session. The planner rechecks the latest screen after a demonstration and discards superseded plans. Only the last eight examples are kept for this task. No voice transcript or teaching coordinates are written to long-term memory. This phase also runs for initial local visual control planning after a memory miss and in real-time voice planning. Instant actions and verified reuse skip it. During game execution manual input stops automation.
+
 `listen` streams one JSON event per onset for 1–60 seconds. Events include relative time in milliseconds, peak RMS, frequency in Hz, MIDI note and periodicity confidence. A transient can have a null pitch. The detector uses a 60 ms window and works best with isolated single notes. Chords, continuous melodies and mixed sources can give ambiguous results.
 
 For a game you are authorized to control, set `GAME_URL` to the URL and replace 100 with the target score. The model reads visible rules and chooses a visual controller, a pitch-to-key mapping or a tap on a fixed target for each sound. It checks the visible layout before input. Five and a half seconds of silence after the last accepted cue ends listening. Press Esc to interrupt. The optional `--evidence` flag saves screenshots locally. Video recording is separate.

@@ -85,13 +85,46 @@ export function keyMap(frame, surface) {
   if (low < 0 || high > 127 || high - low < 5 || high - low > 87) throw Error('Invalid pitch range')
   const semitones = Array.from({ length: high - low + 1 }, (_, i) => low + i)
   const black = (midi) => [1, 3, 6, 8, 10].includes(midi % 12)
-  const width = (r - x) / semitones.filter((k) => !black(k)).length
+  const naturals = semitones.filter((k) => !black(k)).length
+  const width = (r - x) / naturals
   if (width < 6) throw Error('Keys too small')
+  // Vision boxes can include a few pixels of bezel on either side. Fit the
+  // edges locally using the expected contrast on both sides of each key.
+  let left = x,
+    spacing = width,
+    best = -Infinity
+  const radius = Math.min(12, Math.round(width * 0.48))
+  for (let l = -radius; l <= radius; l++)
+    for (let rOffset = -radius; rOffset <= radius; rOffset++) {
+      if (x + l < 0 || r + rOffset > frame.width) continue
+      const step = (r + rOffset - x - l) / naturals
+      if (step < 6) continue
+      let score = -0.1 * (Math.abs(l) + Math.abs(rOffset)),
+        i = 0
+      for (const midi of semitones) {
+        const raised = black(midi)
+        const c = x + l + step * (i + (raised ? 0 : 0.5))
+        if (!raised) i++
+        for (const offset of [-0.12, 0, 0.12]) {
+          const col = Math.round(c + offset * step)
+          for (const dy of [0.22, 0.4]) {
+            const k = 3 * (frame.width * Math.floor(y + (b - y) * dy) + col)
+            const value = (frame.data[k] + frame.data[k + 1] + frame.data[k + 2]) / 3
+            if (raised ? value < 115 : value > 160) score++
+          }
+        }
+      }
+      if (score > best) {
+        best = score
+        left = x + l
+        spacing = step
+      }
+    }
   let whites = 0
   const keys = new Map()
   for (const midi of semitones) {
     const raised = black(midi)
-    const px = Math.round(x + width * (whites + (raised ? 0 : 0.5)))
+    const px = Math.round(left + spacing * (whites + (raised ? 0 : 0.5)))
     if (!raised) whites++
     const py = Math.floor(y + (b - y) * (raised ? 0.32 : 0.78))
     keys.set(midi, [px, py])
@@ -133,7 +166,18 @@ function sameArea(before, after, box) {
   return changes < count * 0.25
 }
 
-export async function soundRound({ vision, plan, first, task, report, save, signal, press, snapshot }) {
+export async function soundRound({
+  vision,
+  plan,
+  first,
+  task,
+  report,
+  save,
+  signal,
+  press,
+  snapshot,
+  presentation,
+}) {
   const began = performance.now()
   // Some activities open on a landing page. Only advance one screen,
   // then locate the actual targets again rather than reuse the start box.
@@ -141,11 +185,21 @@ export async function soundRound({ vision, plan, first, task, report, save, sign
   const landing = /^(?:游戏开始|开始游戏|开始挑战|开始测试|start game|play now)$/iu.test(task.button.trim())
   let surface = landing ? null : await readSurface(vision, image(frame))
   if (!surface || surface.layout === 'none') {
+    if (presentation) {
+      await presentation.announce(
+        '已读懂规则 · 准备进入游戏',
+        startButton(first, task),
+        '从这里开始，先确认操作区域',
+      )
+      await wait(3600, undefined, { signal })
+      await presentation.announce('正在识别操作区域和播放按钮')
+    }
     await press(startButton(first, task), (fresh) => sameArea(first, fresh, task.bounds))
     await wait(900, undefined, { signal })
     frame = await snapshot()
     surface = await readSurface(vision, image(frame))
   }
+  await save('surface', image(frame))
   const pitched = plan.mode === 'pitch'
   if (surface.layout !== (pitched ? 'keyboard' : 'pad'))
     throw Error('Sound strategy does not match visible controls')
@@ -159,11 +213,22 @@ export async function soundRound({ vision, plan, first, task, report, save, sign
     : { key: () => pad, visible: (f) => sameArea(frame, f, surface.region) }
   if (!targets.visible(frame)) throw Error('Could not confirm the visible control layout')
   const button = startButton(frame, surface)
-  await save('surface', image(frame))
   await report('calibrated', {
     layout: surface.layout,
     ...(pitched && { low: surface.low, high: surface.high }),
   })
+  if (presentation) {
+    const [x, y, r, b] = bounds(frame, surface.region)
+    await presentation.announce(
+      pitched ? '已识别琴键范围 · ' + surface.low + ' 至 ' + surface.high : '已识别打击区域',
+      [(x + r) / 2, (y + b) / 2],
+      pitched ? '听到一个音，点击对应的琴键' : '听到提示音，点击这里',
+    )
+    await wait(3800, undefined, { signal })
+    await presentation.announce('准备听音 · 等待播放', button, '播放题目，开始实时作答')
+    await wait(3100, undefined, { signal })
+    await presentation.announce('正在听音 · 等待第一个提示音')
+  }
   let completed = 0,
     detected = 0,
     ignored = 0,
@@ -181,7 +246,7 @@ export async function soundRound({ vision, plan, first, task, report, save, sign
       return
     }
     last = performance.now()
-    pending = press(target, targets.visible)
+    pending = press(target, targets.visible, false, !!presentation)
       .then(() => {
         completed++
         point = target
@@ -196,6 +261,7 @@ export async function soundRound({ vision, plan, first, task, report, save, sign
   const status = await withAudio(signal, cue, async (active) => {
     await press(button, (f) => targets.visible(f) && sameArea(frame, f, surface.bounds))
     armed = true
+    if (presentation) await report('listening', {})
     const start = performance.now()
     let nextCheck = start + 500
     try {
@@ -223,20 +289,102 @@ export async function soundRound({ vision, plan, first, task, report, save, sign
 export async function playSound(io) {
   const { point, ...run } = await soundRound(io)
   const { save, snapshot, vision, press, signal } = io
+  await io.presentation?.announce('作答结束 · 正在读取本局得分')
   const summary = await snapshot()
   const result = image(summary, undefined, 2)
   await save('result', result)
-  const receipt = await readOutcome(vision, result)
+  const grading = { ...vision, teaching: undefined }
+  const receipt = await readOutcome(grading, result)
   const valid = (r) => r.finished && Number.isFinite(r.score) && r.score >= 0
   let score = run.completed && valid(receipt) ? receipt.score : null
   if (score !== null) {
     // Reveal the lower part of the results if the activity has a scrollable panel.
     await press(point, (fresh) => sameArea(summary, fresh, [0, 0, 1000, 1000]), true)
     await wait(1000, undefined, { signal })
-    const detail = image(await snapshot(), undefined, 2)
+    const frame = await snapshot()
+    const detail = image(frame, undefined, 2)
     await save('details', detail)
-    const check = await readOutcome(vision, detail)
+    const check = await readOutcome(grading, detail)
     if (valid(check) && score !== check.score) score = null
+    if (io.presentation) {
+      const labels = await io.presentation.labels()
+      const fractions = labels
+        .map(({ text }) => text.match(/^\s*(\d+(?:\.\d+)?)\s*[/／]\s*\d+(?:\.\d+)?\s*$/u))
+        .filter(Boolean)
+      if (score === null && fractions.length === 1) {
+        const observed = Number(fractions[0][1])
+        if (observed === check.score || observed === receipt.score) score = observed
+      }
+      await reviewAudio(io, frame, score, run, labels)
+    }
   }
   return { ...run, score }
+}
+
+// Use only an unambiguous, visible recording playback control. A generic
+// "Play" may start another round. Never replay inputs to reproduce a score.
+export function playbackTarget(frame, labels) {
+  const matches = labels.filter(({ text }) =>
+    /^(?:[▷▶►▹D口>•·●▸⏵▻○])?(?:点击回放|回放点击|回放演奏|回放我的演奏|replayclicks|replayperformance|playbackrecording)$/iu.test(
+      text.replace(/\s/gu, ''),
+    ),
+  )
+  if (matches.length !== 1) return
+  const { point } = matches[0]
+  const [x, y] = point.map((v, i) => Math.round((v * 1000) / (i ? frame.height : frame.width)))
+  if (!(x > 42 && x < 958 && y > 180 && y < 974)) return
+  return { point, box: [x - 42, y - 25, x + 42, y + 25] }
+}
+
+async function reviewAudio(io, frame, score, run, labels) {
+  const { presentation, report, press, snapshot, signal } = io
+  const mark = labels.find(({ text }) => Number(text.split('/')[0].trim()) === score)
+  await presentation.announce(
+    (score === null ? '分数待核对' : '本轮得分 ' + score) + ' · 已完成 ' + run.completed + ' 次点击',
+    mark?.point,
+    '查看本轮得分和评测明细',
+  )
+  await report('grade', { score })
+  await wait(4500, undefined, { signal })
+  const target = playbackTarget(frame, labels)
+  if (!target) {
+    await report('replay', {
+      status: 'no-unique-control',
+      candidates: labels.filter((l) => /回放|replay/i.test(l.text) && l.text.length < 14).length,
+    })
+    return
+  }
+  await presentation.announce('试听实际点击的演奏', target.point, '按刚才点击的位置和时间回放')
+  await wait(3600, undefined, { signal })
+  await presentation.announce('正在试听 · 已停止自动落键')
+  let heard = 0,
+    last = 0
+  await withAudio(
+    signal,
+    () => {
+      heard++
+      last = performance.now()
+    },
+    async (active) => {
+      await press(target.point, (f) => sameArea(frame, f, target.box))
+      await report('replay-start', {})
+      const start = performance.now()
+      while (performance.now() - start < Math.min(75000, run.durationMs + 8000)) {
+        await wait(500, undefined, { signal: active })
+        await snapshot()
+        if (
+          heard &&
+          performance.now() - last > 3500 &&
+          (heard >= run.completed || performance.now() - last > 6500)
+        )
+          break
+        if (!heard && performance.now() - start > 8000) break
+      }
+    },
+  )
+  await report('replay', { heard })
+  await presentation.announce(
+    heard ? (score === null ? '试听结束' : '试听结束 · 本轮得分 ' + score) : '未检测到回放声音',
+  )
+  await wait(2400, undefined, { signal })
 }
