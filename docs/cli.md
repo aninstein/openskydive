@@ -124,7 +124,12 @@ openskydive install --codex
 
 ## 原生实时运动控制
 
-`openskydive motion` 在独立的 Chrome 临时窗口内执行短时视觉跟踪。需要主屏可见、辅助功能和屏幕录制权限。先用 `npm run build` 构建原生助手。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
+[Flappy Bird](http://www.lichangan.com/demos.html#motion-native) · 把握点击节奏，让小鸟从水管之间飞过。OpenSkydive 这局连过 14 组，拿到 14 分。
+
+<details>
+<summary>命令用法与参数</summary>
+
+`openskydive motion` 在独立的 Chrome 临时窗口中运行。需要主屏可见、辅助功能和屏幕录制权限。先用 `npm run build` 构建原生助手。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
 
 例如，以下命令在本地测试页上跟随从窗口中心附近开始移动的蓝色色块，只移动指针。
 
@@ -145,4 +150,6 @@ openskydive motion '{"url":"http://127.0.0.1:8000/","mode":"follow","anchor":[0.
 | `kick` | 设为 true 时，点击任务首次定位目标后主动点击一次，默认关闭 |
 | `settle`、`seconds`、`inspect` | 默认等待加载 5000 毫秒、最多运行 30 秒（上限 120 秒）、结束保留画面 2000 毫秒 |
 
-设置由调用方按可见画面指定。ScreenCaptureKit 只采集目标窗口，控制器从像素估计速度、每次操作的运动幅度和间隙位置，使用 OpenSkydive 指针与 macOS 鼠标事件。目标丢失、画面过期或窗口被遮挡时会停止输入。相同颜色的干扰物、快速变色、动态标题和低对比度间隙都可能导致失败。该入口不调用视觉语言模型，不使用 Playwright，不改变普通桌面任务的重复动作检查。`completed` 统计已发出的点击，最终成绩需独立查看目标应用。
+目标丢失、画面过期或窗口被遮挡时会停止输入。`completed` 统计点击次数，游戏得分以结算画面为准。
+
+</details>
