@@ -184,3 +184,34 @@ test('CLI transport keeps the same run across processes and closes on stop', { t
   await closed
   await assert.rejects(runCommand(run, { op: 'observe' }))
 })
+
+test('named actions require a unique control and native review support for sensitive buttons', async () => {
+  const actions = []
+  const engine = createEngine(() => {
+    const {promise:closed,resolve:stop} = Promise.withResolvers()
+    return {closed,stop,async send(req) {
+      if (req.actions) actions.push(...req.actions)
+      return {mode:'control',frame:'current',width:1600,height:1000,sensitiveReview:true,
+        controls:[
+          {role:'AXRadioButton',text:'效果',at:[568,286]},
+          {role:'AXRadioButton',text:'开发者',at:[568,552]},
+          {role:'AXButton',text:'删除',at:[100,100]},
+          {role:'AXButton',text:'高级',at:[200,200]},
+          {role:'AXButton',text:'高级',at:[500,500]},
+        ],ocr:[{text:'效果',at:[522,286]},{text:'Send',at:[800,800]}]}
+    }}
+  })
+  for (const field of ['submitted','sensitiveReview','immediate','review']) {
+    await assert.rejects(engine.call({op:'start',mode:'control',goal:'检查设置',[field]:true}),/Invalid field/)
+  }
+  await engine.call({op:'start',mode:'control',goal:'检查设置'})
+  const click = target => engine.call({op:'act',frame:'current',actions:[{kind:'click',target}]})
+  try {
+    await assert.rejects(click('高级'),/同名/)
+    await assert.rejects(click('Send'),/接管/)
+    await click('效果')
+    await click('开发者')
+    await click('删除')
+    assert.deepEqual(actions,[{kind:'click',x:568,y:286},{kind:'click',x:568,y:552},{kind:'click',x:100,y:100}])
+  } finally { await engine.stop() }
+})

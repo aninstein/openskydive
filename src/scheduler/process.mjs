@@ -51,7 +51,21 @@ if (process.argv[2] === 'supervisor' && process.send) {
   }
   save('running', 1)
   const proc = spawn(argv[0], argv.slice(1), { stdio: 'ignore', shell: false })
-  proc.once('spawn', () => process.send?.({ started: true }))
+  // A background process owns its lifetime. Closing the display must never
+  // terminate the user's program or interfere with saving its receipt.
+  const display = new AbortController()
+  proc.once('spawn', () => {
+    process.send?.({ started: true })
+    if (process.platform === 'darwin') {
+      void import('../bridge.mjs').then(({withTaskIndicator}) =>
+        withTaskIndicator('process', display.signal, signal =>
+          new Promise(resolve => {
+            if (signal.aborted) resolve()
+            else signal.addEventListener('abort',resolve,{once:true})
+          }))).catch(() => {})
+    }
+  })
+  proc.once('close', () => display.abort())
   proc.once('error', () => process.send?.({ started: false }))
   proc.once('close', (exitCode, signal) =>
     save(exitCode === 0 ? 'succeeded' : 'failed', 2, { exitCode, signal, elapsedMs: Date.now() - start }),

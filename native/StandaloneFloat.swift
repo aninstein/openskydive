@@ -16,11 +16,21 @@ enum StandaloneFloat {
 }
 
 extension Controls {
-    func serveStandalone() {
+    func attachFeedback(_ glow: EdgeGlow? = nil) {
+        serviceGlow = glow ?? EdgeGlow()
+        DistributedNotificationCenter.default().addObserver(self,selector:#selector(refreshGlow),
+            name:StandaloneFloat.glowChanged,object:nil,suspensionBehavior:.deliverImmediately)
+        refreshGlow()
+    }
+
+    func serveStandalone(showTask:Bool = false) {
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(floatRequest(_:)),
             name:StandaloneFloat.request,object:nil,suspensionBehavior:.deliverImmediately)
+        // Keep pause and stop available during a direct task without changing
+        // the user's preference for the idle window.
+        let temporarilyVisible = showTask && sharedDefaults.bool(forKey:"float.closed")
         onVisibility = { visible in
-            sharedDefaults.set(!visible,forKey:"float.closed")
+            if !temporarilyVisible { sharedDefaults.set(!visible,forKey:"float.closed") }
             StandaloneFloat.post(StandaloneFloat.state,visible ? "visible" : "hidden")
         }
         // A standalone service can outlive the caller. Yield registration when the resident UI joins.
@@ -30,7 +40,7 @@ extension Controls {
             if self.hidden { self.display() } else { self.closeFloat() }
         }
         if shortcut.install(shortcut.current) { standaloneShortcut = shortcut }
-        if sharedDefaults.bool(forKey:"float.closed") { closeFloat() }
+        if !showTask && sharedDefaults.bool(forKey:"float.closed") { closeFloat() }
         else { display() }
     }
 

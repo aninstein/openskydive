@@ -12,6 +12,7 @@ import { ready } from './ollama.mjs'
 import { focusAssistant } from './result.mjs'
 import { launchAssistant } from './assistant.mjs'
 import { createEngine } from './engine.mjs'
+import { cliBridge, withTaskIndicator } from './bridge.mjs'
 import { callBoard } from './board.mjs'
 import { serveMcp } from './mcp.mjs'
 import { startRun, daemon, runCommand } from './daemon.mjs'
@@ -29,8 +30,9 @@ openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--trae|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
-openskydive motion JSON [--arm]
-openskydive play URL SCORE [--audio] [--demo] [--once] [--evidence]
+openskydive motion JSON [--arm]  (visual.actions: match, trace, hold)
+openskydive play URL SCORE [--audio | --visual JSON | --discover] [--demo] [--once] [--evidence]
+openskydive executors [NAME_PREFIX]
 openskydive listen SECONDS
 openskydive workflow JSON [--plan-only]
 openskydive background status|preview|enable|disable | task run -- PROGRAM [ARG ...]
@@ -63,10 +65,15 @@ openskydive bench [review.json] | schema`)
     process.once('SIGINT',cancel)
     try {
       if(args[1]){
-        const build=api=>planTasks({goal,mode,model,signal,host,api})
-        return print(host?await build():await withModel(signal,build))
+        return print(await withTaskIndicator(host?'plan':'model',signal,async (active,phase)=>{
+          const build=async api=>{
+            if (!host) await phase('plan')
+            return planTasks({goal,mode,model,signal:active,host,api})
+          }
+          return host?build():withModel(active,build)
+        }))
       }
-      return print(await runDesktop({goal,mode,model,host,video,source,kind:'conversation',limit:24},signal))
+      return print(await runDesktop({goal,mode,model,host,video,source,cli:true,kind:'conversation',limit:24},signal))
     } finally {process.off('SIGINT',cancel)}
   }
   if (op === 'listen') {
@@ -79,10 +86,20 @@ openskydive bench [review.json] | schema`)
     finally { process.off('SIGINT',cancel) }
     return
   }
+  if (op === 'executors') {
+    if (args.length>1) throw Error('Expected executors [NAME_PREFIX]')
+    const {findExecutors}=await import('./visual-executor.mjs')
+    return print(findExecutors(args[0]?.toLowerCase()))
+  }
   if (op === 'play') {
     const flags = args.slice(2)
+    const discoverAt=flags.indexOf('--discover')
+    const named=discoverAt>=0 && flags[discoverAt+1]!==undefined && !flags[discoverAt+1].startsWith('--')
+    const discover=discoverAt<0?undefined:flags.splice(discoverAt,named?2:1)[1]??true
+    const at = flags.indexOf('--visual')
+    const visual = at < 0 ? undefined : JSON.parse(flags.splice(at,2)[1])
     if (args.length < 2 || flags.some(f=>!['--audio','--demo','--once','--evidence'].includes(f)))
-      throw Error('Expected play URL SCORE [--audio] [--demo] [--once] [--evidence]')
+      throw Error('Expected play URL SCORE [--audio | --visual JSON | --discover] [--demo] [--once] [--evidence]')
     const { playGame }=await import('./motion-auto.mjs')
     const { mkdtemp, writeFile }=await import('node:fs/promises')
     const evidence=flags.includes('--evidence')?await mkdtemp('play-'):undefined
@@ -90,7 +107,7 @@ openskydive bench [review.json] | schema`)
     const cancel=()=>abort.abort()
     process.once('SIGINT',cancel)
     try {
-      const result=await playGame({url:args[0],goal:Number(args[1]),audio:flags.includes('--audio'),attempts:flags.includes('--once')?1:3},{
+      const result=await playGame({url:args[0],goal:Number(args[1]),visual,discover,audio:flags.includes('--audio'),attempts:flags.includes('--once')?1:3},{
         signal:abort.signal, demo:flags.includes('--demo'),
         report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
         save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
@@ -135,6 +152,7 @@ openskydive bench [review.json] | schema`)
       params.length&&!['explain','show','config'].includes(command))throw Error('Invalid board arguments')
     return print(await callBoard({...options,command}))
   }
+  if (op === '_activity') return openUI('activity')
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
   if (op === 'desktop' && process.send) return openUI('desktop')
@@ -172,7 +190,7 @@ openskydive bench [review.json] | schema`)
   }
   if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
   if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
-  const engine = createEngine()
+  const engine = createEngine(cliBridge)
   if (op === 'report') return print(await engine.call({...JSON.parse(args[0] || '{}'),op}))
   if (op === 'web') {
     const existing = args.length > 1

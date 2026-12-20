@@ -97,7 +97,8 @@ struct ObservedControl {
     let node: AXUIElement
     let snapshot: ElementSnapshot
     let at: [Int]
-    var json: JSON { ["role":snapshot.role, "text":String(snapshot.name.prefix(100)), "at":at] }
+    let box:[Int]
+    var json: JSON { ["role":snapshot.role,"text":String(snapshot.name.prefix(100)),"at":at,"box":box] }
 
     func stillValid() -> Bool {
         let now = controlSnapshot(node, pid:snapshot.pid)
@@ -126,28 +127,49 @@ func controls(_ window: AXUIElement, _ display: Display) -> [JSON] {
     observedControls(window,display).map(\.json)
 }
 
+// Electron often exposes both a named control and its child label. Only suppress
+// the matching text under that actual control, never a sibling or a nearby label.
+extension ElementSnapshot {
+    var ownsLabel: Bool {
+        ["AXRadioButton","AXButton","AXCheckBox","AXLink","AXMenuItem","AXTab","AXSwitch","AXHeading"].contains(role)
+    }
+
+    func repeatsLabel(of owner: ElementSnapshot?) -> Bool {
+        guard role == "AXStaticText", let owner, owner.ownsLabel, pid == owner.pid,
+              name == owner.name, let center, owner.frame.count == 4 else { return false }
+        let f = owner.frame
+        return CGRect(x:f[0], y:f[1], width:f[2], height:f[3]).contains(CGPoint(x:center.x,y:center.y))
+    }
+}
+
 func observedControls(_ window: AXUIElement, _ display: Display) -> [ObservedControl] {
     var pid: pid_t = 0
     guard AXUIElementGetPid(window,&pid) == .success else { return [] }
     // Bound traversal even when an app exposes its entire document or a cyclic AX tree.
     let deadline = ProcessInfo.processInfo.systemUptime + 0.65
     var result = [ObservedControl]()
-    var queue = [window]
+    var queue: [(AXUIElement, ElementSnapshot?)] = [(window,nil)]
     var index = 0
     while index < queue.count && result.count < 100 && ProcessInfo.processInfo.systemUptime < deadline {
-        let node = queue[index]
+        let (node,ancestor) = queue[index]
         index += 1
         AXUIElementSetMessagingTimeout(node, 0.08)
         let role = attribute(node, kAXRoleAttribute) as? String ?? ""
         if role == "AXTextField" && attribute(node, kAXSubroleAttribute) as? String == "AXSecureTextField" { continue }
-        if queue.count < 500, let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
-            queue += children.prefix(500 - queue.count)
+        let container = ["AXGroup","AXWindow","AXScrollArea","AXLayoutArea","AXSplitGroup"].contains(role)
+        var owner = container ? ancestor : nil
+        if !container, let snapshot = controlSnapshot(node,pid:pid,role:role), let center = snapshot.center,
+           !snapshot.repeatsLabel(of:ancestor) {
+            let point = CGPoint(x:center.x,y:center.y)
+            if display.bounds.contains(point) {
+                let r=snapshot.frame
+                let box=display.box(CGRect(x:r[0],y:r[1],width:r[2],height:r[3]))
+                result.append(ObservedControl(node:node,snapshot:snapshot,at:display.pixel(point),box:box))
+                if snapshot.ownsLabel { owner = snapshot }
+            }
         }
-        if ["AXGroup","AXWindow","AXScrollArea","AXLayoutArea","AXSplitGroup"].contains(role) { continue }
-        guard let snapshot = controlSnapshot(node,pid:pid,role:role), let center = snapshot.center else { continue }
-        let point = CGPoint(x:center.x,y:center.y)
-        if display.bounds.contains(point) {
-            result.append(ObservedControl(node:node,snapshot:snapshot,at:display.pixel(point)))
+        if queue.count < 500, let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+            queue += children.prefix(500 - queue.count).map { ($0,owner) }
         }
     }
     return result

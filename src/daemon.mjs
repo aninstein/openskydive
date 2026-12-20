@@ -5,6 +5,7 @@ import { fork } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { createEngine } from './engine.mjs'
+import { cliBridge } from './bridge.mjs'
 
 function address(id) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) throw Error('Invalid run ID')
@@ -35,7 +36,7 @@ export async function startRun(request) {
   }
 }
 
-export async function daemon(engine = createEngine(undefined,{taskOwner:'cli'})) {
+export async function daemon(engine = createEngine(cliBridge,{taskOwner:'cli'})) {
   process.umask(0o077)
   const [start] = await once(process, 'message')
   if (!['start','web'].includes(start.op)) throw Error('Expected start')

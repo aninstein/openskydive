@@ -21,10 +21,11 @@ export function direct(job){
   // Only a complete launch request can finish on activation alone.
   if (!job.shortcut && typeof job.goal === 'string') {
     const command = job.goal.trim().replace(/[。！!，,]+$/u,'').trim()
-    const name = (command.match(/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*(?:打开|启动|切换到|切到|唤起|调出)\s*(?:一下|下)?\s*(?:那个|这个)?\s*(.+?)(?:客户端|应用)?(?:吧|一下)?$/iu) ??
+    const name = (command.match(/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*(?:打开|点开|启动|切换到|切到|唤起|调出)\s*(?:一下|下)?\s*(?:那个|这个)?\s*(.+?)(?:客户端|应用)?(?:吧|一下)?$/iu) ??
       command.match(/^(?:please\s+)?(?:open|launch|start|switch to)\s+(.+?)\.?$/iu))?.[1].trim()
     if (!name) return
     if (/^(微信|wechat)$/iu.test(name)) return {routine:'wechat'}
+    if (/^Docker(?: Desktop)?$/iu.test(name)) return {routine:'application',goal:'Docker'}
     // Reserve exact common application names. A compound goal still needs the planner.
     if (/^(飞书|Lark|Feishu|计算器|Calculator|访达|Finder|浏览器|Browser|Safari|Chrome|Google Chrome|备忘录|Notes|日历|Calendar|邮件|Mail|文本编辑|TextEdit|预览|Preview|系统设置|System Settings|提醒事项|Reminders|音乐|Music|照片|Photos|ChatGPT|Codex|Xcode|Visual Studio Code|Slack|Zoom|钉钉|DingTalk|QQ)$/iu.test(name))
       return {routine:'application',goal:name}

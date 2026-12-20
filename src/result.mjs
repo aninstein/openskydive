@@ -2,7 +2,7 @@ import { createServer, createConnection } from 'node:net'
 import { randomUUID, createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { lstatSync, mkdirSync, unlinkSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,7 @@ const channel='float'
 // Preserve navigation to common pages across releases. A v1 owner must not
 // acknowledge a Desktop launch that requires the dynamic window interface.
 const desktopRoute='desktop-v2'
-const pages=new Set(['config','board-settings','settings','store','float','desktop','assistant'])
+const pages=new Set(['activity','config','board-settings','settings','store','float','desktop','assistant'])
 // The lock winner opens this socket only after the native host is ready.
 // Navigation never carries task data and is safe to retry during cold start.
 export async function focusAssistant(navigate, waitForOwner=false) {
@@ -33,6 +33,24 @@ export async function focusAssistant(navigate, waitForOwner=false) {
   if(waitForOwner)throw Error('旧版界面仍在运行或尚未就绪，请在任务结束后退出旧版 OpenSkydive。')
   return false
 }
+// The assistant owns the only task surface. Cold starts use the same UI lock
+// as float/config but neither focus an app nor reveal an idle window.
+let startingHost
+export function ensureTaskHost() {
+  // A shell can override HOME for an isolated run. macOS still takes its
+  // native UI lock in the login home. Never start a second owner in that case.
+  if (homedir() !== userInfo().homedir && !process.env.CFFIXED_USER_HOME) return
+  startingHost ??= (async () => {
+    if (await focusAssistant('activity')) return
+    const child = spawn(process.execPath,[fileURLToPath(new URL('./cli.mjs',import.meta.url)),'_activity'],
+      {detached:true,stdio:'ignore'})
+    child.unref()
+    await once(child,'spawn')
+    await focusAssistant('activity',true)
+  })().finally(() => { startingHost = undefined })
+  return startingHost
+}
+
 function address(host=channel,ink=false) {
   const dir = '/tmp/openskydive-' + process.getuid()
   mkdirSync(dir,{recursive:true,mode:0o700})

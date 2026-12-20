@@ -21,26 +21,39 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Bridge, executable } from './bridge.mjs'
+import { Bridge, cliBridge, executable, withTaskIndicator } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, ready } from './ollama.mjs'
 import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
-export async function runDesktop(job, signal, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
+// The queue persists its jobs. Keep UI ownership local to this session.
+const sharedJobs = new WeakSet()
+export async function runDesktop(job, signal, ...args) {
+  const run = (active,phase) => executeDesktop(job, active, phase, ...args)
+  if ((!job.cli && !sharedJobs.has(job)) || job.duplex || job.remote || job.shortcut) return run(signal)
+  return withTaskIndicator(job.host ? 'plan' : 'model',signal,run)
+}
+
+async function executeDesktop(job, signal, phase, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
   const args=[signal,progress,blocked,submitted,onAnswer,trace,caption,attach]
   // These already have their own planner or an explicit, fixed user-selected action.
   if(job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
     return runStep(job,...args)
-  const plan=api=>planTasks({goal:job.goal,mode:job.mode,model:job.model,signal,api,until:job.until,
-    context:job.context,memory:job.planMemory,host:job.host})
+  const plan=async api=>{
+    if (!job.host) await phase?.('plan')
+    return planTasks({goal:job.goal,mode:job.mode,model:job.model,signal,api,until:job.until,
+      context:job.context,memory:job.planMemory,host:job.host})
+  }
   const workflow=job.host ? await plan() : await withModel(signal,plan)
+  await phase?.('execute')
   let completed=0
   const run=await executePlan(workflow,signal,async (step,index,total)=>{
     trace('workflow',{step:index+1,total,controller:step.controller})
     if(completed>=job.limit)return {status:'step-limit',completed:0}
     if(step.mode==='control' && blocked())throw Error('DSH 已禁止系统输入')
     const part={...job,...step,context:job.context,limit:job.limit-completed}
+    if (sharedJobs.has(job)) sharedJobs.add(part)
     const count=(n,kind)=>progress(completed+n,kind)
     let result
     if(step.controller==='game'){
@@ -82,7 +95,8 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
     log.write('error',{status:'model-unavailable'})
     throw Error('请先准备本地模型')
   }
-  const bridge = new Bridge()
+  const bridge = job.cli === true && !job.remote ? cliBridge()
+    : sharedJobs.has(job) && !job.remote ? new Bridge(executable,['--service','--shared-ui']) : new Bridge()
   attach(bridge)
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
@@ -124,6 +138,7 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
     const launching = ['wechat','application','webpage','calculator'].includes(plan?.routine)
     if (launching) trace('act',{step:1,action:'open'})
     let result
+    if(!search && !plan && !job.remote) await bridge.preload?.(combined)
     if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
     else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
     else if(plan)result=await runRoutine(plan,send,combined)
@@ -258,6 +273,8 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         queue = new TaskQueue({
           file:demo ? null : join(dir,'tasks.json'),
           run: demo?.run ?? ((job,signal,progress,trace) => {
+            // Presentation only. Never grant the immediate CLI transport to UI submissions.
+            if (!demo && !transport) sharedJobs.add(job)
             const local = localSubmissions.has(job)
             // A complete launch or browser search doesn't need to load the vision planner.
             const run = local && personalPlan(job) && !searchTask(job.goal) && !lessonPlan(job.goal) ? runStep : runDesktop
@@ -365,7 +382,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           if(busy && command.op==='floatTask')return refresh('请先结束当前任务并解除队列暂停')
           const job = localSubmission(command)
           if(job.mode==='control' && blocked())return refresh('DSH 已禁止系统输入')
-          const submitted = !busy && !job.remote && panel.preferences?.review === false
+          const submitted = !job.remote
           if(!job.remote && !direct(job) && !(submitted && personalPlan(job)) && !ready(model))
             return refresh('请先下载本地模型')
           const id = queue.add({...job,model})

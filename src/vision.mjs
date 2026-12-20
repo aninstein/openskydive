@@ -1,3 +1,4 @@
+import { visibleLabels } from './visual-locator.mjs'
 import { resolveActions,matched } from './actions.mjs'
 
 const pointer=new Set(['click','doubleClick','rightClick','mark','move','scroll','drag'])
@@ -6,10 +7,7 @@ const sensitiveApp=/terminal|iterm|scripteditor|keychainaccess|passwords/iu
 
 // IDs only live for one observation. Never resolve a guessed ID against an earlier frame.
 export function targets(state){
-  const controls=(state.controls||[]).filter(t=>Array.isArray(t.at)).slice(0,80)
-  const ocr=(state.ocr||[]).filter(o=>Array.isArray(o.at)&&!controls.some(c=>c.text===o.text&&
-    Math.hypot(c.at[0]-o.at[0],c.at[1]-o.at[1])<14)).slice(0,65)
-  return [...controls,...ocr].map(({text,role,at},index)=>({id:index+1,text,role:role||'OCR',at}))
+  return visibleLabels(state.controls || [], state.ocr || [])
 }
 
 export function prepareStep(proposal,state){
@@ -45,7 +43,11 @@ export function prepareStep(proposal,state){
   if(pointer.has(step.kind)){
     if(!Number.isInteger(action.x)||!Number.isInteger(action.y)||action.x<0||action.y<0||
       action.x>=state.width||action.y>=state.height)throw Error('没有找到指定目标')
-    if(!['move','mark','scroll'].includes(step.kind) && targets(state).some(t=>
+    // Only a named host action with native mandatory review can reach a sensitive button.
+    // Local planners, pixel guesses and older helpers still hand off.
+    const reviewed = state.sensitiveReview === true && step.target && highRisk.test(step.target.trim()) &&
+      state.controls?.some(t => t.text.trim() === step.target.trim() && t.at[0] === action.x && t.at[1] === action.y)
+    if(!reviewed && !['move','mark','scroll'].includes(step.kind) && targets(state).some(t=>
       highRisk.test(t.text.trim())&&Math.hypot(t.at[0]-action.x,t.at[1]-action.y)<24))throw Error('请手动接管')
   }
   return action

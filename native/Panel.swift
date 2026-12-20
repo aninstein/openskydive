@@ -62,7 +62,7 @@ struct PanelPreferences: Codable {
 @MainActor
 final class Controls: NSObject, NSWindowDelegate {
     enum Page: Equatable {
-        case launch, question, confirmation, access(PrivacyAccess), result, lesson
+        case launch, question, access(PrivacyAccess), result, lesson
     }
 
     let panel = FloatingPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
@@ -75,7 +75,7 @@ final class Controls: NSObject, NSWindowDelegate {
     // the composer, display task actions or synthesize a task completion notice.
     enum Activity {case idle, preparing, playing}
     private var boardActivity:Activity = .idle
-    var replyActivity:Activity = .idle {didSet {updateButtons()}}
+    var replyActivity:Activity = .idle {didSet {resize()}}
     var boardPreparing=false {didSet {resize()}}
     private var linkedToBoard:Bool {boardActive || boardPreparing}
     private var boardActive=false
@@ -110,7 +110,6 @@ final class Controls: NSObject, NSWindowDelegate {
     private let secondary = NSButton(), commit = NSButton()
     private let choice = NSPopUpButton()
     let speed = NSSegmentedControl(labels: ["慢", "常速", "快"], trackingMode: .selectOne, target: nil, action: nil)
-    let review = NSButton(checkboxWithTitle: "每批确认", target: nil, action: nil)
     let announce = NSButton(checkboxWithTitle:"语音反馈",target:nil,action:nil)
     let edit = NSTextField(), task = NSTextField()
     let originalGoal: String
@@ -141,6 +140,84 @@ final class Controls: NSObject, NSWindowDelegate {
     private(set) var ball = false
     private(set) var hidden = false
     private var homeBusy = false
+    // Use the existing panel and its real animated logo. No second overlay or
+    // draft editor is created for a transient progress strip.
+    private var taskStrip = false
+    private var sharedPhase: TaskPhase?
+    private var sharedTitle = ""
+    private var sharedNote = ""
+    private var sharedStop: (() -> Void)?
+    private var sharedPause: (() -> Void)?
+    private var savedHeadline = ""
+    var hasRemoteActivity: Bool { sharedPhase != nil }
+    private var showingActivity: Bool { hasRemoteActivity && pending == nil }
+    var activityLink: TaskActivityLink?
+    private var interactionPhase: TaskPhase?
+    private var stripVisible: Bool { showingActivity || taskStrip ||
+        ((ball || home) && feedbackBusy && page == nil) }
+    private var stripOnLeft = false
+    private var maskedCircle = CGRect.zero
+    private var stripMask: CAShapeLayer?
+    private var restingWidth:CGFloat { ball ? 50 : min(444,preferredScreen.visibleFrame.width) }
+
+    // Keep the resident panel, draft, anchor and user preferences intact.
+    func presentActivity(_ phase:TaskPhase?, title:String = "", note:String = "",
+                         stop:(() -> Void)? = nil, pause:(() -> Void)? = nil) {
+        let relayout = (phase == nil) != (sharedPhase == nil) || (sharedStop == nil) != (stop == nil)
+        if !hasRemoteActivity { savedHeadline = headline.stringValue }
+        sharedPhase = phase
+        sharedTitle = title
+        sharedNote = note
+        sharedStop = stop
+        sharedPause = pause
+        if phase == nil { self.title(savedHeadline) }
+        if relayout { resize() }
+        else { updateStatus(); updateButtons() }
+    }
+
+    func shareActivity(_ phase:TaskPhase, entry:String?, passive:Bool = false, canPause:Bool = false) -> Bool {
+        guard let link = activityLink ?? TaskActivityLink(phase,entry:entry,passive:passive) else {return false}
+        activityLink = link
+        if canPause { link.enablePause { [weak self] in
+            guard let self, self.pending == nil, self.started, !self.paused, !self.finished else {return}
+            self.toggle()
+        } }
+        ball = false
+        hidden = false
+        link.update(phase)
+        return true
+    }
+
+    func reportPhase(_ phase:TaskPhase, count:Int = 0) {
+        guard let link = activityLink else { show(phase.label); return }
+        if interactionPhase == nil { link.update(phase,count:count) }
+    }
+    private var feedbackBusy: Bool {
+        if activityLink != nil { return false }
+        if showingActivity { return !hidden && sharedPhase?.waiting == false }
+        return running || (canAnimate && (boardPreparing || boardActivity != .idle || replyActivity != .idle))
+    }
+    var hasTaskActivity: Bool {
+        hasRemoteActivity || homeBusy || boardPreparing || boardActivity != .idle || replyActivity != .idle
+    }
+    var activityChanged: (() -> Void)?
+    var suspendedFeedback = false { didSet { refreshGlow() } }
+    private var passive = false
+    func beginStrip(_ name:String, note:String, passive:Bool = false) {
+        self.passive = passive
+        taskStrip = true
+        title(name)
+        let area = preferredScreen.visibleFrame
+        anchor = NSPoint(x:area.maxX-14,y:area.maxY-10)
+        startRunning()
+        show(note)
+        resize()
+    }
+    func finishStrip() {
+        finished = true
+        show("任务已结束")
+        resize()
+    }
     private var notification = ""
     private var lastError = ""
     private var recent = ""
@@ -180,7 +257,6 @@ final class Controls: NSObject, NSWindowDelegate {
     var standaloneShortcut:Shortcut?
     private let correction = VoiceInput()
     var feedback: String?
-    private(set) var previewing = false
     let pointer=AgentCursor()
     var serviceGlow: EdgeGlow?
     var marker: NSPanel?
@@ -191,7 +267,7 @@ final class Controls: NSObject, NSWindowDelegate {
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
     var preferences: PanelPreferences {
         PanelPreferences(expanded:expanded, x:anchor.x, top:anchor.y,
-                         speed:speed.selectedSegment, review:review.state == .on, recording:recording,
+                         speed:speed.selectedSegment, review:false, recording:recording,
                          ball:ball,hidden:hidden,autoSend:autoSend,recognitionRate:recognitionRate)
     }
     var waiting: Bool { pending != nil && pending != .lesson && pending != .launch }
@@ -203,7 +279,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private var home: Bool { onCompose != nil }
 
     init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true,
-         online: String? = nil, shortcut: String? = nil, submitted: Bool = false) {
+         online: String? = nil, shortcut: String? = nil, submitted: Bool) {
         originalGoal = goal
         preferredScreen = screen
         editable = local || online != nil
@@ -214,7 +290,8 @@ final class Controls: NSObject, NSWindowDelegate {
             "将向调用方及其模型提供主屏文字和控件\(image ? "及整屏截图" : "")。")
         let logging = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] != "1"
         let notice = logging && !local && online == nil ? "本机可能保存文字摘要日志。" : ""
-        initialNote = shortcut ?? destination + notice + (control ? "允许操作鼠标和键盘。" : "") + "请先隐藏敏感信息并切到目标窗口。"
+        let scope = control ? "本次任务可操作鼠标和键盘。可随时暂停或停止。" : ""
+        initialNote = (shortcut ?? destination + notice + "请先隐藏敏感信息并切到目标窗口。") + scope
         super.init()
         panel.level = .floating
         panel.isOpaque = false
@@ -297,7 +374,7 @@ final class Controls: NSObject, NSWindowDelegate {
         divider.boxType = .separator
         for view in [headline,status,divider,scroll,secondary,commit] as [NSView] { surface.addSubview(view) }
         surface.addSubview(openDetail, positioned:.above, relativeTo:status)
-        for view in [heading,explanation,task,edit,choice,speed,review,announce] as [NSView] { body.addSubview(view) }
+        for view in [heading,explanation,task,edit,choice,speed,announce] as [NSView] { body.addSubview(view) }
         for button in [secondary,commit] {
             button.bezelStyle = .rounded
             button.controlSize = .large
@@ -311,11 +388,8 @@ final class Controls: NSObject, NSWindowDelegate {
         commit.contentTintColor = .white
         secondary.action = #selector(alternative)
         speed.selectedSegment = 1
-        for button in [speed,review] as [NSControl] {
-            button.target = self
-            button.action = #selector(changedPreferences)
-        }
-        review.state = submitted ? .off : .on
+        speed.target = self
+        speed.action = #selector(changedPreferences)
         for field in [task,edit] {
             field.maximumNumberOfLines = 1
             field.isBezeled = false
@@ -354,6 +428,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func title(_ value:String) {
         headline.stringValue = redacted(value).components(separatedBy:.newlines).joined(separator:" ")
+        if hasRemoteActivity { savedHeadline = headline.stringValue }
         headline.toolTip = headline.stringValue
     }
 
@@ -362,7 +437,6 @@ final class Controls: NSObject, NSWindowDelegate {
         recognitionRate = min(2,max(0,prefs.recognitionRate ?? 1))
         autoSend = prefs.autoSend ?? true
         speed.selectedSegment = min(2,max(0,prefs.speed))
-        review.state = prefs.review ? .on : .off
         let point = CGPoint(x:prefs.x-1,y:prefs.top-1)
         let screen = NSScreen.screens.first { $0.visibleFrame.contains(point) } ?? preferredScreen
         preferredScreen = screen
@@ -393,9 +467,12 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard !layingOut else {return}
+        guard !layingOut, activityLink == nil else {return}
         preferredScreen = panel.screen ?? preferredScreen
-        anchor = NSPoint(x:panel.frame.maxX,y:panel.frame.maxY)
+        // A task strip is transient. Persist the position of the idle surface,
+        // even when its progress text has been fitted to the left of the ball.
+        let idleX = stripVisible && home ? panel.frame.minX + logo.frame.midX - (ball ? 25 : 27) : panel.frame.minX
+        anchor = NSPoint(x:idleX + (stripVisible && home ? restingWidth : panel.frame.width), y:panel.frame.maxY)
         savePreferences()
     }
     func windowDidChangeScreen(_ notification: Notification) {
@@ -409,7 +486,7 @@ final class Controls: NSObject, NSWindowDelegate {
     func connect(_ prefs:PanelPreferences, live:Bool) {
         let needsConsent = !approved
         apply(prefs)
-        if needsConsent { review.state = .on; ball = false }
+        if needsConsent { ball = false }
         hidden = prefs.hidden == true
         onHide = { reply(["event":"panel","mode":"hide"]) }
         onStop = { reply(["event":"panel","mode":"stop"]) }
@@ -468,14 +545,9 @@ final class Controls: NSObject, NSWindowDelegate {
     }
     #endif
 
-    func cancelPreview() {
-        if previewing { previewing = false; resolve(.confirmation) }
-    }
-
     #if DESKTOP_HELPER
     func pauseLive() {
         guard !paused else {return}
-        cancelPreview()
         pauseForCorrection()
     }
     #endif
@@ -488,9 +560,8 @@ final class Controls: NSObject, NSWindowDelegate {
         button.toolTip = label
     }
 
-    private var playing:Bool {boardActivity == .playing || replyActivity == .playing}
     private var canAnimate:Bool {!hidden && !paused && !finished && pending == nil}
-    var glowBusy:Bool {(!home && running) || (canAnimate && playing)}
+    var glowBusy:Bool {feedbackBusy && !suspendedFeedback}
 
     @objc func refreshGlow(_ notification:Notification? = nil) {
         serviceGlow?.update(enabled:sharedDefaults.bool(forKey:EdgeGlow.preference),busy:glowBusy)
@@ -498,8 +569,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     private func updateButtons() {
         refreshGlow()
-        let animate = running || (canAnimate &&
-            (boardPreparing || boardActivity != .idle || replyActivity != .idle))
+        let animate = feedbackBusy
         if animatingLogo != animate { canopy.rootView = Logo(size:32,running:animate) }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         logo.layer?.backgroundColor = animate && reduced ? NSColor.systemBlue.withAlphaComponent(0.12).cgColor : nil
@@ -509,13 +579,19 @@ final class Controls: NSObject, NSWindowDelegate {
         logo.toolTip = ball ? "打开输入栏" : "收为悬浮球"
         logo.setAccessibilityLabel(logo.toolTip)
         dot.isHidden = !paused && pending == nil
+        if showingActivity {
+            logo.isEnabled = sharedPause != nil
+            logo.toolTip = sharedPause == nil ? sharedTitle : "暂停并补充指令"
+            logo.setAccessibilityLabel(logo.toolTip)
+        }
         icon(speak,recording ? "circle.fill" : "mic.fill",recording ? (correction.recordingCloud ? "停止并上传录音" : "停止收音") :
              (home ? "语音输入" : "语音纠正"), recording ? .systemRed : .labelColor)
         speak.isEnabled = voiceAvailable && approved && !finished && submitting == nil && pending == nil && !(paused && liveCheck != nil)
-        stop.isHidden = ball || (home ? !homeBusy : !started || finished)
-        primary.isHidden = ball || home || finished || !approved
+        stop.isHidden = passive || (ball && !stripVisible) || (home ? !homeBusy : !started || finished)
+        if showingActivity { stop.isHidden = sharedStop == nil }
+        primary.isHidden = taskStrip || ball || home || finished || !approved
         icon(primary,started && !paused && !finished ? "pause.fill" : "play.fill",
-             !started || finished ? "运行" : paused ? "继续" : "暂停",.systemBlue)
+             !started || finished ? "开始" : paused ? "继续" : "暂停",.systemBlue)
         primary.isEnabled = !finished
     }
 
@@ -541,13 +617,20 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func updateStatus() {
+        if showingActivity {
+            headline.stringValue = sharedTitle
+            headline.toolTip = sharedTitle
+            status.stringValue = sharedNote
+            status.toolTip = sharedNote
+            status.textColor = sharedPhase?.waiting == true ? .systemOrange : .secondaryLabelColor
+            return
+        }
         let prefix = [round > 0 ? "第 \(round) 轮" : "",step > 0 ? "第 \(step) 步" : ""].filter{!$0.isEmpty}
         var text = message
         if let lesson = teaching { text = lesson.topic }
         else if let pending {
             switch pending {
             case .question: text = "等待补充信息"
-            case .confirmation: text = "等待确认操作"
             case .access: text = "等待授权"
             case .lesson: text = "等待你操作"
             default: break
@@ -555,7 +638,10 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         else if !notification.isEmpty { text = notification }
         else if paused { text = "已暂停 · 可输入补充指令" }
-        else if running && prefix.isEmpty { text = "执行中 · " + text }
+        else if home && !homeBusy && boardPreparing { text = "正在生成讲解…" }
+        else if home && !homeBusy && replyActivity != .idle { text = "正在朗读…" }
+        else if home && !homeBusy && boardActivity != .idle { text = boardMessage }
+        else if running && prefix.isEmpty && !taskStrip { text = "执行中 · " + text }
         status.stringValue = (prefix + [text.components(separatedBy:.newlines).joined(separator:" · ")]).joined(separator:" · ")
         status.textColor = waiting ? .systemOrange : .secondaryLabelColor
         status.toolTip = status.stringValue
@@ -572,7 +658,9 @@ final class Controls: NSObject, NSWindowDelegate {
         layingOut = true
         defer { layingOut = false }
         var size = Self.size(in:area,detail:hasRow,dynamic:page != nil)
-        if ball {
+        if stripVisible {
+            size = NSSize(width:min(area.width,338),height:home ? (ball ? 50 : 54) : 56)
+        } else if ball {
             size = NSSize(width:50,height:50)
         } else if cardOpen, let card {
             size = card.dimensions(in:area)
@@ -584,20 +672,27 @@ final class Controls: NSObject, NSWindowDelegate {
             case .lesson: target = 348
             case .access: target = 400
             case .question: target = 374 + CGFloat(prompt.count / 22) * 20
-            case .confirmation: target = 320 + CGFloat(prompt.count / 22) * 20
             }
             size.height = min(size.height,target)
         }
         let w = size.width, h = size.height
-        let frame = NSRect(x:max(area.minX,min(area.maxX,right)-w),y:max(area.minY,min(area.maxY,top)-h),
-                           width:w,height:h)
+        var x = max(area.minX,min(area.maxX,right)-w)
+        if stripVisible && home {
+            let idleX = max(area.minX,min(area.maxX,right)-restingWidth)
+            stripOnLeft = idleX + w > area.maxX && idleX + h >= area.minX + w
+            x = min(area.maxX-w,stripOnLeft ? idleX+h-w : idleX)
+        }
+        let frame = NSRect(x:x,y:max(area.minY,min(area.maxY,top)-h),width:w,height:h)
         let animate = transition && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         transition = false
         if panel.frame != frame { panel.setFrame(frame,display:true,animate:animate) }
-        panel.contentView?.layer?.cornerRadius = ball ? 25 : 20
+        panel.contentView?.layer?.cornerRadius = stripVisible ? 22 : ball ? 25 : 20
         panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
         updateStatus()
+        logo.isHidden = activityLink != nil
+        canopy.isHidden = activityLink != nil
+        if !showingActivity { logo.isEnabled = !taskStrip }
         logo.frame = ball ? NSRect(x:0,y:0,width:50,height:50) : NSRect(x:6,y:6,width:42,height:42)
         canopy.frame = NSRect(x:logo.frame.midX-16,y:logo.frame.midY-16,width:32,height:32)
         dot.frame.origin = NSPoint(x:logo.frame.width-11,y:logo.frame.height-11)
@@ -605,6 +700,61 @@ final class Controls: NSObject, NSWindowDelegate {
             button.isHidden = ball
             button.frame = NSRect(x:w-40-CGFloat(i)*37,y:10,width:34,height:34)
         }
+        if stripVisible {
+            // One native surface keeps both pieces in sync when the user
+            // moves the ball. The gap is outside the visible shape.
+            let ballX = stripOnLeft ? w-h : 0
+            let textX:CGFloat = stripOnLeft ? 0 : h+8
+            let textEnd = textX + w-h-8
+            let circle = CGRect(x:ballX,y:0,width:h,height:h)
+            let pill = CGRect(x:textX,y:0,width:textEnd-textX,height:h)
+            let mask = stripMask ?? CAShapeLayer()
+            // Reveal just the label from the stationary logo. Reusing the mask
+            // keeps phase and counter changes from restarting the transition.
+            if stripMask == nil || circle != maskedCircle || mask.path?.boundingBox != CGRect(origin:.zero,size:size) {
+                maskedCircle = circle
+                func shape(_ rect:CGRect) -> CGPath {
+                    let contour = CGMutablePath()
+                    contour.addEllipse(in:circle)
+                    contour.addRoundedRect(in:rect,cornerWidth:19,cornerHeight:19)
+                    return contour
+                }
+                let end = shape(pill)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                mask.path = end
+                panel.contentView?.layer?.cornerRadius = 0
+                panel.contentView?.layer?.mask = mask
+                CATransaction.commit()
+                if stripMask == nil && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    let reveal = CABasicAnimation(keyPath:"path")
+                    reveal.fromValue = shape(CGRect(x:stripOnLeft ? textEnd-h : textX,y:0,width:h,height:h))
+                    reveal.toValue = end
+                    reveal.duration = 0.16
+                    reveal.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                    mask.add(reveal,forKey:"reveal")
+                }
+                stripMask = mask
+            }
+            for v in [more,fold,composer,speak,primary,openDetail,scroll,divider,commit,secondary] as [NSView] {
+                v.isHidden = true
+            }
+            logo.frame = circle.insetBy(dx:4,dy:4)
+            canopy.frame = NSRect(x:circle.midX-16,y:circle.midY-16,width:32,height:32)
+            if taskStrip { logo.toolTip = "OpenSkydive"; logo.setAccessibilityLabel("OpenSkydive") }
+            headline.isHidden = false
+            if !showingActivity && home && !homeBusy {
+                title(replyActivity != .idle ? "OpenSkydive · 朗读" : "OpenSkydive · 画板")
+            } else if headline.stringValue.isEmpty { title("OpenSkydive") }
+            let textWidth = pill.width - (stop.isHidden ? 28 : 60)
+            headline.frame = NSRect(x:textX+14,y:h/2-21,width:textWidth,height:20)
+            status.isHidden = false
+            status.frame = NSRect(x:textX+14,y:h/2+1,width:textWidth,height:19)
+            stop.frame = NSRect(x:textEnd-42,y:h/2-16,width:32,height:32)
+            return
+        }
+        stripMask = nil
+        panel.contentView?.layer?.mask = nil
         let wide = page == .result
         let form = page != nil && !wide
         composer.isHidden = ball || form
@@ -642,19 +792,14 @@ final class Controls: NSObject, NSWindowDelegate {
         var info = "", action = "完成", other = "收起"
         switch page {
         case .launch:
-            heading.stringValue = "准备执行"
+            heading.stringValue = editable && originalGoal.isEmpty ? "输入任务" : "屏幕共享"
             info = initialNote
-            action = "运行"
+            action = editable && originalGoal.isEmpty ? "开始" : "允许共享"
             other = "取消任务"
         case .question:
             heading.stringValue = editable ? "补充信息" : "主 Agent 提问 · 回复将发送给调用方"
             info = prompt + "\n\n请勿填写密码、验证码或密钥。"
             action = paused ? "保存" : "提交并继续"
-        case .confirmation:
-            heading.stringValue = "确认接下来的操作"
-            info = prompt
-            action = paused ? "保存确认" : "确认执行"
-            other = "取消任务"
         case .access(let access):
             heading.stringValue = "需要" + access.label + "权限"
             info = access.explanation + "\n\n请在系统设置中允许 \(appDisplayName)，然后重新检查。如系统要求，请退出并重新打开应用。"
@@ -698,9 +843,8 @@ final class Controls: NSObject, NSWindowDelegate {
             if choice.numberOfItems > 0 { add(choice,32) }
             else { add(edit,34) }
         }
-        if page == .launch && !shortcut {
-            add(speed,28)
-            if controllable { add(review,24) }
+        if page == .launch {
+            if !shortcut { add(speed,28) }
             if liveCheck != nil { add(announce,24) }
         }
         body.frame = NSRect(x:0,y:0,width:w,height:max(y,scroll.contentSize.height))
@@ -715,9 +859,35 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func resize() {
         layout(right:anchor.x,top:anchor.y,area:preferredScreen.visibleFrame)
+        if let link = activityLink {
+            let next:TaskPhase?
+            switch pending {
+            case .question: next = .wait
+            case .access: next = .access
+            case .launch: next = .wait
+            case .lesson: next = .learn
+            default: next = paused ? .pause : teaching != nil ? .learn : nil
+            }
+            if next != interactionPhase {
+                interactionPhase = next
+                link.update(next ?? .execute)
+            }
+            // Keep consent and teaching controls in the worker that owns them.
+            if !hidden && (pending != nil || paused || teaching != nil || motionDemo) {
+                if !motionDemo {
+                    let area = preferredScreen.visibleFrame
+                    layingOut = true
+                    panel.setFrameTopLeftPoint(NSPoint(x:area.midX-panel.frame.width/2,y:area.maxY-76))
+                    layingOut = false
+                }
+                panel.orderFrontRegardless()
+            } else { panel.orderOut(nil) }
+        }
+        if home { activityChanged?() }
     }
 
     func moveAside(_ point: CGPoint) {
+        if let activityLink { activityLink.avoid(point); return }
         guard covers(point),let area=NSScreen.screens.first?.visibleFrame else{return}
         let x = panel.frame.midX > area.midX ? area.minX + 16 : area.maxX - panel.frame.width - 16
         layingOut = true
@@ -799,6 +969,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func toggleBall() {
+        if showingActivity { sharedPause?(); return }
         if !ball { stopListening() }
         ball.toggle()
         present(nil)
@@ -816,11 +987,12 @@ final class Controls: NSObject, NSWindowDelegate {
         hidden = false
         if let restoreItem { NSStatusBar.system.removeStatusItem(restoreItem); self.restoreItem = nil }
         resize()
-        panel.orderFrontRegardless()
+        if activityLink == nil { panel.orderFrontRegardless() }
         onVisibility?(true)
     }
 
     func dismiss() {
+        if showingActivity { sharedPause?() }
         hidden = true
         stopListening()
         if !home && !paused && !finished {
@@ -909,7 +1081,6 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         menu.addItem(withTitle:"操作速度",action:nil,keyEquivalent:"").submenu = movement
         add(menu,"语音结束自动发送",#selector(toggleSend),checked:autoSend)
-        if controllable { add(menu,"执行前确认",#selector(toggleReview),checked:review.state == .on) }
         if liveCheck != nil { add(menu,"语音反馈",#selector(toggleAnnounce),checked:announce.state == .on) }
         return menu
     }
@@ -920,7 +1091,6 @@ final class Controls: NSObject, NSWindowDelegate {
         savePreferences()
     }
     @objc private func selectSpeed(_ item:NSMenuItem) { speed.selectedSegment = item.tag; changedPreferences() }
-    @objc private func toggleReview() { review.state = review.state == .on ? .off : .on; changedPreferences() }
     @objc private func toggleSend() { autoSend.toggle(); savePreferences() }
     @objc private func toggleAnnounce() { announce.performClick(nil) }
 
@@ -988,7 +1158,7 @@ final class Controls: NSObject, NSWindowDelegate {
     @objc private func alternative() {
         switch page {
         case .access(let access): access.openSettings()
-        case .launch, .confirmation: stopNow()
+        case .launch: stopNow()
         default: expand()
         }
     }
@@ -1013,7 +1183,6 @@ final class Controls: NSObject, NSWindowDelegate {
             response = value
             edit.stringValue = ""
             resolve(.question)
-        case .confirmation: cancelPreview()
         case .access(let access):
             guard access.state == "allowed" else {
                 status.stringValue = "尚未授权 · 请检查系统设置"
@@ -1232,6 +1401,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func stopNow() {
+        if showingActivity { sharedStop?(); return }
         finishLesson()
         correction.cancel()
         if home { onCancelTask?(); return }
@@ -1351,20 +1521,8 @@ final class Controls: NSObject, NSWindowDelegate {
         if feedback != nil { throw Failure("用户已接管，请重新观察") }
     }
 
-    func confirm(_ summary: String) async throws {
-        guard review.state == .on else { return }
-        guard summary.count <= 400 && summary.components(separatedBy:.newlines).count <= 10 else {
-            throw Failure("确认内容过长，请拆分动作")
-        }
-        prompt = redacted(summary)
-        previewing = true
-        present(.confirmation,required:true)
-        defer { cancelPreview() }
-        while previewing { try await Task.sleep(for: .milliseconds(50)) }
-        try await check()
-    }
-
     func covers(_ point: CGPoint) -> Bool {
-        panel.frame.contains(CGPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y))
+        if let activityLink { return activityLink.covers(point) }
+        return panel.frame.contains(CGPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y))
     }
 }

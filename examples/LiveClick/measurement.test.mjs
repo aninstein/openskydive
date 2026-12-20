@@ -234,3 +234,55 @@ test('full and stopped runs use the whole schedule for score rate and retain all
     full.score
   )
 })
+
+function captureTest() {
+  const pad = {}, listeners = new Map(), outcomes = []
+  const window = {
+    addEventListener: (key, fn) => listeners.set(key, fn),
+    removeEventListener: (key) => listeners.delete(key),
+  }
+  let timer, id = 7
+  const watch = runInNewContext(code + '\n;watchRelease', {
+    window, setTimeout(fn) { timer = fn; return 1 }, clearTimeout() { timer = undefined },
+  })
+  const end = (reason) => { outcomes.push(reason); id = null }
+  const close = watch(pad, () => id, event => end(event.timeStamp), () => end('cancel'))
+  const fire = (type, override = {}) => {
+    const listener = type === 'loss' ? pad.onlostpointercapture : listeners.get(type)
+    listener?.({pointerId: 7, pointerType: 'mouse', button: 0, buttons: 0, timeStamp: 530, ...override})
+  }
+  return { fire, close, outcomes, expire: () => timer?.() }
+}
+
+test('a mouse release scores once in either capture event order, using the real release time', () => {
+  for (const order of [['loss', 'pointerup'], ['pointerup','loss']]) {
+    const c = captureTest()
+    for (const type of order) c.fire(type)
+    c.fire('pointerup')
+    c.expire()
+    assert.deepEqual(c.outcomes, [530])
+  }
+})
+
+test('capture loss cannot score on its own or via a different pointer, cancel or secondary button', () => {
+  for (const lost of [{}, {buttons:1}, {pointerType:'touch'}]) {
+    const c = captureTest()
+    c.fire('loss',lost)
+    c.fire('pointerup',{pointerId:8})
+    c.fire('pointerup',{button:2})
+    c.expire()
+    c.fire('pointerup')
+    assert.deepEqual(c.outcomes,['cancel'])
+  }
+  const c = captureTest()
+  c.fire('loss')
+  c.fire('pointercancel')
+  c.fire('pointerup')
+  assert.deepEqual(c.outcomes,['cancel'])
+  const disposed = captureTest()
+  disposed.fire('loss')
+  disposed.close()
+  disposed.expire()
+  disposed.fire('pointerup')
+  assert.deepEqual(disposed.outcomes,[])
+})

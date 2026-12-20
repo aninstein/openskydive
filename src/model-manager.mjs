@@ -31,6 +31,13 @@ export async function manageModel(action, id, signal, notify = () => {}, desktop
   }
   if (!['pull', 'verify'].includes(action)) throw Error('请选择 pull、verify 或 use')
   if (action === 'verify' && !entry.ready) throw Error('模型未安装')
+  const work = (active,phase) => prepareEntry(entry,action,id,active,notify,phase)
+  if (process.platform !== 'darwin') return work(signal)
+  const { withTaskIndicator } = await import('./bridge.mjs')
+  return withTaskIndicator('prepare',signal,work)
+}
+
+async function prepareEntry(entry,action,id,signal,notify,phase) {
   if (entry.weightsOnly) {
     const item = { ...weightInfo(id), name: entry.name }
     if (action === 'pull' && !entry.ready) await downloadWeights(item, signal, notify)
@@ -44,6 +51,7 @@ export async function manageModel(action, id, signal, notify = () => {}, desktop
       id,
     )
   if (action === 'pull') rememberDownload(listings.find((m) => m.id === id))
+  await phase?.('model')
   notify('校验模型并试推理 · ' + entry.name)
   await verifyModel(signal, id, notify)
   return '模型校验和试推理通过 · ' + entry.name

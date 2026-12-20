@@ -7,11 +7,28 @@ import { Bridge, executable } from './bridge.mjs'
 import { webURL } from './browser.mjs'
 import { createMotion, motionConfig } from './motion.mjs'
 import { learnPlan } from './learning.mjs'
+import { visualPlan, visualRun } from './visual-control.mjs'
+import { ready as modelReady, withLazyModel } from './ollama.mjs'
+import { withVisualModel } from './visual-model.mjs'
+import { selectedModel } from './models.mjs'
 import { journal } from './journal.mjs'
 
 // Use a new Chrome process. No debugging port, extensions, stored credentials,
 // DOM access, scripted browser input or game-state integration.
-export async function runMotion(
+export async function runMotion(opts, io = {}) {
+  if (opts.visual === undefined || !visualPlan(opts.visual).actions.includes('match'))
+    return session(opts, io)
+  const model = selectedModel()
+  if (!modelReady(model)) return session(opts, io)
+  const signal = io.signal ?? new AbortController().signal
+  return withLazyModel(
+    signal,
+    (api) => session(opts, { ...io, signal }, { api, model }),
+    (active, work) => withVisualModel(active, work, model),
+  )
+}
+
+async function session(
   opts,
   {
     signal = new AbortController().signal,
@@ -21,13 +38,37 @@ export async function runMotion(
     review,
     makeHelper,
     demo = false,
+    warming = false,
+    onPresented,
     lesson,
     trace = () => {},
   } = {},
+  vision,
 ) {
-  let { url, seconds = 30, kick = false, settle = 5000, inspect = 2000, offset = [0, 0] } = opts
+  let {
+    url,
+    seconds = 30,
+    kick = false,
+    settle,
+    inspect = 2000,
+    offset = [0, 0],
+  } = opts
+  if (opts.visual !== undefined) {
+    if (
+      perceive ||
+      Object.keys(opts).some((k) => !['url', 'seconds', 'visual', 'settle', 'inspect'].includes(k))
+    )
+      throw Error('Unexpected visual motion option')
+    const plan = visualPlan(opts.visual)
+    const decision = visualRun(plan, seconds, trace)
+    perceive = async () => decision
+  }
   let settings = perceive ? null : motionConfig(opts)
   const dest = webURL(url)
+  // Remote redirects can change the title and invalidate the native lock.
+  // Only a loopback exercise can default to the shorter startup delay.
+  if (settle === undefined)
+    settle = opts.visual && ['localhost', '127.0.0.1', '[::1]'].includes(dest.hostname) ? 950 : 5000
   if (
     !Number.isInteger(seconds) ||
     seconds < 1 ||
@@ -77,31 +118,68 @@ export async function runMotion(
     frames = 0,
     maxAge = 0
   try {
+    // A shared Desktop session owns its own panel and transport. Standalone
+    // CLI and MCP runs announce themselves even during browser startup.
+    helper = makeHelper ? makeHelper() : new Bridge(executable, ['--service', '--motion'])
+    if (!makeHelper) {
+      helper.closed.then(() => {
+        if (!helper.stopping) abort.abort()
+      })
+      const entry =
+        process.argv[2] === 'mcp'
+          ? 'mcp'
+          : process.argv[1]?.endsWith('/cli.mjs') || process.argv[1]?.endsWith('/openskydive')
+            ? 'cli'
+            : undefined
+      await helper.send({ op: 'prepare', demo, entry }, active)
+      await onPresented?.()
+    }
+    const progress = (op) => (makeHelper ? undefined : helper.send({ op }, active))
+    const phase = (note) => (makeHelper ? undefined : helper.send({op:'phase',note},active))
+    if (vision || warming) await phase('warmup')
+    // Start loading during browser startup, before the first instruction.
+    // No screenshot is needed and label/sample matching never waits for it.
+    if (vision)
+      void vision
+        .api(
+          'generate',
+          { model: vision.model, prompt: '', stream: false, options: { num_ctx: 4096 } },
+          active,
+        )
+        .catch(() => {})
     await sleep(settle, undefined, { signal: active })
     await ready?.(active)
     active.throwIfAborted()
-    helper = makeHelper ? makeHelper() : new Bridge(executable, ['--service', '--motion'])
     const { width, height } = await helper.send(
       { op: 'init', pid: chrome.pid, ...(demo && { demo }) },
       active,
     )
-    const decode = (frame) => ({ width, height, data: Buffer.from(frame.rgb, 'base64') })
+    const decode = (frame) => ({
+      width,
+      height,
+      observedMs: frame.observedMs,
+      data: Buffer.from(frame.rgb, 'base64'),
+    })
     let seq = 0
     if (perceive) {
       const initial = await helper.send({ op: 'step', frame: 0 }, active)
       seq = initial.frame
       const teach = demo ? (fields) => helper.send({ op: 'lesson', ...fields }, active) : lesson
+      await phase(teach ? 'learn' : 'analyze')
       const decision = teach
         ? await learnPlan({
             signal: active,
             topic: '阅读页面规则，选择操作方式 · 可点击或语音教学',
             request: teach,
             plan: async (teaching) => {
-              const frame = teaching ? await helper.send({ op: 'snapshot' }, active) : initial
+              const frame = teaching
+                ? await helper.send({ op: 'snapshot' }, active)
+                : initial
               return perceive(decode(frame), teaching)
             },
           })
         : await perceive(decode(initial))
+      await phase('execute')
       if (typeof decision.run === 'function') {
         // Sound callbacks and focus checks must share a single native frame sequence.
         let queue = Promise.resolve()
@@ -129,11 +207,45 @@ export async function runMotion(
               click: !pageDown,
               pageDown,
               ...(trail && { trail }),
+              ...(decision.visual && { flight: true }),
             })
             if (!pageDown && !result.clicked) throw Error('Native input expired')
+            return result.downMs
           })
         }
-        const snapshot = () => serial(async () => decode(await helper.send({ op: 'snapshot' }, active)))
+        const snapshot = (recognizing = false) =>
+          serial(async () => {
+            const frame = await helper.send(
+              { op: 'snapshot', ...(recognizing && { note: 'recognize' }) },
+              active,
+            )
+            frames++
+            return decode(frame)
+          })
+        const gesture = (points, durationMs, verify) =>
+          serial(async () => {
+            const fresh = decode(await step())
+            if (!verify(fresh)) throw Error('Target changed before input')
+            const out = await helper.send(
+              {
+                op: 'gesture',
+                frame: seq,
+                durationMs,
+                points: points.map(([x, y]) => [x / width, y / height]),
+              },
+              active,
+            )
+            if (!out.performed) throw Error('Native gesture failed')
+            return out.downMs
+          })
+        const labels = () =>
+          serial(async () => {
+            const data = await helper.send({ op: 'labels' }, active)
+            return data.labels.map(({ text, at }) => ({
+              text,
+              point: [(at[0] * width) / data.width, (at[1] * height) / data.height],
+            }))
+          })
         const presentation = demo
           ? {
               announce: (note, point, label) =>
@@ -147,19 +259,27 @@ export async function runMotion(
                     active,
                   ),
                 ),
-              labels: () =>
-                serial(async () => {
-                  const data = await helper.send({ op: 'labels' }, active)
-                  return data.labels.map(({ text, at }) => ({
-                    text,
-                    point: [(at[0] * width) / data.width, (at[1] * height) / data.height],
-                  }))
-                }),
+              labels,
             }
           : undefined
-        const outcome = await decision.run({ press, snapshot, signal: active, presentation })
+        const outcome = await decision.run({
+          phase,
+          press,
+          gesture,
+          labels,
+          snapshot,
+          signal: active,
+          presentation,
+          vision,
+        })
+        if (outcome.counts) {
+          await progress('review')
+          await sleep(inspect, undefined, { signal: active })
+          if (review) await review(await snapshot())
+        }
         completed = outcome.completed
-        const info = { ...input, ...outcome, frames, maxAge }
+        const receipt = await progress('finish')
+        const info = { ...input, ...outcome, frames, maxAge, nativeInputs: receipt?.inputs }
         log.write('result', info)
         await helper.stop()
         if (finished) await finished(active)
@@ -206,11 +326,15 @@ export async function runMotion(
     const durationMs = Math.round(performance.now() - start)
     let endFrame
     if (review) {
+      await progress('review')
       await sleep(inspect, undefined, { signal: active })
-      endFrame = decode(await helper.send({ op: 'snapshot' }, active))
+      endFrame = decode(
+        await helper.send({ op: 'snapshot' }, active),
+      )
     }
-    await helper.stop()
     if (review) await review(endFrame)
+    await progress('finish')
+    await helper.stop()
     const info = { ...input, status, completed, moves, frames, maxAge, durationMs, scroll }
     log.write('result', info)
     if (!review && inspect) await sleep(inspect, undefined, { signal: active })
@@ -221,7 +345,7 @@ export async function runMotion(
     throw error
   } finally {
     await helper?.stop().catch(() => {})
-    if (!abort.signal.aborted) chrome.kill('SIGTERM')
+    if (chrome.exitCode === null && !chrome.signalCode) chrome.kill('SIGTERM')
     if (await Promise.race([closed.then(() => true), sleep(3000, false, { ref: false })]))
       await rm(profile, { recursive: true, force: true, maxRetries: 2 })
     log.write('stop')

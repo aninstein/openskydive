@@ -127,6 +127,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           }
           return state
         }
+        await current.bridge.preload?.(bounded)
         const result=await withModel(bounded,api=>runLocal(api,localSend,{
           model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,
           rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer

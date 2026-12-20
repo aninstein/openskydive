@@ -294,8 +294,25 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var mini: FloatingPanel { companion.panel }
   private var updates: AnyCancellable?
   private let edgeGlow = EdgeGlow()
+  private let taskActivities = TaskActivityHost()
   private var recording = false
   private var keepMini = false
+  private var temporaryMini = false
+  private var activeFeedback = false
+  private func syncFeedback() {
+    let busy = companion.hasTaskActivity
+    guard busy != activeFeedback else { return }
+    activeFeedback = busy
+    guard standalone == nil, model.panelJob == nil else {return}
+    if !busy, let card = queuedCard { showCard(card); return }
+    if busy && !mini.isVisible {
+      temporaryMini = true
+      companion.display()
+    } else if !busy && temporaryMini {
+      temporaryMini = false
+      companion.dismiss()
+    }
+  }
   private var suppressed = UserDefaults.standard.bool(forKey:"float.closed")
   private var lastJob:String?
   private var queuedCard:FloatingCard?
@@ -402,13 +419,13 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   private func publishPreferences() {
     var fields = companion.preferences.fields
-    fields["hidden"] = suppressed
+    fields["hidden"] = suppressed && !temporaryMini
     fields["recording"] = recording
     reply(["op":"panel","action":"preferences","panel":fields])
   }
 
   private func showCard(_ card:FloatingCard) {
-    if model.panelJob != nil || standalone != nil || model.running != nil || companion.pending != nil {
+    if model.panelJob != nil || standalone != nil || model.running != nil || companion.pending != nil || companion.hasRemoteActivity {
       queuedCard = card
       return
     }
@@ -487,6 +504,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     case "state":
       guard model.running?.id == id else {return}
       let attached = model.panelJob != id
+      companion.suspendedFeedback = true
       model.panelJob = id
       model.panelPaused = flags["paused"] as? Bool == true
       model.panelWaiting = flags["waiting"] as? Bool == true
@@ -499,14 +517,16 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       if attached {
         if !recording { companion.stopListening() }
         model.miniVisible = !suppressed
-        if suppressed { model.panelAction("hide") }
+        if suppressed && !temporaryMini { model.panelAction("hide") }
       }
     case "closed" where id == model.panelJob:
       model.panelJob = nil
+      companion.suspendedFeedback = standalone != nil
       model.panelPaused = false
       model.panelWaiting = false
       model.panelQuestion = false
       model.miniVisible = false
+      if temporaryMini && !activeFeedback { temporaryMini = false; companion.dismiss() }
       if !suppressed && (keepMini || !window.isVisible || model.listening) { showMini() }
     case "home" where id == model.panelJob: if model.routed { openExtension() } else { tasks() }
     case "microphone" where id == model.panelJob: stopMicrophone()
@@ -529,13 +549,24 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard let self, self.standalone?.handle == UInt(pid) else {return}
         self.standalone?.cancel()
         self.standalone = nil
+        self.companion.suspendedFeedback = self.model.panelJob != nil
+        self.suppressed = UserDefaults.standard.bool(forKey:"float.closed")
         self.model.miniVisible = false
+        if self.temporaryMini && !self.activeFeedback {
+          self.temporaryMini = false
+          self.companion.dismiss()
+        }
         if let card = self.queuedCard { self.showCard(card) }
         else if !self.suppressed && self.keepMini { self.showMini() }
+        else if self.activeFeedback && self.model.panelJob == nil {
+          self.temporaryMini = true
+          self.companion.display()
+        }
       }
       standalone = source
       source.resume()
     }
+    companion.suspendedFeedback = true
     suppressed = state == "hidden"
     if suppressed { keepMini = false }
     model.miniVisible = !suppressed
@@ -545,6 +576,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   @objc private func showMini() {
+    temporaryMini = false
     suppressed = false
     UserDefaults.standard.set(false,forKey:"float.closed")
     keepMini = true
@@ -557,6 +589,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.display()
   }
   @objc private func closeMini() {
+    temporaryMini = false
     queuedCard = nil
     _ = model.extra?.perform("dismiss",[:])
     floatingJob = nil
@@ -639,7 +672,9 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     window.center()
     if SpeechSource.cli {
       ScreenInk.shared.companion = companion
-      companion.serviceGlow = edgeGlow
+      companion.attachFeedback(edgeGlow)
+      if Bundle.main.bundleIdentifier == sharedBundle { taskActivities.start(companion) }
+      companion.activityChanged = { [weak self] in self?.syncFeedback() }
       model.reader.onActivity = { [weak self] in self?.companion.replyActivity = $0 }
     }
     companion.onCompose = { text in
@@ -690,7 +725,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #endif
   }
   private func openRequested(_ mode:String) {
-    if mode == "--desktop" { return }
+    if mode == "--desktop" || mode == "--activity" { return }
     if mode == "--board-settings" {boardSettings();return}
     if mode == "--float" { showMini(); return }
     if ["--config","--store"].contains(mode) {

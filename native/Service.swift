@@ -33,6 +33,11 @@ func reply(_ result: JSON) {
 @MainActor
 final class Service {
     private var bar: Controls?
+    private var indicator: Controls?
+    private var loading: TaskActivityLink?
+    private var activityEntry:String { CommandLine.arguments.contains("--mcp") ? "mcp" : "cli" }
+    private let originalApp = NSWorkspace.shared.frontmostApplication
+    private let directTransport = CommandLine.arguments.contains("--immediate")
     // One desktop lease across the queue, the CLI and all DSH profiles.
     private var lease: Int32 = -1
     deinit { if lease >= 0 { close(lease) } }
@@ -65,6 +70,7 @@ final class Service {
     private var earliestFrame: Double = 0
     private var commands = SeenCommands()
     private var elements = [ObservedControl]()
+    private var recognized = [JSON]()
     private var obsolete = false
     private var browserOrigin: String?
     private var webFrame = false
@@ -113,6 +119,18 @@ final class Service {
         }
     }
 
+    // A submitted local command is already a launch request. Transport flags only
+    // affect presentation. Sharing a screen and editing an empty draft are separate flows.
+    static func immediate(_ request:Request) -> Bool {
+        guard request.remote == nil, request.image != true || request.local == true else { return false }
+        switch request.op {
+        case "start": return request.goal?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false
+        case "webStart", "routine": return true
+        case "duplex", "chatAccess": return request.submitted == true
+        default: return false
+        }
+    }
+
     private func begin(_ request: Request, shortcut: String? = nil) async throws {
         try requireDesktop()
         guard bar == nil, let goal = shortcut ?? request.goal, (!goal.isEmpty || request.local == true),
@@ -135,35 +153,34 @@ final class Service {
             destination = "\(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
                 (images ? "及整屏截图。" : "。不发送截图。")
         }
-        // A direct submission from the embedded or standalone UI starts after a countdown.
-        let submitted = request.submitted == true && (shortcut != nil || request.local == true || online != nil)
+        let submitted = Self.immediate(request)
         let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
             control:control, image:images, local:request.local == true, screen:screen, visible:true,
             online:destination, shortcut:shortcut, submitted:submitted)
+        panel.activityLink = submitted ? loading : nil
+        loading = nil
+        let shared = submitted && SpeechSource.cli && request.op != "duplex" &&
+            panel.shareActivity(.analyze,entry:activityEntry,canPause:true)
+        if shared, let prefs = request.panel {
+            panel.speed.selectedSegment = min(2,max(0,prefs.speed))
+        }
+        if directTransport { panel.speed.selectedSegment = 2 }
+        if submitted { panel.startRunning() }
         bar = panel
         if SpeechSource.cli {
-            // Both standalone MCP sessions and attached CLI jobs own their execution UI.
-            panel.serviceGlow = EdgeGlow()
+            if !shared { panel.attachFeedback() }
             ScreenInk.shared.companion = panel
-            DistributedNotificationCenter.default().addObserver(panel,selector:#selector(Controls.refreshGlow),
-                name:StandaloneFloat.glowChanged,object:nil,suspensionBehavior:.deliverImmediately)
         }
         panel.onRate = { [weak self] hz in self?.live?.setRate(hz) }
         panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
-        if let prefs = request.panel {
+        if shared { panel.resize() }
+        else if let prefs = request.panel {
             panel.connect(prefs,live:request.op == "duplex")
             if panel.hidden { panel.dismiss() } else { panel.display() }
         } else {
-            panel.serveStandalone()
+            panel.serveStandalone(showTask:submitted)
         }
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
-        if submitted && shortcut == nil && request.op != "duplex" && request.routine != "webpage" {
-            for tick in (1...30).reversed() {
-                if panel.started {break}
-                if tick % 10 == 0 {panel.show("请切到目标窗口 · \(tick/10) 秒后自动开始")}
-                try await Task.sleep(for:.milliseconds(100))
-            }
-        }
         panel.startRunning()
         try await panel.waitUntilResumed()
         if shortcut != nil {return}
@@ -346,11 +363,30 @@ final class Service {
         return (try await display.capture(), nil)
     }
 
+    private func reviewLabels(_ action:Action) -> [String] {
+        if let x = action.x, let y = action.y {
+            let names = elements.filter { $0.at == [x,y] }.map { $0.snapshot.name }
+            // Check sensitive nearby text even on icon-only controls.
+            let nearby = recognized.compactMap { item -> String? in
+                guard let at = item["at"] as? [Int], at.count == 2,
+                      hypot(Double(at[0]-x),Double(at[1]-y)) < 24,
+                      let text = item["text"] as? String,
+                      at == [x,y] || ActionReview.sensitiveLabel(text) else { return nil }
+                return text
+            }
+            return names + nearby
+        }
+        guard let focus = observedFocus, ["key","type"].contains(action.kind) else { return [] }
+        return elements.filter { CFEqual($0.node,focus) }.map { $0.snapshot.name }
+    }
+
     private func staleTarget(_ action: Action) -> Bool {
         if obsolete || frameGeneration != bar?.generation { return true }
         if let revision = observedRevision, live?.changedScene(since:revision) == true { return true }
         guard let x = action.x, let y = action.y else { return false }
         if webFrame, let target = elements.first(where:{ $0.at == [x,y] && ["AXHeading","AXTextArea","AXTextField","AXLink"].contains($0.snapshot.role) }),
+           !target.stillValid() { return true }
+        if let target = elements.first(where:{ $0.at == [x,y] && $0.snapshot.role == "AXRadioButton" }),
            !target.stillValid() { return true }
         if let target = elements.first(where:{ $0.at == [x,y] && $0.snapshot.role == "AXButton" }) {
             // Hover appearance can change as the pointer moves. Prefer a fresh
@@ -402,10 +438,30 @@ final class Service {
         }
     }
 
-    private func observe(_ request: Request, _ panel: Controls) async throws -> JSON {
+    private func observe(_ request: Request, _ panel: Controls, retryLaunch: Bool = true) async throws -> JSON {
         frame = nil
         obsolete = false
         observedRevision = nil
+        // AppKit may briefly foreground the new helper. Never take a frame
+        // of our own panel while it yields focus back to the user's app.
+        let launching = request.op == "start" && Self.immediate(request)
+        if launching {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() {
+                if let app = originalApp, app.processIdentifier != getpid(), !app.isTerminated {
+                    NSApp.yieldActivation(to:app)
+                    _ = app.activate()
+                } else {
+                    NSApp.deactivate()
+                }
+            }
+            for _ in 0..<30 {
+                if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() { break }
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else {
+                throw Failure("正在切换应用，请重新观察")
+            }
+        }
         // Limit new observations, never reuse the last action's screenshot.
         let delay = lastObservation + 1 / Double(panel.recognitionHz) - ProcessInfo.processInfo.systemUptime
         if delay > 0 { try await Task.sleep(for:.seconds(delay)) }
@@ -418,6 +474,7 @@ final class Service {
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
         else { throw Failure("屏幕已变化，请结束并重新开始") }
+        if panel.activityLink != nil { panel.reportPhase(.analyze) }
         panel.show("查看中 · \(app.localizedName ?? "")")
         let pid = app.processIdentifier
         let ax = AXIsProcessTrusted()
@@ -475,10 +532,15 @@ final class Service {
         }
         let (nodes, page) = await tree.value
         elements = nodes
+        recognized = result["ocr"] as? [JSON] ?? []
+        result["sensitiveReview"] = false
         panel.visibleControls=nodes.compactMap { item in
             let r=item.snapshot.frame
             guard r[2]<display.bounds.width*0.8, r[3]<display.bounds.height*0.45 else {return nil}
             return CGRect(x:r[0],y:display.bounds.height-r[1]-r[3],width:r[2],height:r[3])
+        }
+        if ax && online == nil && conversation == nil && !webFrame {
+            result["desktop"]=desktopMap(display,goal:panel.feedback ?? panel.originalGoal,pid:pid)
         }
         result["page"] = page
         if win != nil { result["controls"] = elements.map(\.json) }
@@ -490,10 +552,17 @@ final class Service {
 #endif
         try requireDesktop()
         if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
-        if let win {
-            guard let current = focusedWindow(pid), CFEqual(win,current) else { throw Failure("焦点窗口已变化，请重新观察") }
+        let appChanged = NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
+        let windowChanged = win.map { previous in
+            guard let current = focusedWindow(pid) else { return true }
+            return !CFEqual(previous,current)
+        } ?? false
+        if launching && retryLaunch && (appChanged || windowChanged) {
+            // Retry only the initial read. Never replay an input event.
+            return try await observe(request,panel,retryLaunch:false)
         }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("正在切换应用，请重新观察") }
+        if windowChanged { throw Failure("焦点窗口已变化，请重新观察") }
+        if appChanged { throw Failure("正在切换应用，请重新观察") }
         if let scope = result["scope"] as? String, scope != videoScope || panel.feedback != nil {
             result.removeValue(forKey:"scope")
             resetVideo()
@@ -519,6 +588,7 @@ final class Service {
             result["learnable"] = true
         }
         result["frame"] = token
+        if panel.activityLink != nil { panel.reportPhase(.plan) }
         panel.show("\(app.localizedName ?? "") · 正在规划下一步")
         return result
     }
@@ -530,14 +600,42 @@ final class Service {
             return ["url": try currentPublicPage()]
         }
 #endif
+        if request.op == "phase", let phase = TaskPhase(rawValue:request.mode ?? ""),
+           let display = indicator ?? bar {
+            display.reportPhase(phase)
+            return [:]
+        }
+        guard indicator == nil else { throw Failure("Display only") }
+        if request.op == "preload", directTransport || CommandLine.arguments.contains("--shared-ui"),
+           bar == nil, loading == nil {
+            loading = TaskActivityLink(.model,entry:activityEntry)
+            return [:]
+        }
+        if request.op == "indicator" {
+            // Presentation only. A read-only task never enters begin(), obtains
+            // control permissions, or supplies arbitrary display content.
+            guard bar == nil, let screen = NSScreen.screens.first, let mode = request.mode,
+                  let phase = TaskPhase(rawValue:mode), [.listen,.read,.plan,.process,.model,.prepare].contains(phase)
+            else {throw Failure("Invalid task indicator")}
+            let feedback = Controls(goal:"",control:false,image:false,local:true,screen:screen,submitted:true)
+            indicator = feedback
+            if feedback.shareActivity(phase,entry:activityEntry,passive:phase == .process) {
+                return ["status":"visible"]
+            }
+            feedback.attachFeedback()
+            feedback.onPause = { terminateHelper() }
+            feedback.beginStrip("OpenSkydive",note:phase.label,passive:mode == "process")
+            feedback.serveStandalone(showTask:true)
+            return ["status":"visible"]
+        }
         if request.op == "webStart" {
             guard let origin=request.goal, let url=URL(string:origin), let scheme=url.scheme,
                   ["https","http"].contains(scheme), url.host != nil, url.user == nil,
                   url.password == nil, request.mode == "control" else { throw Failure("无效的浏览器会话") }
             let notice = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] == "1" ? "" : "本机保存文字摘要日志。"
             try await begin(request,shortcut:"将在独立 Chrome 窗口打开 "+origin+"。页面文字会返回调用方。"+notice+"仅填写非敏感信息。")
-            bar?.review.state = .on
             browserOrigin = origin
+            bar?.activityLink?.update(.browser)
             bar?.show("正在打开网页")
             return ["status":"ready"]
         }
@@ -551,8 +649,8 @@ final class Service {
             guard let origin=browserOrigin, let panel=bar, request.goal==origin,
                   let note=request.note, note.count <= 180 else {throw Failure("请重新打开浏览器任务")}
             try await panel.check()
-            try await panel.confirm(origin+"\n"+note)
             try requireDesktop()
+            panel.activityLink?.update(.execute)
             panel.show(note)
             return ["status":"ready","speed":panel.delay<60 ? 0.5 : panel.delay>160 ? 1.35 : 1.0]
         }
@@ -592,7 +690,6 @@ final class Service {
                 guard let message = request.motion, lease >= 0, control else { throw Failure("无效的运动任务") }
                 if message.op == "init" {
                     guard liveMotion == nil else { throw Failure("运动任务正在运行") }
-                    try await panel.confirm("允许在本局游戏窗口内进行实时鼠标操作？")
                     try session.check(request.epoch)
                     frame = nil
                     liveMotion = MotionSession(sharedLease: true)
@@ -688,6 +785,10 @@ final class Service {
             guard let step=request.step,let limit=request.limit,(1...96).contains(limit),(0...limit).contains(step),
                   let note=request.note,request.engine != nil else {throw Failure("无效的任务进度")}
             try requireDesktop()
+            if panel.activityLink != nil {
+                let phase = TaskPhase(rawValue:request.mode ?? "") ?? .execute
+                panel.reportPhase(request.final == true ? .review : phase,count:step)
+            }
             panel.activity(String(note.prefix(160)),completed:step,round:request.round,final:request.final == true)
             return [:]
         }
@@ -732,11 +833,15 @@ final class Service {
                     throw Failure("已继续，重新定位")
                 }
                 try verify()
-                if list.contains(where: { !["mark","wait"].contains($0.kind) }) {
-                    try await panel.confirm(list.map(\.summary).joined(separator: "  →  "))
-                }
                 for action in list {
                     try verify()
+                    if online != nil && !["mark","wait"].contains(action.kind) {
+                        let labels = reviewLabels(action)
+                        let app = NSWorkspace.shared.frontmostApplication
+                        if ActionReview.requiresTakeover(action,labels:labels,bundle:app?.bundleIdentifier) {
+                            throw Failure("在线模型无法执行此敏感操作，请手动接管")
+                        }
+                    }
                     if request.web == true && ["type","key"].contains(action.kind) {
                         guard let focus = observedFocus, let pid = observedPID,
                               let now = axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),

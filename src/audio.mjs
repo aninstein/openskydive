@@ -1,3 +1,4 @@
+import { withTaskIndicator } from './bridge.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -112,13 +113,13 @@ export async function withAudio(signal, onEvent, task) {
 export async function listen(seconds, signal, emit) {
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) throw Error('Expected 1–60 seconds')
   const events = []
-  await withAudio(
-    signal,
+  await withTaskIndicator('listen', signal, taskSignal => withAudio(
+    taskSignal,
     (event) => {
       events.push(event)
       emit?.(event)
     },
     (active) => sleep(seconds * 1000, undefined, { signal: active }),
-  )
+  ))
   return { seconds, events }
 }

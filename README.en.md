@@ -91,6 +91,8 @@ An arrow should point to the search box without changing its contents. Run `open
 
 The local Qwen3-VL 4B model chose the strategy. A controller located targets, tracks and rings in screenshots and executed macOS mouse events. The controller was built for this evaluation and is separate from the MCP server and CLI. The preview shows seconds 6–14 of the same run.
 
+The current source includes [general visual control](docs/cli.en.md) for CLI and MCP. The score above belongs to the earlier evaluation.
+
 ## From cloning Erupt to saving an admin form
 
 The local Qwen3-VL 4B model cloned Erupt in Terminal, started a build in IntelliJ IDEA and waited for Maven to package 48 modules before deploying a container. It opened the container in Docker to confirm its status was `Running`, then registered an account and signed in to Erupt. Under **System Management → Data Dictionary**, it added a shipping method, saved it and refreshed the list to verify the result.

@@ -3,8 +3,9 @@ import {taskHelp,taskFields} from './scheduler/policy.mjs'
 import pkgInfo from '../package.json' with { type: 'json' }
 import { createInterface } from 'node:readline'
 import { createEngine } from './engine.mjs'
+import { cliBridge } from './bridge.mjs'
 
-export async function serveMcp(input = process.stdin, output = process.stdout, engine = createEngine()) {
+export async function serveMcp(input = process.stdin, output = process.stdout, engine = createEngine(cliBridge)) {
   const deferred={name:'openskydive_task',description:taskHelp,
     inputSchema:{type:'object',required:['command'],additionalProperties:false,properties:taskFields}}
   const pending = new Map()

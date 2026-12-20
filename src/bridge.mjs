@@ -1,3 +1,4 @@
+import { ensureTaskHost } from './result.mjs'
 import { VideoWindow } from './video.mjs'
 import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -16,12 +17,16 @@ export async function doctor(signal) {
   return JSON.parse(stdout)
 }
 
+// Transport flags select CLI/MCP presentation. The native service decides screen sharing.
+export const cliBridge = () => new Bridge(executable, ['--service','--immediate',process.argv[2] === 'mcp' ? '--mcp' : '--cli'])
+
 // A single outstanding request keeps the native process and the model in lockstep.
 export class Bridge {
   // A takeover can arrive between requests, even during Ollama inference.
   // A new frame after resume creates a new cancellation scope.
   turn = new AbortController()
   constructor(command = executable, args = command === executable ? ['--service'] : []) {
+    this.taskHost = process.platform === 'darwin' && !agent && command === executable && (args.includes('--motion') || args.includes('--immediate') || args.includes('--shared-ui'))
     const video = new VideoWindow()
     const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => child.once('close', () => {
@@ -85,8 +90,17 @@ export class Bridge {
     return true
   }
 
+  async preload(signal) {
+    if (this.taskHost) await this.send({op:'preload'}, signal)
+  }
+
   async send(request, signal, partial) {
     signal.throwIfAborted()
+    if (this.taskHost && !this.hostReady && ['indicator','preload','prepare','start','webStart','routine'].includes(request.op)) {
+      await ensureTaskHost()
+      this.hostReady = true
+      signal.throwIfAborted()
+    }
     if (this.ended || this.stopping) throw new Error('请先开始 OpenSkydive 会话')
     if (this.pending) throw new Error('上一项操作尚未结束')
     const cancel = () => this.stop()
@@ -120,5 +134,21 @@ export class Bridge {
       clearTimeout(timer)
     }
     return this.closed
+  }
+}
+
+// Read-only tasks have no control session. Tie the native indicator lifetime
+// to the actual work, and propagate Stop even when the task is awaiting I/O.
+export async function withTaskIndicator(mode, signal, run, makeBridge = cliBridge) {
+  signal.throwIfAborted()
+  const feedback = makeBridge()
+  const stopped = new AbortController()
+  feedback.closed.then(() => stopped.abort())
+  const active = AbortSignal.any([signal, stopped.signal])
+  try {
+    await feedback.send({op:'indicator', mode}, active)
+    return await run(active, phase => feedback.send({op:'phase', mode:phase}, active))
+  } finally {
+    await feedback.stop()
   }
 }

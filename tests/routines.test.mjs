@@ -106,3 +106,12 @@ test('instant application launches never select document or market automation',(
   }
   for(const goal of [doc,market,'打开终端','打开计算器再输入1','open Notes and edit','打开飞书文档','open ~/Downloads','不要打开日历'])assert.equal(control(goal),undefined)
 })
+
+test('Dock and Apps launch commands are only selected for complete requests',()=>{
+  for(const goal of ['打开 Docker','打开Docker Desktop','open docker desktop'])
+    assert.deepEqual(direct({goal,mode:'control'}),{routine:'application',goal:'Docker'})
+  assert.deepEqual(direct({goal:'帮我点开微信',mode:'control'}),{routine:'wechat'})
+  for(const goal of ['如何打开 Docker','打开 Docker 然后停止容器','不要点开微信','点开微信支付'])
+    assert.equal(direct({goal,mode:'control'}),undefined)
+  assert.equal(direct({goal:'打开 Docker',mode:'guide'}),undefined)
+})

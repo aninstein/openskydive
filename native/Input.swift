@@ -29,7 +29,7 @@ private let keys: [String: CGKeyCode] = [
 
 struct Action: Decodable {
     let kind: String
-    let x, y, toX, toY, dy, ms: Int?
+    let x, y, toX, toY, dx, dy, ms: Int?
     let text, key: String?
     let tool: MarkTool?
     let modifiers: [String]?
@@ -54,7 +54,7 @@ struct Action: Decodable {
         case "move","click","doubleClick","rightClick","mark","scroll","drag":
             _ = try position(display)
             if kind == "drag" { _ = try display.global(toX ?? -1, toY ?? -1) }
-            if kind == "scroll", !(-2000...2000).contains(dy ?? 2001) { throw Failure("滚动距离不合法") }
+            if kind == "scroll", (dx == nil && dy == nil) || !(-2000...2000).contains(dx ?? 0) || !(-2000...2000).contains(dy ?? 0) { throw Failure("滚动距离不合法") }
         case "open":
             guard let text, text.range(of: #"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$"#, options: .regularExpression) != nil
             else { throw Failure("请用应用 Bundle ID 指定目标") }
@@ -84,13 +84,14 @@ func mouse(_ type: CGEventType, _ point: CGPoint, right: Bool = false, count: In
     post(event)
 }
 
-private var dragging: CGPoint?
+// Shared release point for normal drags and timed motion on SIGTERM.
+var dragging: CGPoint?
 func terminateHelper() -> Never {
     if let point = dragging { mouse(.leftMouseUp, point) }
     exit(0)
 }
 
-private func keyboard(_ code: CGKeyCode, flags: CGEventFlags = [], units: [UniChar] = []) {
+func keyboard(_ code: CGKeyCode, flags: CGEventFlags = [], units: [UniChar] = []) {
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
         event?.flags = flags
@@ -103,6 +104,18 @@ private func keyboard(_ code: CGKeyCode, flags: CGEventFlags = [], units: [UniCh
 func perform(_ action: Action, _ display: Display, _ bar: Controls, target: ObservedControl?, verify: () throws -> Void, pressControl: () throws -> Bool, beforePress: () throws -> Void) async throws {
     try await bar.check()
     try verify()
+    let phase:TaskPhase
+    switch action.kind {
+    case "click","rightClick","doubleClick": phase = .click
+    case "drag": phase = .drag
+    case "scroll": phase = .scroll
+    case "move": phase = .track
+    case "type","key": phase = .input
+    case "open": phase = .open
+    case "mark": phase = .mark
+    default: phase = .execute
+    }
+    bar.activityLink?.update(phase)
     bar.show(action.summary)
     let delay = bar.delay
     let size=target.map {CGSize(width:$0.snapshot.frame[2],height:$0.snapshot.frame[3])} ?? CGSize(width:68,height:32)
@@ -118,29 +131,9 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, target: Obse
     switch action.kind {
     case "open":
         let bundle = action.text!
-        let app: NSRunningApplication
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            app = try await NSWorkspace.shared.openApplication(at:url, configuration:config)
-        } else {
-            // Launch Services can lack an entry for an already running, unregistered app.
-            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
-                .filter { !$0.isTerminated && $0.activationPolicy == .regular }
-            guard running.count == 1, let target = running.first else { throw Failure("找不到指定应用") }
-            app = target
-        }
-        try await bar.check()
-        if !app.isActive {_ = app.activate(options:[.activateAllWindows])}
-        for _ in 0..<40 {
-            try await bar.check()
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {break}
-            try await Task.sleep(for:.milliseconds(100))
-        }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
-            throw Failure("目标应用没有到达前台")
-        }
-        try await Task.sleep(for:.milliseconds(360))
+        let name=AppNavigation.installed(bundle)?.deletingPathExtension().lastPathComponent ?? ""
+        let result=try await AppNavigation.launch(bundle,name:name,panel:bar)
+        guard result["status"] as? String=="opened" else {throw Failure("未验证目标应用窗口")}
     case "wait":
         var left=action.ms!
         while left>0 {
@@ -213,24 +206,29 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, target: Obse
         switch action.kind {
         case "move": break
         case "scroll":
-            post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                         wheel1: Int32(-action.dy!), wheel2: 0, wheel3: 0))
+            post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                         wheel1: Int32(-(action.dy ?? 0)), wheel2: Int32(-(action.dx ?? 0)), wheel3: 0))
         case "drag":
             let end = try display.global(action.toX!, action.toY!)
             guard !bar.covers(end) else { throw Failure("拖动终点被控制条遮挡") }
             bar.pointer.press()
             dragging = p
             mouse(.leftMouseDown, p)
-            defer { mouse(.leftMouseUp, dragging ?? p); dragging = nil }
+            bar.pointer.beginDrag(at:p)
+            defer {
+                mouse(.leftMouseUp, dragging ?? p)
+                bar.pointer.endDrag()
+                dragging = nil
+            }
             for i in 1...24 {
                 try await Task.sleep(for: .milliseconds(8 + delay / 24))
                 if bar.paused || bar.feedback != nil { throw Failure("拖动中断") }
                 try verify()
                 let t = CGFloat(i) / 24
                 let next = CGPoint(x: p.x+(end.x-p.x)*t, y: p.y+(end.y-p.y)*t)
-                bar.pointer.drag(to:next)
                 dragging = next
                 mouse(.leftMouseDragged, next)
+                bar.pointer.drag(to:next)
             }
         default:
             let right = action.kind == "rightClick"

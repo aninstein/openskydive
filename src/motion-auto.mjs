@@ -1,3 +1,7 @@
+import { withTaskIndicator } from './bridge.mjs'
+import { visualPlan, visualRun } from './visual-control.mjs'
+import { withVisualModel } from './visual-model.mjs'
+import { validName } from './visual-executor.mjs'
 import { ready, withModel } from './ollama.mjs'
 import { selectedModel, checkModel } from './models.mjs'
 import { webURL } from './browser.mjs'
@@ -20,9 +24,17 @@ export function nextTrial(history, goal) {
 }
 
 export async function playGame(options, io = {}) {
-  const { url, goal, attempts = 3, audio = false } = options
+  const { url, goal, attempts = 3, audio = false, discover } = options
+  const visual = options.visual === undefined ? undefined : visualPlan(options.visual)
+  if (discover !== undefined) {
+    if (visual || audio || io.demo) throw Error('Discovery needs an independent visual run')
+    if (discover !== true && !validName(discover)) throw Error('Expected discover=true')
+  }
+  if (visual && audio) throw Error('Choose one of visual or audio')
   if (
-    Object.keys(options).some((k) => !['url', 'goal', 'attempts', 'audio'].includes(k)) ||
+    Object.keys(options).some(
+      (k) => !['url', 'goal', 'attempts', 'audio', 'visual', 'discover'].includes(k),
+    ) ||
     typeof audio !== 'boolean' ||
     !Number.isInteger(goal) ||
     goal < 1 ||
@@ -33,6 +45,7 @@ export async function playGame(options, io = {}) {
   )
     throw Error('Expected a game URL, positive score goal and optional attempts (1–4)')
   webURL(url)
+  const controls = visual && visualRun(visual, 105, io.trace)
   const {
     model = selectedModel(),
     signal = new AbortController().signal,
@@ -41,11 +54,24 @@ export async function playGame(options, io = {}) {
   } = io
   checkModel(model)
   if (!ready(model)) throw Error('请先安装本机视觉模型')
+  const run = (active,phase) => runTrials({url,goal,attempts,audio,discover,visual,controls,model,report,save,io},active,phase)
+  return io.api || io.makeHelper ? run(signal) : withTaskIndicator('model', signal, run)
+}
+
+async function runTrials({url,goal,attempts,audio,discover,visual,controls,model,report,save,io},signal,phase) {
   const trials = []
   const play = async (api) => {
-    let tuning = { seconds: 30, lead: 18 }
+    // Load the on-device model while Chrome opens. Never wait for a warm-up
+    // to send input and never send a frame in this request.
+    if ((discover || visual) && !io.api) {
+      void api('generate', { model, stream: false, prompt: '', options: { num_ctx: 4096 } }, signal).catch(
+        () => {},
+      )
+    }
+    let tuning = { seconds: visual || discover ? 105 : 30, lead: 18 }
     for (let n = 1; n <= attempts; n++) {
       signal.throwIfAborted()
+      await phase?.(visual || discover ? 'warmup' : 'browser')
       await report('start', { n, ...tuning })
       let game,
         settings,
@@ -55,6 +81,27 @@ export async function playGame(options, io = {}) {
       const perceive = async (frame, teaching) => {
         vision.teaching =
           teaching && io.teaching ? { before: io.teaching, current: teaching } : (teaching ?? io.teaching)
+        if (discover) {
+          const { discoverRun } = await import('./visual-discovery.mjs')
+          settings = { mode: 'discover' }
+          await save(n, 'start', image(frame))
+          return discoverRun({
+            vision,
+            save: (stage, png) => save(n, stage, png),
+            trace: io.trace,
+            report: async (phase, info) => {
+              if (phase === 'rules') game = { rule: info.model.rule }
+              await report(phase, info)
+            },
+          })
+        }
+        if (visual) {
+          game = { rule: visual.actions.join(' + ') }
+          settings = { mode: 'visual' }
+          await save(n, 'start', image(frame))
+          await report('plan', { rule: game.rule, mode: settings.mode })
+          return { ...controls, run: (inputs) => controls.run({ ...inputs, vision }) }
+        }
         if (audio) {
           const { readActivity, chooseCue, playSound } = await import('./sound-control.mjs')
           const png = image(frame)
@@ -94,6 +141,7 @@ export async function playGame(options, io = {}) {
         return { ...settings, lead: tuning.lead }
       }
       const review = async (frame) => {
+        await phase?.('review')
         const png = image(frame, screen, 2)
         await save(n, 'result', png)
         score = await readScore({ ...vision, teaching: undefined }, png)
@@ -104,6 +152,10 @@ export async function playGame(options, io = {}) {
           ...io,
           signal,
           perceive,
+          warming: !!(visual || discover),
+          // The motion helper owns the foreground from prepare through review.
+          // When it closes, the outer model session only has teardown left.
+          onPresented: () => phase?.('cleanup'),
           review,
           trace: io.trace ?? (() => {}),
         },
@@ -111,7 +163,17 @@ export async function playGame(options, io = {}) {
       const { status, completed, frames, durationMs, scroll } = result
       const trial = {
         n,
-        ...(result.detected !== undefined ? { detected: result.detected, ignored: result.ignored } : tuning),
+        ...(result.discovery && { discovery: result.discovery }),
+        ...(result.timing && { timing: result.timing }),
+        ...(!result.discovery && result.events && { events: result.events }),
+        ...(typeof discover === 'string' && { warning: 'legacy-calibration-ignored' }),
+        logId: result.logId,
+        nativeInputs: result.nativeInputs,
+        ...(result.counts
+          ? { counts: result.counts, stale: result.stale, iterations: result.iterations }
+          : result.detected !== undefined
+            ? { detected: result.detected, ignored: result.ignored }
+            : tuning),
         rule: game.rule,
         mode: settings.mode,
         scroll,
@@ -124,6 +186,7 @@ export async function playGame(options, io = {}) {
       trials.push(trial)
       await report('result', trial)
       if (
+        result.counts ||
         result.detected !== undefined ||
         score === null ||
         score >= goal ||
@@ -137,5 +200,9 @@ export async function playGame(options, io = {}) {
     const best = scores.length ? Math.max(...scores) : null
     return { model, goal, best, reached: best !== null && best >= goal, trials }
   }
-  return io.api ? play(io.api) : withModel(signal, play)
+  return io.api
+    ? play(io.api)
+    : visual || discover
+      ? withVisualModel(signal, play, model)
+      : withModel(signal, play)
 }

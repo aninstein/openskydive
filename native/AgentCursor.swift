@@ -28,9 +28,27 @@ struct CursorMotion {
     }
 }
 
+// Keep only the recent positions of the pressed mouse. Use the same
+// taper, opacity and lifetime as the existing cursor flight.
+struct DragTrail {
+    private(set) var samples: [(point: CGPoint, time: Double)] = []
+    private var active = false
+    mutating func begin(_ point: CGPoint, at time: Double) {
+        samples = [(point,time)]
+        active = true
+    }
+    mutating func append(_ point: CGPoint, at time: Double) {
+        guard active else { return }
+        samples.removeAll { time - $0.time > 0.18 }
+        samples.append((point,time))
+    }
+    mutating func end() { active = false }
+}
+
 @MainActor final class CursorView:NSView {
     override var isFlipped:Bool {true}
     var motion=CursorMotion()
+    var trail=DragTrail()
     var time=0.0
     var connection: (CGPoint, CGPoint, Double)?
     override func draw(_ dirtyRect:NSRect) {
@@ -39,6 +57,21 @@ struct CursorMotion {
         let p=motion.position(time)
         let age=time-motion.pressed
         let color=NSColor(srgbRed:0.18,green:0.36,blue:0.99,alpha:1)
+        if !motion.reduced {
+            for (a,b) in zip(trail.samples,trail.samples.dropFirst()) {
+                let alpha = min(1, 1 - (time-b.time)/0.18)
+                if alpha > 0 { drawTrail(from:a.point,to:b.point,alpha:alpha) }
+            }
+        }
+        func drawTrail(from:CGPoint,to:CGPoint,alpha:Double) {
+            let line=NSBezierPath()
+            line.move(to:from)
+            line.line(to:to)
+            line.lineWidth=1+4*alpha
+            line.lineCapStyle = .round
+            color.withAlphaComponent(0.58*alpha).setStroke()
+            line.stroke()
+        }
         // Link confirmed clicks, without interpolating the actual mouse position.
         if let (from,to,at) = connection, !motion.reduced, time-at < 0.55 {
             let line = NSBezierPath()
@@ -52,13 +85,7 @@ struct CursorMotion {
             for i in 0..<28 {
                 let alpha=Double(i+1)/28
                 let t=time-(1-alpha)*0.18
-                let line=NSBezierPath()
-                line.move(to:motion.position(t-0.18/28))
-                line.line(to:motion.position(t))
-                line.lineWidth=1+4*alpha
-                line.lineCapStyle = .round
-                color.withAlphaComponent(0.58*alpha).setStroke()
-                line.stroke()
+                drawTrail(from:motion.position(t-0.18/28),to:motion.position(t),alpha:alpha)
             }
         }
         func circle(_ size:Double)->NSBezierPath {
@@ -150,6 +177,8 @@ struct CursorMotion {
         surface.needsDisplay=true
     }
     func hide() {
+        surface.trail=DragTrail()
+        surface.connection=nil
         panel?.orderOut(nil)
         timer?.invalidate()
         timer=nil
@@ -166,16 +195,26 @@ struct CursorMotion {
         return surface.motion.duration
     }
     func connect(from:CGPoint,to:CGPoint) { surface.connection = (from,to,now) }
+    func beginDrag(at point:CGPoint) {
+        surface.connection=nil
+        surface.motion.reduced=reduce
+        surface.trail.begin(point, at:now)
+    }
+    func endDrag() {
+        surface.trail.end()
+        surface.needsDisplay=true
+    }
     func press() {
         surface.motion.pressed=now
         show(seconds:1.25)
     }
-    func track(to point:CGPoint) {
-        drag(to:point)
+    func track(to point:CGPoint, arriving:Bool=false) {
+        if !arriving || surface.motion.destination != point { drag(to:point) }
         if panel?.isVisible == true { expires=now+1.25 }
         else { show(seconds:1.25) }
     }
     func drag(to point:CGPoint) {
+        surface.trail.append(point, at:now)
         surface.motion.destination=point
         surface.motion.duration=0
         surface.needsDisplay=true

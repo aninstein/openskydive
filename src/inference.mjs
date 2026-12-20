@@ -1,6 +1,6 @@
 // One request at a time. No conversation store, profile or assistant lifecycle.
 import { withModel } from './ollama.mjs'
-import { Bridge } from './bridge.mjs'
+import { Bridge, withTaskIndicator } from './bridge.mjs'
 
 export async function infer({ model, remote }, signal, run) {
   if (remote) {
@@ -14,8 +14,9 @@ export async function infer({ model, remote }, signal, run) {
       await bridge.stop()
     }
   }
-  return withModel(signal, (api) =>
-    run(async (instructions, prompt, format) => {
+  const execute = (active, phase) => withModel(active, async (api) => {
+    await phase?.('analyze')
+    return run(async (instructions, prompt, format) => {
       const res = await api('chat', {
         model,
         format,
@@ -30,6 +31,7 @@ export async function infer({ model, remote }, signal, run) {
       const part = await res.json()
       if (!part.done || part.done_reason === 'length') throw Error('incomplete')
       return part.message.content
-    }),
-  )
+    })
+  })
+  return process.platform === 'darwin' ? withTaskIndicator('model',signal,execute) : execute(signal)
 }

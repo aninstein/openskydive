@@ -1,3 +1,4 @@
+import { mapPage, scrollNodes, readRegions } from './web-map.mjs'
 import { makeWebCursor } from './web-cursor.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
@@ -30,10 +31,11 @@ export class BrowserRun {
   async open(url, mode, signal) {
     this.origin = webURL(url).origin
     this.control = mode === 'control'
-    if (this.control) {
+    if (this.control || !this.headless) {
       this.bridge = this.makeBridge()
       this.bridge.closed.then(() => this.close())
-      await this.bridge.send({op:'webStart', goal:this.origin, mode}, signal)
+      await this.bridge.send(this.control ? {op:'webStart', goal:this.origin, mode} :
+        {op:'indicator',mode:'read'}, signal)
     }
     const { chromium } = await import('playwright-core')
     signal.throwIfAborted()
@@ -65,7 +67,20 @@ export class BrowserRun {
   }
   async read() {
     this.check()
+    const url=this.page.url()
+    this.frame=null
+    await this.scrollTargets?.dispose().catch(()=>{})
+    this.scrollTargets=await this.page.evaluateHandle(scrollNodes)
     const doc = await this.page.evaluate(() => {
+      const box=node=>{
+        const r=node.getBoundingClientRect()
+        return [r.x,r.y,r.width,r.height].map(Math.round)
+      }
+      const visible=node=>{
+        const r=node.getBoundingClientRect()
+        const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+        return !!hit && node.contains(hit)
+      }
       const shown = node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
       const label = node => {
         const copy = node.labels?.[0]?.cloneNode(true)
@@ -75,6 +90,7 @@ export class BrowserRun {
       }
       const controls = Array.from(document.querySelectorAll('input,textarea,select,button,a[href],[role]'))
         .filter(shown).slice(0,120).map(node => ({
+          box:box(node),visible:visible(node),
           role: node.getAttribute('role') || node.tagName.toLowerCase(),
           type: node.type,
           group: node.closest('fieldset')?.querySelector(':scope > legend')?.innerText,
@@ -90,28 +106,60 @@ export class BrowserRun {
         const part = walker.currentNode.textContent.trim()
         if (part && shown(el)) text += part + '\n'
       }
-      return {title:document.title, text, controls}
+      const surfaces=Array.from(document.querySelectorAll('canvas,video,img,svg')).filter(shown)
+        .map(box).filter(([x,y,w,h])=>w>=64 && h>=40 && x+w>0 && y+h>0 && x<innerWidth && y<innerHeight).slice(0,24)
+      return {title:document.title, text, controls,surfaces}
     })
     this.check()
     const safe = (text, n) => {
       for (const value of this.omit) text = text.replaceAll(value,'[已填内容]')
       return clean(text,n)
     }
+    const overview=await mapPage(this.page,doc,safe).catch(()=>({unavailable:true}))
+    this.regions=await this.scrollTargets.evaluate(readRegions)
+    this.check()
+    if (url!==this.page.url()) throw Error('Page changed. Read again.')
     this.frame = randomUUID()
     return { route:'playwright', status:'observed', origin:this.origin, frame:this.frame, untrusted:true,
+      overview:{...overview,regions:this.regions},
       sourceURL:this.origin + new URL(this.page.url()).pathname, title:safe(doc.title,180), excerpt:safe(doc.text,6000),
       controls:doc.controls.filter(c => c.type !== 'password' && c.text && !risky.test(c.text))
-        .map(c=>({role:c.role,text:safe(c.text,100),group:c.group && safe(c.group,100),checked:c.checked})) }
+        .map(({type,...c})=>({...c,text:safe(c.text,100),group:c.group && safe(c.group,100)})) }
   }
   async point(toX,toY,action,signal,speed=1) {
     this.cursor ??= await this.page.evaluateHandle(makeWebCursor)
     const duration=await this.cursor.evaluate((move,params)=>move(params),{toX,toY,action,speed})
     if (duration) await delay(duration,null,{signal})
   }
-  async step({ action = 'read', target, value, frame, role, group }, signal) {
+  async scroll(frame,region,direction,signal) {
+    const before=this.regions.find(r=>r.id===region)
+    if(!before?.at || !before.directions.includes(direction)) throw Error('Choose an available scroll direction and region')
+    const axis=['left','right'].includes(direction)?0:1
+    const delta=Math.round(before.box[axis+2]*0.8)*(['left','up'].includes(direction)?-1:1)
+    const fresh=async()=>{
+      this.check()
+      signal.throwIfAborted()
+      const now=(await this.scrollTargets.evaluate(readRegions)).find(r=>r.id===region)
+      if(frame!==this.frame || JSON.stringify(now)!==JSON.stringify(before)) throw Error('Scroll area changed. Read again.')
+    }
+    await fresh()
+    const permit=await this.bridge.send({op:'webPermit',goal:this.origin,note:'scroll '+direction},signal)
+    await this.point(...before.at,'move',signal,permit?.speed)
+    await this.page.mouse.move(...before.at)
+    await this.bridge.send({op:'webCheck',goal:this.origin},signal)
+    await fresh()
+    this.frame=null
+    await this.page.mouse.wheel(axis===0?delta:0,axis===1?delta:0)
+    await delay(250,null,{signal})
+    const after=(await this.scrollTargets.evaluate(readRegions)).find(r=>r.id===region)
+    const verified=!!after && (after.offset[axis]-before.offset[axis])*delta>0
+    return {...await this.read(),action:'scroll',completed:1,verified,status:verified?'scrolled':'unverified'}
+  }
+  async step({ action = 'read', target, value, frame, role, group, region, direction }, signal) {
     this.check()
     if (action === 'read') return this.read()
     if (!this.control || !this.frame || this.frame !== frame) throw Error('Need control and latest web frame')
+    if (action==='scroll') return this.scroll(frame,region,direction,signal)
     if (!target?.trim() || risky.test(target) || /[\r\n]/.test(target)) throw Error('Choose one non-sensitive label')
     const click = ['click','doubleClick','rightClick'].includes(action)
     if (click ? !roles.includes(role) : !['fill','select'].includes(action) || !value?.trim() || risky.test(value))

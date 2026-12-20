@@ -30,14 +30,14 @@ async function event() {
 }
 try {
   const panel = {
-    x: 600, top: 600, speed: 1, expanded: false, recording: false, review: false,
+    x: 600, top: 600, speed: 1, expanded: false, recording: false, review: true,
     recognitionRate: 2, autoSend: false, hidden: true, ball: false,
   }
-  // No submitted flag. The initial authorization must remain pending throughout.
-  send({ op: 'start', mode: 'guide', goal: '等待确认', panel })
+  // External screenshot sharing still needs consent, even with a connected panel.
+  send({ op: 'start', mode: 'guide', goal: "等待屏幕共享授权", image: true, panel })
   const state = await event()
   assert.equal(state.mode, 'state')
-  assert.equal(state.panel.review, true)
+  assert.equal(state.panel.review, false)
   assert.equal(state.panel.hidden, true)
   assert.equal(state.panel.autoSend, false)
   assert.equal(state.panel.recognitionRate, 2)

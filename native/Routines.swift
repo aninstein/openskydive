@@ -14,6 +14,8 @@ enum Routine: String {
     }
 
     @MainActor func run(_ panel: Controls, name: String = "", browser:String = "default") async throws -> JSON {
+        panel.activityLink?.update(self == .webpage || self == .chinext ? .browser :
+            self == .calculator ? .execute : .open)
         if self == .webpage { return try await openWebPage(name,browser:browser,panel:panel) }
         if self == .calculator { return try await calculateInApp(name,panel:panel) }
         let workspace=NSWorkspace.shared
@@ -30,6 +32,9 @@ enum Routine: String {
             bundle = resolved
         } else {
             bundle = self == .wechat ? ChatAccess.bundle : "com.electron.lark"
+        }
+        if self == .application || self == .wechat {
+            return try await AppNavigation.launch(bundle,name:self == .wechat ? "微信" : name,panel:panel)
         }
         guard let url=workspace.urlForApplication(withBundleIdentifier:bundle),
               Bundle(url:url)?.bundleIdentifier == bundle else { return missing }

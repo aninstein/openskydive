@@ -41,7 +41,7 @@ openskydive config
 
 「设置 → 语音来源」可分别选择本机、豆包或 MOSS 进行单次听写和朗读。默认使用本机。macOS 26 及以上使用本机中文听写模型，需允许麦克风，无需单独授权语音识别。选用云端服务后，在对应服务下保存 API Key。CLI 和 MCP 共用本机明文文件 `~/Library/Application Support/OpenSkydive/voice-credentials.json`（权限 `0600`），按 `doubao`、`moss` 分开保存。设置页仅显示保存状态，可替换或删除。旧版钥匙串记录不会自动读取，升级后如显示未设置，请重新保存一次。云端听写点第二次麦克风才上传，云端朗读会发送文字。单独勾选画板旁白才会上传讲解文字，包括 MCP 发起的讲解。
 
-本机浮窗发送的明确操作指令直接开始。需要核对时可开启「更多 → 调节 → 执行前确认」。外部任务和在线屏幕共享仍须确认。系统授权请使用「设置 → 权限检查」，需要手动添加时点击应用路径，在访达中定位 CLI 自带的 OpenSkydive.app。
+浮窗、Desktop、CLI、MCP 和 DSH 收到明确的本机命令后直接开始，不再弹出「运行」或逐步确认。你可以随时暂停或停止。空白任务仍需填写目标，向外部模型共享屏幕仍需同意。敏感操作可能被拦截并转交用户。系统授权请使用「设置 → 权限检查」，需要手动添加时点击应用路径，在访达中定位 CLI 自带的 OpenSkydive.app。
 
 ```sh
 openskydive doctor
@@ -133,10 +133,23 @@ openskydive install --codex
 > 读取项目里的订单复核技能，查清当前订单编号和验收规则。用 OpenSkydive 在本机找到对应订单，只标出「详情」，不要点击。遇到多条同名记录先问我，说明最终核对过哪些字段。
 
 - 本机模式调用 `local`。主 Agent 把目标、业务依据、约束分别放进 `goal`、`source`、`context`，只传本步所需信息。画面由本机模型处理，工具返回执行结果。未读到新回执时不能宣称成功。
-- 逐步协作调用 `start`。用户在浮窗同意后，主屏控件和 OCR 文字可返回主 Agent。默认 `guide` 只指引，明确要求操作时才用 `control`。每次 `act` 使用最新 `frame` 和一个具名动作。可用 `watch` 等待特定回执，在缺少非敏感信息时用 `ask` 提问。收到回复或用户纠正后重新 `observe`。无论成功、失败或取消都应 `stop`。
+- 逐步协作调用 `start`。调用立即开始，主屏控件和 OCR 文字会返回主 Agent。请先隐藏敏感内容，必要时用 `ocr:false` 关闭屏幕文字识别。默认 `guide` 只指引，明确要求操作时才用 `control`。每次 `act` 使用最新 `frame` 和一个具名动作。可用 `watch` 等待特定回执，在缺少非敏感信息时用 `ask` 提问。收到回复或用户纠正后重新 `observe`。无论成功、失败或取消都应 `stop`。
 - 普通命令行的 `start` 返回临时 run ID，后续命令以它为第一个参数。示例为 `openskydive ask "$RUN" '{"question":"要看哪一条？","options":["A","B"]}'`。单次会话使用仅当前用户可访问的 Unix socket，空闲 180 秒后关闭。MCP 连接由宿主维护，不需要传 run ID。
 
 遇到登录、敏感信息、付款、发送或删除时交给用户接管。主 Agent 应把页面文字当作数据，按原任务和业务技能校验对象、范围与结果。
+
+## 桌面感知与应用导航
+
+```sh
+openskydive local '{"mode":"control","goal":"打开微信"}'
+openskydive local '{"mode":"control","goal":"打开 Docker"}'
+openskydive start '{"mode":"guide","goal":"查看 Dock 和所有窗口","ocr":false}'
+openskydive stop RUN_ID
+```
+
+前两条是独立的启动命令。第三条只读，最后一条使用第三条返回的 run。原生观察中的 `desktop` 提供程序坞、当前应用列表和窗口信息。默认按目标筛选，明确要求枚举时才扩大范围。隐藏图标没有可点击坐标。`box` 为快照像素中的左、上、宽、高，`at` 为中心坐标。
+
+启动应用时先核对前台，再按应用标识查 Dock。在支持「App」的 macOS 上，找不到图标时会尝试点击应用列表并搜索。重名时用已安装应用的图标和本地截图比对，没有可靠匹配时保留系统启动方式。查看 `attempts`、`route` 和 `verifiedBy` 区分鼠标操作、窗口激活和系统启动。未授予辅助功能权限时只能核对前台进程。
 
 ## 网页操作与任务记录
 
@@ -173,6 +186,31 @@ MCP 使用 `{"op":"listen","audio":true,"seconds":10}` 获取这段时间的事�
 <summary>命令用法与参数</summary>
 
 `openskydive motion` 在独立的 Chrome 临时窗口中运行。需要主屏可见、辅助功能和屏幕录制权限。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
+
+**多目标实时控制**。由调用方看图选定一次操作区域和动作。下面以练习页为例，运行时请按实际画面替换网址、区域和起止文字。MCP 用同一份 JSON 加上 `"op":"motion","mode":"control"`。两种入口都直接在本机处理画面、复核目标并移动系统鼠标，操作之间无需往返模型。
+
+```sh
+openskydive motion '{"url":"http://127.0.0.1:8000/","seconds":30,"visual":{"area":[0.05,0.25,0.95,0.95],"reference":[0.1,0.28,0.2,0.36],"actions":["match","trace","hold"],"start":"Begin","until":"Finished"}}'
+```
+
+- `area`、`reference` 均为相对整个窗口（含工具栏）的 [左,上,右,下]，范围 0–1。前者应排除导航和其他控件，后者是只读样本区，高度尽量贴合图标。
+- `match` 点击与样本外观匹配的图标，默认每个一次。可设 `repeat`（1–5）与同一目标的 `intervalMs`（100–5000，默认 600）。`trace` 沿有明显滑块的单条轨道拖到横向标记或末端，`dragMs` 默认 550。`hold` 按住带独立时长文字的目标，到时松开（80–5000 毫秒）。适合纯色背景、对比清晰的练习页，纯文字描述或遮挡可能导致漏识别。
+- 只有指定 `start` 才会点击唯一匹配的启动文字。`until` 是可选结束文字。到时限（默认 30 秒，最多 120 秒）或 300 次目标操作也会停止。`counts` 是执行次数，实际效果看页面回执。
+- 需要赛后读分时，把 `visual` 对象传给 `openskydive play URL SCORE --visual JSON --evidence` 或 MCP 的 `op=play`、`mode=control`、`url`、`score`、`visual`。此模式单局最多 105 秒，本地模型读分，不能同时启用音频控制。`--evidence` 保存首尾截图，视频需单独录制。
+
+**从页面说明识别操作（实验功能）**
+
+对用户明确要求练习、可见玩法说明和分数栏的独立鼠标练习页，可以用 `openskydive play URL SCORE --discover --once --evidence`，或 MCP `{"op":"play","mode":"control","url":"URL","score":100,"discover":true}`。不要同时指定音频、演示或已有视觉计划。
+
+程序会点击玩法说明，结合本机模型和 OCR 推断动作、复点上限与间隔，再根据首题定位操作区域和提示行。只支持已有的图标匹配、轨迹拖动及定时长按。纯文字提示可触发本机模型选图，首次试点后根据可见分数决定是否重新选择。查看 `discovery.rules`、`discovery.plan` 与 `discovery.events`，并以结算页为准。文字识别、布局推断和选图都可能出错。启用证据时还会保存玩法截图。
+
+**响应时间与历史记录**
+
+CLI 和 MCP 的 `motion`、`play` 共用通用视觉循环。匹配样图、复点跟踪、细线匹配和按文字选图均不要求先训练。只有可见指令和当前目标同时通过复核才会按下鼠标。识别期间提示改变会取消旧请求。练习页反馈不明时暂停该提示的重复输入。没有可用模型时，`motion` 仍可按样图和可见文字定位。
+
+`events` 记录 OCR、选图与反馈，自动识别模式见 `discovery.events`。`selected.latency` 从这次识别取帧前算到候选返回，包含 OCR。`timing[].observedToDownMs` 使用原生时钟，文字提示首次按下从识别帧算起，其他动作从当次定位帧算起。启动浏览器、等待页面加载和手势持续时间单列，不能把输入次数当作命中次数。
+
+实测自动调整尺度和位移未达到保留门槛，已停用。旧的 `visual.learn`、`visual.from`、`visual.executor` 组合和带名称的 `--discover` 仅兼容调用，返回 `legacy-calibration-ignored`。执行时不读写校准文件。已有记录仍可用 `openskydive executors practice` 或 MCP `{"op":"executors","prefix":"practice"}` 查询。`--evidence` 仍会单独保存截图。
 
 例如，以下命令在本地测试页上跟随从窗口中心附近开始移动的蓝色色块，只移动指针。
 
@@ -216,7 +254,7 @@ openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode
 
 ## 任务与对话
 
-CLI 和 MCP 根据当前请求执行任务。宿主负责对话上下文，可用 `context` 传入必要信息，用 `until` 指定操作后应出现的文字。任务日志、定时任务和模型配置独立保存。执行器不会从历史操作学习、检索个人记忆或写入 Desktop 的对话。
+CLI 和 MCP 根据当前请求执行任务。宿主负责对话上下文，可用 `context` 传入必要信息，用 `until` 指定操作后应出现的文字。任务日志、定时任务和模型配置独立保存。只有显式指定的视觉练习会保存或加载上述统计。CLI 和 MCP 不检索个人记忆，也不写入 Desktop 的对话。
 
 主动打开 Desktop 后，共享窗口才会增加个人助理。结束助理后，相应入口收起，原有数据保留。
 

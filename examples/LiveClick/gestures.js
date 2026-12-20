@@ -96,6 +96,40 @@ function placeGesture(root) {
   root.style.top = y + 'px'
 }
 
+// Some mouse releases dispatch lostpointercapture just before pointerup.
+// A loss alone never earns points. Accept only a real, matching release,
+// including one retargeted outside the handle, and otherwise cancel promptly.
+function watchRelease(pad, current, release, cancel) {
+  let pending
+  const clear = () => {
+    clearTimeout(pending)
+    pending = undefined
+  }
+  function up(event) {
+    if (event.pointerId !== current() || event.button !== 0) return
+    clear()
+    release(event)
+  }
+  function interrupted(event) {
+    if (event.pointerId !== current()) return
+    clear()
+    cancel()
+  }
+  pad.onlostpointercapture = (event) => {
+    if (event.pointerId !== current()) return
+    if (event.pointerType !== 'mouse' || event.buttons !== 0) return interrupted(event)
+    if (pending === undefined) pending = setTimeout(() => interrupted(event), 50)
+  }
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', interrupted, true)
+  return () => {
+    clear()
+    pad.onlostpointercapture = null
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', interrupted, true)
+  }
+}
+
 function mountGesture(q, deadline, award) {
   const root = $('gesture')
   const hold = q.kind === 'hold'
@@ -274,17 +308,13 @@ function mountGesture(q, deadline, award) {
     for (const sample of event.getCoalescedEvents?.() || []) move(sample)
     move(event)
   }
-  pad.onpointerup = (event) => {
-    if (event.pointerId !== id) return
+  const interrupt = () => finish('cancelled')
+  const unwatch = watchRelease(pad, () => id, (event) => {
     if (event.timeStamp >= deadline) return finish('cancelled')
     if (hold) updateTime(event.timeStamp)
     move(event)
     finish('released')
-  }
-  pad.onlostpointercapture = pad.onpointercancel = (event) => {
-    if (id === event.pointerId) finish('cancelled')
-  }
-  const interrupt = () => finish('cancelled')
+  }, interrupt)
   window.addEventListener('blur', interrupt)
   return {
     tick(now) {
@@ -302,6 +332,7 @@ function mountGesture(q, deadline, award) {
       if (!hold) drawRail()
     },
     destroy() {
+      unwatch()
       window.removeEventListener('blur', interrupt)
       interrupt()
     },

@@ -84,7 +84,8 @@
   },
   "dependencies": {
     "croner": "10.0.1",
-    "playwright-core": "1.66.1"
+    "playwright-core": "1.66.1",
+    "pngjs": "7.0.0"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

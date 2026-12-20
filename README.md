@@ -95,6 +95,8 @@ openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索�
 
 本机 Qwen3-VL 4B 选择操作策略，控制器根据截图识别目标、轨道和圆环，通过 macOS 鼠标事件执行。该控制器仅用于评测，未随 MCP 服务和 CLI 发布。动图节选自同一局的第 6 至 14 秒。
 
+当前源码提供通用的[实时视觉控制](docs/cli.md#原生实时运动控制)，可通过 CLI 和 MCP 调用。上面的分数属于早期评测。
+
 ## 从 git clone 到 Erupt 后台填表
 
 本机 Qwen3‑VL 4B 在终端克隆 Erupt，在 IntelliJ IDEA 里点击构建，等 48 个 Maven 模块打包成功后部署容器。它在 Docker 点开容器确认状态为 `Running`，随后注册并登录 Erupt，在「系统管理 → 数据字典」里新增「配送方式」，保存并刷新核对。

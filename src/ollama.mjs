@@ -22,7 +22,7 @@ const cache = existsSync(join(previous, 'ollama-' + version, 'ollama'))
   ? previous : join(homedir(), 'Library/Caches/dsh-openskydive')
 export const directory = join(bundled && existsSync(join(resources,'ollama-'+version)) ? resources : cache, 'ollama-' + version)
 const binary = join(directory, 'ollama')
-const modelDir = join(cache, 'models')
+export const modelDir = join(cache, 'models')
 export const model = defaultModel // Reproducible Orbit Lab demo.
 export function ready(id = selectedModel()) {
   checkModel(id)
@@ -49,7 +49,7 @@ async function install(signal) {
   }
 }
 
-async function freePort() {
+export async function freePort() {
   const server = createServer()
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   const { port } = server.address()

@@ -5,6 +5,21 @@ import Security
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
     let page=CGRect(x:0,y:0,width:1280,height:800)
+    let path = try MotionSession.gesturePath([[0.25, 0.5], [0.75, 0.75]], in: page)
+    guard path == [CGPoint(x: 320, y: 400), CGPoint(x: 960, y: 600)]
+    else { throw Failure("motion coordinate scaling") }
+    var trail = DragTrail()
+    trail.begin(.zero,at:1)
+    trail.append(path[0],at:1.1)
+    trail.append(path[1],at:1.2)
+    trail.end()
+    trail.append(.zero,at:1.3)
+    guard trail.samples.map({ $0.point }) == path else { throw Failure("drag tail lifetime") }
+    for invalid: [[Double]] in [[], [[0.5]], [[0.5,0.6],[1,0.7]], [[0.1,0.02]], [[0,0.6]],
+                               Array(repeating: [0.5,0.5], count: 129)] {
+        guard (try? MotionSession.gesturePath(invalid, in: page)) == nil
+        else { throw Failure("motion path must be validated before press") }
+    }
     for height:CGFloat in [600,800,1080,1440] {
         let area=NSRect(x:-1700,y:45,width:1200,height:height)
         for size in ["small","medium","large"] {
@@ -22,6 +37,20 @@ import Security
                   !cue.bubble.intersects(obstacle), cue.path(for:tool).isEmpty == (tool == .pointer)
             else {throw Failure("annotation layout")}
         }
+    }
+    for (raw,expected) in [(#"{"op":"start","goal":"test","mode":"control"}"#,true),
+                           (#"{"op":"start","local":true,"goal":""}"#,false),
+                           (#"{"op":"start","goal":"test","mode":"guide"}"#,true),
+                           (#"{"op":"start","goal":"test","local":true,"image":true}"#,true),
+                           (#"{"op":"start","goal":"inspect desktop","submitted":false,"panel":{"x":300,"top":300,"review":true,"recording":false,"expanded":false,"speed":1}}"#,true),
+                           (#"{"op":"webStart"}"#,true),
+                           (#"{"op":"routine","routine":"application"}"#,true),
+                           (#"{"op":"routine","routine":"document"}"#,true),
+                           (#"{"op":"chatAccess"}"#,false),
+                           (#"{"op":"start","goal":"test","image":true}"#,false)] {
+        let request = try JSONDecoder().decode(Request.self,from:Data(raw.utf8))
+        guard Service.immediate(request) == expected
+        else {throw Failure("direct launch policy")}
     }
     try testOnlineAndVoice()
     try testSpeechConfig()
@@ -94,6 +123,25 @@ import Security
     }
     let click = try JSONDecoder().decode(Action.self, from: Data(#"{"kind":"click","x":0,"y":0}"#.utf8))
     try click.validate(screen, control: true)
+    let radio = ElementSnapshot(role:"AXRadioButton",name:"效果",frame:[440,264,256,44],enabled:true,pid:1)
+    var label = ElementSnapshot(role:"AXStaticText",name:"效果",frame:[506,276,32,20],enabled:true,pid:1)
+    guard label.repeatsLabel(of:radio), !label.repeatsLabel(of:nil), !radio.repeatsLabel(of:radio)
+    else { throw Failure("AX child label identity") }
+    label.frame[1] += 100
+    guard !label.repeatsLabel(of:radio) else { throw Failure("independent labels must survive") }
+    for name in ["删除","撤销授权","允许","确认付款","发送消息","Delete","Transfer","Pay now","Send","Approve"] {
+        guard ActionReview.requiresTakeover(click,labels:[name],bundle:nil) else {throw Failure("missing review for "+name)}
+    }
+    guard !ActionReview.requiresTakeover(click,labels:["开发者"],bundle:"com.1password.1password"),
+          !ActionReview.requiresTakeover(click,labels:["效果"],bundle:nil),
+          !ActionReview.requiresTakeover(click,labels:[],bundle:nil) else {throw Failure("click review policy")}
+    for (raw,expected) in [(#"{"kind":"key","key":"enter"}"#,true),
+                           (#"{"kind":"key","key":",","modifiers":["cmd"]}"#,false),
+                           (#"{"kind":"type","text":"hello"}"#,false),
+                           (#"{"kind":"scroll","x":0,"y":0,"dy":100}"#,false)] {
+        let action = try JSONDecoder().decode(Action.self,from:Data(raw.utf8))
+        guard ActionReview.requiresTakeover(action,labels:[],bundle:nil) == expected else {throw Failure("key review policy")}
+    }
     if (try? click.validate(screen, control: false)) != nil { throw Failure("guide allowed input") }
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: screen.width, pixelsHigh: screen.height,
                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -126,15 +174,50 @@ import Security
           more.item(withTitle:"打开屏幕画板")?.action != nil,
           more.item(withTitle:"调节")?.submenu?.item(withTitle:"操作速度")?.submenu != nil
     else {throw Failure("missing floating commands")}
+    let resident = home.panel.windowNumber
+    var stopped = false
+    let restingCenter = home.panel.frame.minX + home.logo.frame.midX
+    for stage in [TaskPhase.model,.analyze,.learn,.execute,.wait,.drag,.review] {
+        home.presentActivity(stage,title:"OpenSkydive MCP",note:stage.label,stop:{stopped = true})
+        guard home.panel.frame.minX + home.logo.frame.midX == restingCenter,
+              home.panel.windowNumber == resident, home.animatingLogo == !stage.waiting,
+              home.glowBusy == !stage.waiting, home.hasTaskActivity, !home.status.isHidden,
+              home.status.stringValue == stage.label, !home.stop.isHidden else {throw Failure("resident task feedback")}
+    }
+    home.stopNow()
+    home.presentActivity(nil)
+    guard stopped, !home.hasTaskActivity, !home.glowBusy, !home.animatingLogo, home.panel.frame == compact
+        else { throw Failure("resident restore") }
+    home.toggleBall()
+    let collapsed = home.panel.frame
+    home.presentActivity(.analyze,title:"OpenSkydive Desktop",note:TaskPhase.analyze.label)
+    guard home.panel.frame.minX + home.logo.frame.midX == collapsed.midX,
+          home.headline.frame.maxX < home.logo.frame.minX else {throw Failure("ball jumped near right edge")}
+    home.presentActivity(nil)
+    guard home.panel.frame == collapsed else {throw Failure("collapsed anchor changed")}
+    home.toggleBall()
+    home.setIdle("执行任务",detail:"规划中",busy:true)
+    guard home.animatingLogo,home.glowBusy else {throw Failure("active home task")}
+    home.suspendedFeedback=true
+    guard !home.glowBusy else {throw Failure("duplicate glow")}
+    home.suspendedFeedback=false
+    home.setIdle("",detail:"")
+    home.notice("")
+    let strip = Controls(goal:"",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    strip.beginStrip("OpenSkydive",note:"实时控制")
+    guard strip.animatingLogo,strip.glowBusy,!strip.status.isHidden,!strip.stop.isHidden,
+          strip.composer.isHidden,strip.primary.isHidden else {throw Failure("running task strip")}
+    strip.finishStrip()
+    guard !strip.animatingLogo,!strip.glowBusy,strip.stop.isHidden else {throw Failure("ended task strip")}
     home.boardPreparing=true
-    guard home.animatingLogo,!home.glowBusy else {throw Failure("board planning feedback")}
+    guard home.animatingLogo,home.glowBusy else {throw Failure("board planning feedback")}
     home.boardState("正在准备",active:true,activity:.preparing)
     home.boardPreparing=false
-    guard home.animatingLogo,!home.glowBusy else {throw Failure("voice synthesis feedback")}
+    guard home.animatingLogo,home.glowBusy else {throw Failure("voice synthesis feedback")}
     home.boardState("正在讲解",active:true,activity:.playing)
     guard home.animatingLogo,home.glowBusy,home.stop.isHidden else {throw Failure("board playback feedback")}
     home.logo.performClick(nil)
-    guard home.ball,home.animatingLogo,home.glowBusy else {throw Failure("board ball motion")}
+    guard home.ball,home.animatingLogo,home.glowBusy,!home.status.isHidden,home.panel.frame.width > 50 else {throw Failure("board ball motion")}
     home.logo.performClick(nil)
     home.boardState("画板已开启",active:true)
     guard !home.animatingLogo,!home.glowBusy else {throw Failure("passive board feedback")}
@@ -193,7 +276,7 @@ import Security
     guard home.submitting != nil,home.expanded else {throw Failure("must wait for receipt")}
     home.acknowledge()
     guard sent == ["第一行\n第二行"],home.composer.value.isEmpty,home.page == nil,
-          home.card == nil,home.animatingLogo,home.panel.frame.height == 100,!home.stop.isHidden else {throw Failure("send")}
+          home.card == nil,home.animatingLogo,home.panel.frame.height == 54,!home.status.isHidden,!home.stop.isHidden else {throw Failure("send")}
     home.setIdle("",detail:"",preview:"完成")
     guard !home.animatingLogo,home.stop.isHidden else {throw Failure("result")}
     home.transcription(prefix:"搜索",text:"官方文档",final:true)
@@ -215,8 +298,8 @@ import Security
               payload["op"] as? String == "floatTask" else {throw Failure("CLI task")}
     }
     let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
-    guard submitted.approved, !submitted.started, submitted.review.state == .off, submitted.task.isHidden,
-          submitted.stop.isHidden, submitted.primary.toolTip=="运行" else {throw Failure("countdown")}
+    guard submitted.approved, !submitted.started, submitted.task.isHidden,
+          submitted.stop.isHidden, submitted.primary.toolTip=="开始" else {throw Failure("idle composer")}
     submitted.boardState("播放中",active:true,activity:.playing)
     guard submitted.animatingLogo,submitted.glowBusy else {throw Failure("live board playback")}
     submitted.boardState("",active:false)
@@ -224,7 +307,7 @@ import Security
     submitted.setRecording(true)
     guard submitted.speak.contentTintColor == .systemRed, submitted.speak.toolTip=="停止收音",
           !submitted.started, submitted.stop.isHidden else {throw Failure("microphone state")}
-    submitted.primary.performClick(nil)
+    submitted.startRunning()
     let running=submitted.panel.frame
     guard submitted.started, submitted.animatingLogo, !submitted.paused, !submitted.stop.isHidden,
           submitted.primary.toolTip=="暂停", submitted.stop.toolTip=="停止任务",
@@ -279,9 +362,15 @@ import Security
     submitted.onEnd={ended=true}
     submitted.stop.performClick(nil)
     guard ended else {throw Failure("stop control")}
-    let bar = Controls(goal: "标出保存按钮", control: true, image: true, local: true, screen: NSScreen.screens.first!, visible: false)
+    let directPanel = Controls(goal:"切换标签",control:true,image:false,local:false,
+                               screen:NSScreen.screens.first!,visible:false,submitted:true)
+    directPanel.startRunning()
+    guard directPanel.approved, directPanel.started, directPanel.page == nil,
+          !directPanel.stop.isHidden, directPanel.primary.toolTip == "暂停"
+    else {throw Failure("direct task must be running with pause and stop")}
+    let bar = Controls(goal: "标出保存按钮", control: true, image: true, local: true, screen: NSScreen.screens.first!, visible: false, submitted:false)
     guard bar.page == .launch, bar.panel.frame.height > 104, !bar.task.isHidden,
-          !bar.approved, bar.review.state == .on else { throw Failure("Unexpected panel: \(bar.panel.frame)") }
+          !bar.approved else { throw Failure("Unexpected panel: \(bar.panel.frame)") }
     bar.toggle()
     guard bar.approved else { throw Failure("panel consent failed") }
     bar.toggle()

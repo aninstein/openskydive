@@ -77,15 +77,20 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         let op: String
         let pid: Int32?
         let x, y: Double?
-        let frame: Int?
+        let frame, durationMs: Int?
+        let points: [[Double]]?
         let click: Bool?
         let pageDown: Bool?
-        let sampleIdle, demo, trail: Bool?
-        let note, label: String?
+        let sampleIdle, demo, trail, flight: Bool?
+        let note, label, entry: String?
         let revision: Int?
     }
     weak var sharedPanel: Controls?
     private var presentation: Controls?
+    private var tracking = false
+    private var inputs = 0
+    private var following = false
+    private var lastInputPhase:Double?
     private var previousClick: CGPoint?
     private var clicks = 0
     private var lease: Int32 = -1
@@ -134,10 +139,46 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         }
     }
 
-    private func begin(_ pid: pid_t) async throws -> JSON {
+    private func prepare(_ demo:Bool, entry:String?) throws {
+        guard presentation == nil, !sharedLease, let screen=NSScreen.screens.first else {
+            throw Failure("Motion already active")
+        }
+        try acquire()
+        let bar = Controls(goal:"实时视觉",control:true,image:true,local:true,screen:screen,submitted:true)
+        presentation = bar
+        let shared = bar.shareActivity(.browser,entry:entry)
+        if !shared { bar.attachFeedback() }
+        // The native timeline cannot resume a stale gesture after takeover.
+        bar.onPause = { terminateHelper() }
+        bar.onEnd = { terminateHelper() }
+        if demo {
+            bar.demoPanel()
+        } else {
+            tracking = true
+            if shared { return }
+            let name = entry == "mcp" ? "OpenSkydive MCP" : entry == "cli" ? "OpenSkydive CLI" : "OpenSkydive"
+            bar.beginStrip(name + " · 实时控制",note:"正在打开浏览器…")
+        }
+        if !shared { bar.serveStandalone(showTask:true) }
+    }
+
+    private func progress(_ name:String) {
+        guard tracking else {return}
+        following = false
+        inputs += 1
+        lastInputPhase = now
+        let phase:TaskPhase = name.hasPrefix("长按") ? .hold : name.hasPrefix("沿轨迹") ? .drag :
+            name.hasPrefix("滚动") ? .scroll : .click
+        presentation?.activityLink?.update(phase,count:inputs)
+        presentation?.show("\(name)  ·  第 \(inputs) 次操作")
+    }
+
+    private func acquire() throws {
         guard window == nil, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess()
         else { throw Failure("Motion requires screen recording and accessibility access") }
-        if !sharedLease {
+        guard CGSessionCopyCurrentDictionary().flatMap({ $0 as? [String: Any] })?["CGSSessionScreenIsLocked"] as? Bool != true
+        else { throw Failure("Mac 已锁屏，实时控制已停止。请在本机解锁后重试。") }
+        if !sharedLease && lease < 0 {
             let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
                 "Library/Application Support/dsh-openskydive")
             try FileManager.default.createDirectory(
@@ -145,6 +186,10 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
             guard lease >= 0, flock(lease, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Desktop busy") }
         }
+    }
+
+    private func begin(_ pid: pid_t) async throws -> JSON {
+        try acquire()
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         let candidates = content.windows.filter {
             $0.owningApplication?.processID == pid && $0.owningApplication?.bundleIdentifier == "com.google.Chrome"
@@ -236,19 +281,110 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         throw Failure("Motion window changed")
     }
 
-    func handle(_ req: Message) async throws -> JSON {
-        if req.op == "init", let pid = req.pid {
-            let response = try await begin(pid)
-            if req.demo == true, !sharedLease, let screen = NSScreen.screens.first {
-                let bar = Controls(goal:"实时演示",control:true,image:true,local:true,screen:screen,submitted:true)
-                presentation = bar
-                bar.onEnd = { [weak self] in self?.cancelled = true }
-                bar.demoPanel()
-                bar.learn("阅读当前页面，识别规则和目标 · 可点击或语音教学")
+    static func gesturePath(_ points: [[Double]], in frame: CGRect) throws -> [CGPoint] {
+        guard (1...128).contains(points.count) else { throw Failure("Invalid motion path length") }
+        let path = try points.map { pair -> CGPoint in
+            guard pair.count == 2, pair.allSatisfy({ (0.0..<1).contains($0) })
+            else { throw Failure("Invalid motion path") }
+            let point = CGPoint(x: frame.minX + pair[0] * frame.width,
+                                y: frame.minY + pair[1] * frame.height)
+            guard frame.insetBy(dx: 8, dy: 8).contains(point), point.y > frame.minY + 100
+            else { throw Failure("Outside the content region") }
+            return point
+        }
+        return path
+    }
+
+    private func approach(_ point: CGPoint, in win: SCWindow) async throws {
+        // Reuse the original curved flight for discrete visual actions.
+        // Never hold up continuous tracking or consume the freshness budget.
+        guard frames.age(captured) < 30 else { return }
+        let flight = cursor.fly(to:point, speed:0.065)
+        if flight > 0 {
+            try await Task.sleep(for:.seconds(flight))
+            try check(win, at:point)
+        }
+    }
+
+    // One fresh frame authorizes one bounded gesture. Keep the release guard
+    // active across suspension, including focus changes and cancellation.
+    private func gesture(_ req: Message, _ win: SCWindow) async throws -> JSON {
+        guard let points = req.points,
+            let ms = req.durationMs, (80...5000).contains(ms), req.frame == seq, seq > 0,
+            now - started + Double(ms) / 1000 < 121, now - lastClick >= 0.075,
+            presentation?.teaching == nil, sharedPanel?.teaching == nil, dragging == nil
+        else { throw Failure("Invalid motion gesture") }
+        let path = try Self.gesturePath(points, in: win.frame)
+        let first = path[0]
+        for p in path { presentation?.moveAside(p) }
+        try check(win, at: first)
+        try await approach(first, in:win)
+        guard frames.age(captured) < 100 else { throw Failure("Expired motion frame") }
+        captured = -Double.infinity
+        mouse(.mouseMoved, first)
+        cursor.track(to:first, arriving:true)
+        dragging = first
+        mouse(.leftMouseDown, first)
+        previousClick = nil
+        if path.count > 1 { cursor.beginDrag(at:first) }
+        let start = now
+        progress(path.count > 1 ? "沿轨迹拖动" : "长按 " + String(format:"%g",Double(ms)/1000) + " 秒")
+        defer {
+            mouse(.leftMouseUp, dragging ?? first)
+            if path.count > 1 { cursor.endDrag() }
+            dragging = nil
+            lastClick = now
+        }
+        cursor.press()
+        let steps = Int(ceil(Double(ms) / 16))
+        for index in 1...steps {
+            let due = start + Double(ms * index) / Double(steps) / 1000
+            try await Task.sleep(for: .seconds(max(0, due - now)))
+            let position = Double(index * (path.count - 1)) / Double(steps)
+            let a = path[Int(position)], b = path[Int(ceil(position))]
+            let fraction = position - floor(position)
+            let point = CGPoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction)
+            try check(win, at: point)
+            guard now - due < 0.1 else { throw Failure("Motion gesture stalled") }
+            if path.count > 1 {
+                dragging = point
+                mouse(.leftMouseDragged, point)
+                cursor.track(to: point)
             }
+        }
+        return ["performed": true, "downMs": start * 1000]
+    }
+
+    func handle(_ req: Message) async throws -> JSON {
+        if req.op == "prepare" {
+            try prepare(req.demo == true, entry:req.entry)
+            return ["visible":presentation?.activityLink != nil || presentation?.panel.isVisible == true]
+        }
+        if req.op == "phase", let phase = TaskPhase(rawValue:req.note ?? ""), let presentation {
+            lastInputPhase = nil
+            presentation.reportPhase(phase)
+            return [:]
+        }
+        if req.op == "init", let pid = req.pid {
+            if !sharedLease && presentation == nil { try prepare(req.demo == true, entry:req.entry) }
+            presentation?.activityLink?.update(.analyze)
+            let response = try await begin(pid)
+            if req.demo == true { presentation?.learn("阅读当前页面，识别规则和目标 · 可点击或语音教学") }
+            else { presentation?.show("正在识别画面…") }
             return response
         }
-        if let bar = presentation, let win = window {
+        if req.op == "review", !sharedLease {
+            lastInputPhase = nil
+            presentation?.reportPhase(.review)
+            return [:]
+        }
+        if req.op == "finish", !sharedLease {
+            presentation?.finishStrip()
+            cursor.hide()
+            cancelled = true
+            return tracking ? ["inputs":inputs] : [:]
+        }
+        if !tracking, let bar = presentation, let win = window {
             try check(win)
             if req.op == "lesson" {
                 if let note = req.note { bar.learn(note) }
@@ -268,28 +404,37 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                 }
                 return [:]
             }
-            if req.op == "labels" {
-                let cfg = SCStreamConfiguration()
-                cfg.width = Int(win.frame.width * 2)
-                cfg.height = Int(win.frame.height * 2)
-                cfg.showsCursor = false
-                cfg.ignoreShadowsSingleWindow = true
-                let img = try await SCScreenshotManager.captureImage(
-                    contentFilter:SCContentFilter(desktopIndependentWindow:win),configuration:cfg)
-                try check(win)
-                let display = Display(CGMainDisplayID())
-                return ["labels":try display.recognize(img),"width":display.width,"height":display.height]
-            }
+        }
+        if req.op == "labels", let win = window {
+            try check(win)
+            let cfg = SCStreamConfiguration()
+            cfg.width = Int(win.frame.width * 2)
+            cfg.height = Int(win.frame.height * 2)
+            cfg.showsCursor = false
+            cfg.ignoreShadowsSingleWindow = true
+            let img = try await SCScreenshotManager.captureImage(
+                contentFilter:SCContentFilter(desktopIndependentWindow:win),configuration:cfg)
+            try check(win)
+            let display = Display(CGMainDisplayID())
+            return ["labels":try display.recognize(img),"width":display.width,"height":display.height]
         }
 
+        if req.op == "gesture", let win = window {
+            return try await gesture(req, win)
+        }
         if req.op == "snapshot", let win = window, let (rgb, _) = frames.take(readOnly: true) {
             try check(win)
             // Read-only output for post-run review, never an input token.
-            return ["rgb": rgb.base64EncodedString()]
+            if tracking && (req.note == "recognize" || lastInputPhase.map({now - $0 > 0.65}) == true) {
+                lastInputPhase = nil
+                presentation?.reportPhase(.recognize)
+            }
+            return ["rgb": rgb.base64EncodedString(), "observedMs": now * 1000]
         }
         guard let win = window, req.op == "step", req.frame == seq, !cancelled, now - started < 121
         else { throw Failure("Expired motion request or user takeover") }
         var clicked = false
+        var downMs = 0.0
         if let x = req.x, let y = req.y, frames.age(captured) < 100 {
             guard seq > 0, (0.0..<1).contains(x), (0.0..<1).contains(y)
             else { throw Failure("Expired motion frame") }
@@ -299,20 +444,33 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             guard presentation?.teaching == nil, sharedPanel?.teaching == nil else { throw Failure("Learning not finished") }
             presentation?.moveAside(p)
             try check(win, at: p)
+            let flight = req.flight == true && req.click == true
+            if flight {
+                try await approach(p, in:win)
+                guard frames.age(captured) < 100 else { throw Failure("Expired motion frame") }
+            }
             mouse(.mouseMoved, p)
-            cursor.track(to: p)
+            cursor.track(to:p, arriving:flight)
+            if tracking && !following && req.click != true {
+                following = true
+                lastInputPhase = nil
+                presentation?.reportPhase(.track)
+            }
             if req.pageDown == true, req.click != true, frames.age(captured) < 100 {
                 let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                     wheel1: -Int32(win.frame.height * 0.45), wheel2: 0, wheel3: 0)
                 event?.setIntegerValueField(.eventSourceUserData, value: eventTag)
                 event?.post(tap: .cghidEventTap)
+                progress("滚动画面")
             } else if req.click == true, frames.age(captured) < 100 {
                 guard now - lastClick >= 0.075 else { throw Failure("Unsafe click timing") }
+                downMs = now * 1000
                 mouse(.leftMouseDown, p)
                 mouse(.leftMouseUp, p)
                 lastClick = now
                 cursor.press()
                 clicked = true
+                progress("点击目标")
                 if req.trail == true, let bar = presentation {
                     if let previousClick { cursor.connect(from:previousClick,to:p) }
                     previousClick = p
@@ -329,7 +487,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                 seq += 1
                 return [
                     "frame": seq, "time": time * 1000, "age": frames.age(time), "rgb": rgb.base64EncodedString(),
-                    "clicked": clicked,
+                    "clicked": clicked, "downMs": downMs,
                 ]
             }
             if refresh {

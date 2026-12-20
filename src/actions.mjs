@@ -7,7 +7,7 @@ export const actionSchema = {
     kind: { type: 'string', enum: kinds },
     tool: {type:'string',enum:['pointer','arrow','ring','text','highlight']},
     target: { type: 'string', description: 'Exact unique control or OCR label instead of x,y.' },
-    x: int, y: int, toX: int, toY: int, dy: int, ms: int,
+    x: int, y: int, toX: int, toY: int, dx: int, dy: int, ms: int,
     text: { type: 'string', description: 'Text to type, mark caption, or app bundle ID to open.' },
     key: string, modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'ctrl', 'alt', 'shift'] } }
   }
@@ -17,7 +17,7 @@ export function locate(state, label) {
   for (const list of [state.controls, state.ocr]) {
     const hits = list?.filter(item => item.text.trim() === label.trim()) ?? []
     if (hits.length === 1) return hits[0].at
-    if (hits.length > 1) throw new Error('存在多个同名目标，请重新观察并选择明确的坐标')
+    if (hits.length > 1) throw new Error('存在多个同名目标，请重新观察并选择唯一标签')
   }
   throw new Error('没有找到指定目标，请重新观察')
 }

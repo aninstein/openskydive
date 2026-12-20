@@ -11,10 +11,10 @@ function manifest(dir, id) {
 function parts(dir, id) {
   const obj = JSON.parse(readFileSync(manifest(dir, id), 'utf8'))
   if (!Array.isArray(obj.layers) || !obj.layers.length) throw Error('模型缺少权重')
-  return [obj.config, ...obj.layers].map(({ digest, size }) => {
+  return [obj.config, ...obj.layers].map(({ digest, size, mediaType }) => {
     if (!/^sha256:[0-9a-f]{64}$/.test(digest) || !Number.isSafeInteger(size) || size < 1)
       throw Error('模型清单无效')
-    return { sha: digest.slice(7), path: join('blobs', digest.replace(':', '-')), size }
+    return { mediaType, sha: digest.slice(7), path: join('blobs', digest.replace(':', '-')), size }
   })
 }
 export function complete(dir, id) {
@@ -69,4 +69,16 @@ export async function removeModel(dir, id, catalog) {
   )
   await rm(manifest(dir, id))
   for (const p of current) if (!keep.has(p.sha)) await rm(join(dir, p.path), { force: true })
+}
+
+// Resolve only local, digest-addressed layers from the validated Ollama manifest.
+export function visionLayers(dir, id) {
+  const files = parts(dir, id)
+  return ['model', 'projector'].map((type) => {
+    const matches = files.filter((p) => p.mediaType === 'application/vnd.ollama.image.' + type)
+    if (matches.length !== 1) throw Error('缺少本机视觉模型组件')
+    const path = join(dir, matches[0].path)
+    if (statSync(path).size !== matches[0].size) throw Error('本机视觉模型组件不完整')
+    return path
+  })
 }
