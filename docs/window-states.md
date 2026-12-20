@@ -4,7 +4,7 @@ OpenSkydive 可以用 `openskydive float` 显示悬浮窗。OpenSkydive Desktop 
 
 ## 从一行输入开始
 
-<img src="media/float-input.png" width="444" alt="单行输入，麦克风在框内，右侧依次是调节、放大和更多">
+<img src="media/float-input.png" width="484" alt="单行输入，麦克风在框内，右侧依次是调节、放大和更多">
 
 按回车发送。CLI 使用任务看板当前的模式和模型，启动前仍要在授权页核对任务和屏幕共享范围。Desktop 沿用当前会话。DSH 会话需要先在主窗口连接。切换会话前先核对要发送的内容。
 
@@ -20,13 +20,13 @@ OpenSkydive 可以用 `openskydive float` 显示悬浮窗。OpenSkydive Desktop 
 
 ## 展开看详情
 
-<img src="media/float-expanded.png" width="430" alt="展开后可读进度，在底部输入多行内容并用向上箭头发送">
+<img src="media/float-expanded.png" width="470" alt="展开后的毛玻璃悬浮窗，底部输入框右侧有麦克风和发送按钮">
 
-点第二行或斜箭头展开。按 Shift + 回车换行，按回车或点向上箭头发送。收到回执后回到紧凑进度栏。按 Esc 或点缩小保留草稿。「更多 → 最近指令」只填入草稿。遇到授权、选择或确认，收起后仍需手动处理。
+点第二行或斜箭头展开。点输入框里发送箭头左侧的麦克风即可听写，收音时原位显示红点。切换窗口大小会保留草稿。按 Shift + 回车换行，按回车或点向上箭头发送。收到回执后回到紧凑进度栏。按 Esc 或点缩小保留草稿。「更多 → 最近指令」只填入草稿。遇到授权、选择或确认，收起后仍需手动处理。
 
 ## 拖动、收起和关闭
 
-<img src="media/float-ball.png" width="50" alt="带降落伞图标的悬浮球">
+<img src="media/float-ball.png" width="90" alt="带降落伞图标的悬浮球">
 
 拖动降落伞调整位置。单击收成球，再点一次恢复。收成球会停止当前收音，任务可以继续。右键点球，或从调节、竖三点菜单选择「关闭悬浮窗」。关闭时桌面执行暂停，重新显示后点播放继续。普通对话可以继续生成。
 

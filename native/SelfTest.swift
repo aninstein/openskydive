@@ -119,8 +119,22 @@ import AppKit
     home.fold.performClick(nil)
     guard home.page == .result, !home.composer.send.isHidden, home.fold.image != nil,
           home.composer.value == "草稿", home.panel.frame.height >= 300 else {throw Failure("expand")}
+    let mic = home.speak.frame
+    let send = home.composer.convert(home.composer.send.frame, to: home.panel.contentView)
+    guard !home.speak.isHidden, home.speak.isEnabled, home.composer.frame.contains(mic),
+          mic.maxX < send.minX, mic.midY == send.midY, home.speak.toolTip == "语音输入",
+          home.panel.contentView?.hitTest(NSPoint(x:mic.midX,y:home.panel.frame.height-mic.midY)) === home.speak
+    else {throw Failure("expanded microphone geometry")}
+    var stoppedRecording = false
+    home.onMicrophone = { stoppedRecording = true }
+    home.setRecording(true)
+    home.speak.performClick(nil)
+    guard stoppedRecording, home.speak.toolTip == "停止收音", home.speak.frame == mic,
+          home.composer.value == "草稿", sent.isEmpty else {throw Failure("expanded microphone action")}
+    home.setRecording(false)
     home.composer.onEscape?()
-    guard home.panel.frame == compact, home.composer.value == "草稿" else {throw Failure("escape lost draft")}
+    guard home.composer.frame.contains(home.speak.frame), !home.speak.isHidden,
+          home.panel.frame == compact, home.composer.value == "草稿" else {throw Failure("escape lost draft")}
     let card=FloatingCard(title:"成绩",summary:"已回读",chart:"bar",points:[.init(label:"甲",value:2),.init(label:"乙",value:5)])
     let window=home.panel
     home.showCard(card)

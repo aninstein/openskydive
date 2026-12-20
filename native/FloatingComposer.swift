@@ -48,13 +48,25 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
     }
     var placeholder = "说说要做什么…" { didSet { hint.stringValue = placeholder } }
     private var wide = false
+    // The panel owns one microphone across dictation, live speech and teaching.
+    // Reserve its hit area in the editor even before recording starts.
+    var microphoneFrame: NSRect {
+        NSRect(x: wide ? send.frame.minX - 40 : bounds.width - 36,
+               y: (wide ? send.frame.midY : bounds.midY) - 17, width: 34, height: 34)
+    }
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         let focused = window?.firstResponder === editor
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(focused ? 0.10 : 0.065).cgColor
-        layer?.borderWidth = focused && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 0
-        layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let solid = contrast || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let fill = dark ? (focused ? 0.15 : 0.10) : (focused ? 0.62 : 0.48)
+        layer?.backgroundColor = solid ? NSColor.controlBackgroundColor.cgColor
+                                       : NSColor.white.withAlphaComponent(fill).cgColor
+        layer?.borderWidth = contrast && focused ? 2 : 0.75
+        layer?.borderColor = contrast ? (focused ? NSColor.keyboardFocusIndicatorColor : .separatorColor).cgColor
+                                      : NSColor.white.withAlphaComponent(dark ? 0.16 : 0.65).cgColor
     }
 
     init() {
@@ -107,11 +119,13 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
         guard rect != frame || wide != expanded else { return }
         wide = expanded
         frame = rect
-        scroll.frame = bounds.insetBy(dx:12,dy:9).divided(atDistance:rect.width-54,from:.minXEdge).slice
-        hint.frame = scroll.frame
-        hint.frame.size.height = 19
         send.isHidden = !wide
         send.frame = NSRect(x:rect.width-38,y:rect.height-38,width:30,height:30)
+        var textArea = bounds.insetBy(dx:12,dy:9)
+        textArea.size.width = max(1, microphoneFrame.minX - textArea.minX - 6)
+        scroll.frame = textArea
+        hint.frame = textArea
+        hint.frame.size.height = 19
         editor.isHorizontallyResizable = !wide
         editor.isVerticallyResizable = true
         editor.textContainer?.widthTracksTextView = wide

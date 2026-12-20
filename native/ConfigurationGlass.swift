@@ -2,14 +2,20 @@ import SwiftUI
 
 // One compositor-backed blur for the window. Only the background is translucent,
 // so text, toggles and focus rings keep their native contrast and hit targets.
-private struct WindowFrost: NSViewRepresentable {
-  func makeNSView(context: Context) -> NSVisualEffectView {
-    let view = NSVisualEffectView()
-    view.material = .sidebar
-    view.blendingMode = .behindWindow
-    view.state = .active
-    return view
+final class WindowBackdrop: NSVisualEffectView {
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    material = .sidebar
+    blendingMode = .behindWindow
+    state = .active
   }
+
+  required init?(coder: NSCoder) { fatalError() }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct WindowFrost: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSVisualEffectView { WindowBackdrop(frame: .zero) }
 
   func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

@@ -7,12 +7,38 @@ final class FloatingPanel: NSPanel {
 }
 
 private final class ControlSurface: NSView {
+    private let backdrop = WindowBackdrop(frame: .zero)
+    var learning = false { didSet { if oldValue != learning { needsDisplay = true } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        backdrop.material = .popover
+        backdrop.frame = bounds
+        backdrop.autoresizingMask = [.width, .height]
+        addSubview(backdrop)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshMaterial),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        refreshMaterial()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func refreshMaterial() {
+        let workspace = NSWorkspace.shared
+        backdrop.isHidden = workspace.accessibilityDisplayShouldReduceTransparency
+            || workspace.accessibilityDisplayShouldIncreaseContrast
+        for view in subviews where view is FloatingComposer { view.needsDisplay = true }
+        needsDisplay = true
+    }
+
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.backgroundColor = backdrop.isHidden ? NSColor.windowBackgroundColor.cgColor : NSColor.clear.cgColor
+        layer?.borderWidth = learning ? 2 : 0.7
+        layer?.borderColor = learning ? NSColor.systemIndigo.withAlphaComponent(0.65).cgColor
+                                      : NSColor.separatorColor.cgColor
     }
 }
 
@@ -179,7 +205,6 @@ final class Controls: NSObject, NSWindowDelegate {
         surface.layer?.cornerRadius = 18
         surface.layer?.cornerCurve = .continuous
         surface.layer?.masksToBounds = true
-        surface.layer?.borderWidth = 0.7
         surface.addSubview(composer)
         composer.onSend = { [weak self] in self?.sendDraft() }
         composer.onEscape = { [weak self] in if self?.page != nil { self?.expand() } }
@@ -549,11 +574,11 @@ final class Controls: NSObject, NSWindowDelegate {
             composer.place(wide ? NSRect(x:14,y:h-88,width:w-28,height:74) :
                             NSRect(x:50,y:8,width:w-170,height:38),expanded:wide)
         }
-        speak.isHidden = ball || form || (wide && !recording)
-        speak.frame = NSRect(x:w-156,y:10,width:34,height:34)
+        speak.isHidden = composer.isHidden
+        speak.frame = composer.convert(composer.microphoneFrame, to: panel.contentView)
         if home && !homeBusy { headline.stringValue = wide ? (cardOpen && contextTitle == "新任务" ? "任务回执" : contextTitle) : "" }
         headline.isHidden = ball || page == nil
-        headline.frame = NSRect(x:51,y:16,width:max(1,w-(speak.isHidden ? 169 : 215)),height:22)
+        headline.frame = NSRect(x:51,y:16,width:max(1,w-169),height:22)
         status.isHidden = ball || !hasRow
         status.frame = NSRect(x:17,y:65,width:w-122,height:21)
         openDetail.frame = status.frame
@@ -1042,8 +1067,7 @@ final class Controls: NSObject, NSWindowDelegate {
             headline.frame = NSRect(x:54,y:16,width:w-76,height:23)
             headline.stringValue = "OpenSkydive   ·   实时演示"
         }
-        panel.contentView?.layer?.borderWidth = teaching == nil ? 0 : 2
-        panel.contentView?.layer?.borderColor = NSColor.systemIndigo.withAlphaComponent(0.65).cgColor
+        (panel.contentView as? ControlSurface)?.learning = teaching != nil
     }
 
     func finishLesson() {
@@ -1052,7 +1076,7 @@ final class Controls: NSObject, NSWindowDelegate {
         lesson.close()
         if liveCheck == nil { correction.cancel(); setRecording(false) }
         message = "正在核对操作目标"
-        panel.contentView?.layer?.borderWidth = 0
+        (panel.contentView as? ControlSurface)?.learning = false
         resize()
     }
 
