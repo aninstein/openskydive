@@ -37,7 +37,7 @@ struct CatalogTools: View {
           Button("在 Finder 中显示") { model.emit("catalogPath",id:"reveal") }
           Link("查看 GitHub 源文件",destination:URL(string:"https://github.com/aninstein/openskydive/blob/main/src/model-catalog.json")!)
         } label: { Text("model-catalog.json").lineLimit(1) }
-          .menuStyle(.borderlessButton).fixedSize().foregroundStyle(lime)
+          .menuStyle(.borderlessButton).fixedSize().foregroundStyle(isPersonalApp ? lime : configurationTint)
           .help("~/Library/Application Support/OpenSkydive/model-catalog.json")
         Spacer()
         Button { model.emit("catalogRefresh") } label: {
@@ -83,9 +83,8 @@ struct ShopModels: View {
         .font(.callout).foregroundStyle(faded)
       if model.visionStore == nil { ProgressView().controlSize(.small) }
       else if families.isEmpty { Text("没有匹配的视觉模型").foregroundStyle(faded) }
-      ForEach(families) { family in
+      ModelList(items: families) { family in
         ShopRow(family:family, model:model)
-        Divider()
       }
     }.onAppear { model.emit("storeList") }
   }

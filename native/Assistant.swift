@@ -523,7 +523,8 @@ private struct Board: View {
       minWidth: 800, idealWidth: 1180, maxWidth: .infinity, minHeight: 620, idealHeight: 780,
       maxHeight: .infinity
     )
-    .background(page).foregroundStyle(.primary).tint(lime)
+    .background { ConfigurationBackground().ignoresSafeArea() }
+    .foregroundStyle(.primary).tint(isPersonalApp ? lime : configurationTint)
     .onChange(of: scheme, initial: true) { Brand.setDockIcon(scheme) }
     .modifier(
       AccountSheets(
@@ -536,10 +537,11 @@ private struct Board: View {
     )
     .sheet(item: $model.draft) { EditSkill(model: model, draft: $0) }
     .sheet(item: $model.note) { EditNote(note: $0) }
-    .sheet(isPresented: $model.permissions) { PermissionSettings() }
+    .sheet(isPresented: $model.permissions) { PermissionSettings().configurationSheet() }
     .sheet(isPresented: $model.speechSettings) { SpeechSettings() }
     .sheet(isPresented: $model.settings) {
       OnlineSettings(current: model.online?.provider ?? .deepseek) { model.online = $0 }
+        .configurationSheet()
     }
   }
 }
@@ -870,10 +872,16 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     window.titlebarAppearsTransparent = true
     window.isReleasedWhenClosed = false
     window.delegate = self
+    if !isPersonalApp {
+      window.isOpaque = false
+      window.backgroundColor = .clear
+      window.hasShadow = true
+    }
     window.contentView = NSHostingView(rootView: Board(model: model))
     window.isMovableByWindowBackground = true
     window.collectionBehavior = [.fullScreenPrimary, .fullScreenAllowsTiling]
     window.contentMinSize = NSSize(width: 800, height: 620)
+    if !isPersonalApp { window.setContentSize(NSSize(width: 1040, height: 680)) }
     window.center()
     if isPersonalApp { _ = window.setFrameAutosaveName("OpenSkydiveMain") }
     companion.onCompose = { [weak self] text in
