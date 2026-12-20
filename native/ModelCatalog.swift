@@ -37,7 +37,7 @@ struct CatalogTools: View {
           Button("在 Finder 中显示") { model.emit("catalogPath",id:"reveal") }
           Link("查看 GitHub 源文件",destination:URL(string:"https://github.com/aninstein/openskydive/blob/main/src/model-catalog.json")!)
         } label: { Text("model-catalog.json").lineLimit(1) }
-          .menuStyle(.borderlessButton).fixedSize().foregroundStyle(isPersonalApp ? lime : configurationTint)
+          .menuStyle(.borderlessButton).fixedSize().foregroundStyle(configurationTint)
           .help("~/Library/Application Support/OpenSkydive/model-catalog.json")
         Spacer()
         Button { model.emit("catalogRefresh") } label: {

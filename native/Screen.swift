@@ -40,10 +40,11 @@ struct Display {
         guard let display = all.displays.first(where: { $0.displayID == id }) else { throw Failure("屏幕已断开") }
         // EdgeGlow belongs to the assistant process. Exclude it from the helper's
         // capture even if a new overlay is created after the stream has started.
-        let hostID = personalBundle
+        let hostID = sharedBundle
         let own = all.applications.filter { $0.processID == getpid() || $0.bundleIdentifier == hostID }
         let hostContent = all.windows.filter {
             $0.owningApplication?.bundleIdentifier == hostID && $0.owningApplication?.processID != getpid()
+                && $0.title != "OpenSkydive · 关闭画板"
                 && $0.windowLayer != Int(CGWindowLevelForKey(.overlayWindow))
         }
         let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: hostContent)

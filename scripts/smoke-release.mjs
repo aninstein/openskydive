@@ -17,6 +17,7 @@ const env = {
   TRAE_HOME: join(home, '.trae'),
   CLAUDE_CONFIG_DIR: join(home, '.claude'),
   DSH_HOME: join(home, '.dsh'),
+  OPENSKYDIVE_SCHEDULER_DIR: join(home, 'scheduler'),
 }
 const options = { cwd: home, env, timeout: 120000, encoding: 'utf8' }
 const run = (command, ...args) => execFileSync(command, args, options)
@@ -57,9 +58,25 @@ async function check(binary) {
     const result = await rpc('tools/call', { name: 'openskydive', arguments: { op: 'status' } })
     assert.ok(result.structuredContent.macOS)
     console.log('MCP status OK', binary.slice(home.length))
+    assert.ok(tools.some(tool => tool.name === 'openskydive_task'))
+    const task = async (command, spec) => (await rpc('tools/call', {
+      name:'openskydive_task', arguments:{command,spec},
+    })).structuredContent
+    const event = {source:'smoke',topic:'check',key:'build'}
+    const {taskId,state} = await task('auto', {
+      goal:'Wait for the build result', sources:[{type:'event',...event}],
+      observation:{subscribed:true},resume:'agent',
+    })
+    assert.equal(state,'waiting')
+    assert.equal((await task('emit',{taskId,...event,eventId:'end',data:{state:'passed'}})).matched,1)
+    const {lease,outcome} = await task('claim',{taskId})
+    assert.equal(outcome,'succeeded')
+    assert.equal((await task('ack',{taskId,lease})).state,'delivered')
+    console.log('MCP event and delivery OK', binary.slice(home.length))
   } finally {
     child.stdin.end()
     await exit
+    run(binary, 'task', 'shutdown')
   }
 }
 

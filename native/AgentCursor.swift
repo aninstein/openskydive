@@ -107,6 +107,8 @@ struct CursorMotion {
 
 @MainActor final class AgentCursor {
     private let surface=CursorView()
+    private let overlay:CGRect?
+    init(overlay:CGRect?=nil){self.overlay=overlay}
     private var panel:NSPanel?
     private var timer:Timer?
     private var expires=0.0
@@ -116,9 +118,9 @@ struct CursorMotion {
     private func show(seconds:Double) {
         expires=now+seconds
         if panel==nil {
-            let rect=CGDisplayBounds(CGMainDisplayID())
+            let rect=overlay ?? CGDisplayBounds(CGMainDisplayID())
             let w=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-            w.level = .statusBar
+            w.level = overlay == nil ? .statusBar : NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.overlayWindow))+2)
             w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
             w.ignoresMouseEvents=true
             w.backgroundColor = .clear
@@ -153,7 +155,12 @@ struct CursorMotion {
         timer=nil
     }
     func fly(to point:CGPoint,speed:Double=1,hold:Double=2.4)->Double {
-        let start=panel?.isVisible==true ? surface.motion.position(now) : CGEvent(source:nil)?.location ?? point
+        var start=CGEvent(source:nil)?.location ?? point
+        if let overlay {
+            start.x-=overlay.minX
+            start.y-=NSScreen.screens[0].frame.maxY-overlay.maxY
+        }
+        if panel?.isVisible==true {start=surface.motion.position(now)}
         surface.motion.fly(from:start,to:point,at:now,speed:speed,reduce:reduce)
         show(seconds:hold+surface.motion.duration)
         return surface.motion.duration

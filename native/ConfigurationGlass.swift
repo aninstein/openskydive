@@ -26,7 +26,7 @@ struct ConfigurationBackground: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    if isPersonalApp || reduceTransparency || contrast == .increased {
+    if reduceTransparency || contrast == .increased {
       page
     } else {
       WindowFrost()
@@ -50,7 +50,7 @@ private struct GlassGroup: ViewModifier {
   func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
     let dark = scheme == .dark
-    if isPersonalApp || reduceTransparency || contrast == .increased {
+    if reduceTransparency || contrast == .increased {
       content.background(rail, in: RoundedRectangle(cornerRadius: 12))
     } else {
       content.background {
@@ -73,7 +73,7 @@ extension View {
   func configurationGroup() -> some View { modifier(GlassGroup()) }
 
   @ViewBuilder func configurationSheet() -> some View {
-    if isPersonalApp { self } else { self.presentationBackground(.regularMaterial) }
+    self.presentationBackground(.regularMaterial)
   }
 }
 
@@ -83,9 +83,7 @@ struct ModelList<Item: Identifiable, Row: View>: View {
   @ViewBuilder let row: (Item) -> Row
 
   var body: some View {
-    if isPersonalApp {
-      ForEach(items) { item in row(item); Divider() }
-    } else if !items.isEmpty {
+    if !items.isEmpty {
       VStack(spacing: 0) {
         ForEach(items) { item in
           if item.id != items.first?.id { Divider().padding(.leading, 55) }

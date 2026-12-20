@@ -1,5 +1,6 @@
 {
   "name": "openskydive",
+  "openskydiveUI": 1,
   "version": "1.1.0",
   "description": "OpenSkydive · macOS desktop control for CLI and MCP agents with local vision models and a native control panel",
   "type": "module",
@@ -24,9 +25,12 @@
     "docs/sqlite-vec-LICENSE",
     "docs/guide.md",
     "docs/cli.md",
+    "docs/screen-ink.md",
     "docs/benchmarks.md",
     "docs/benchmarks",
     "docs/agent-workflows.md",
+    "docs/tasks.md",
+    "docs/long-running-tasks.md",
     "docs/window-states.md",
     "NOTICE.md",
     "dist/client.js",
@@ -70,10 +74,7 @@
     "record": "node examples/OrbitLab/record.mjs",
     "build:client": "node scripts/client.mjs",
     "pretest": "npm run build:client",
-    "build:personal": "bash scripts/build-personal.sh",
     "pack:compat": "npm run build && node scripts/pack-compat.mjs",
-    "test:app": "node scripts/test-app.mjs",
-    "build:lite": "bash scripts/build-personal.sh --lite",
     "prepack": "node scripts/check-native.mjs",
     "release:pack": "npm run build && node scripts/release.mjs",
     "release:test": "node scripts/smoke-release.mjs"
@@ -85,6 +86,7 @@
     "openskydive": "src/cli.mjs"
   },
   "dependencies": {
+    "croner": "10.0.1",
     "playwright-core": "1.66.1",
     "sqlite-vec": "0.1.9"
   },

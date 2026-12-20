@@ -1,3 +1,5 @@
+import { pluginOwner } from './scheduler/host.mjs'
+import { task,installed } from './scheduler/client.mjs'
 import { createRequire } from 'node:module'
 import { direct } from './intent.mjs'
 import { homedir } from 'node:os'
@@ -127,7 +129,10 @@ export class EmbeddedBoard {
       return this.coop.prepare(input)
     }
     if(op==='admission'){this.coop.settle(input);return {}}
-    if (op === 'select') {
+    if(op==='deferred'){
+      if(!sessionId||!['pause','resume','cancel','check'].includes(input.command))throw Error('无效的任务控制')
+      await task(input.command,{taskId:id,expectedGeneration:input.generation},{owner:pluginOwner(sessionId),signal:this.lifetime.signal})
+    } else if (op === 'select') {
       if (this.preparing) throw Error('正在下载模型')
       selectModel(id)
       this.problem = ''
@@ -159,7 +164,12 @@ export class EmbeddedBoard {
       if(e.expires<Date.now())this.replies.delete(key)
       else if(e.text&&e.client===client&&e.sessionId===sessionId)answers[key]=e.text
     }
-    return {version,jobs:queue.jobs,answers,cooperation:this.coop.list(client,sessionId),held:queue.held,blocked:this.blocked(),model:selectedModel(),
+    let deferred=[]
+    if(sessionId&&installed()){
+      try{deferred=(await task('list',{},{owner:pluginOwner(sessionId),signal:this.lifetime.signal})).tasks}
+      catch{this.problem='后台任务暂时不可用'}
+    }
+    return {version,jobs:queue.jobs,deferred,answers,cooperation:this.coop.list(client,sessionId),held:queue.held,blocked:this.blocked(),model:selectedModel(),
       models:catalog.map(m=>({...m,ready:ready(m.id)})),preparing:this.preparing,problem:this.problem,
       partial:this.mic?.client===client ? this.mic.partial : ''}
   }

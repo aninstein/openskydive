@@ -4,6 +4,10 @@
 
 CLI and MCP share a native worker and local vision models. The host agent manages the conversation, chooses skills, designs strategies and checks outcomes. No standalone desktop app is required.
 
+[Durable tasks, schedules and events (source build, Chinese)](tasks.md)
+
+Use `openskydive config board` to adjust opacity, `openskydive board explain "在屏幕上讲解最长递增子序列"` for a narrated example, and `openskydive board save` for a local screenshot. The MCP tool is `openskydive_board`. See [animated desktop drawing](screen-ink.md).
+
 ## Installation and windows
 
 Requires an Apple Silicon Mac with macOS 14 or later. The native executor, audio and embedding helpers come prebuilt. No source checkout or Xcode required. [Installation commands by host](plugins.md)
@@ -30,7 +34,10 @@ openskydive config
 The npm package alone does not trigger a multi-GB download. Running `install` prepares the Qwen3-VL 4B model and runtime, reusing existing files. Project installation does the same, so you can skip the separate `install` step.
 
 - `openskydive config` opens local models. Search, install, cancel downloads, verify models, select a vision model or configure an online API. Changes apply to new tasks.
-- `openskydive settings` opens settings for the floating window, edge animation, permissions and local data.
+- `openskydive settings` lets you change or disable the global floating window shortcut (Control + Option + Space). It works while the helper is running. Hiding pauses desktop actions.
+- The floating icon animates during lesson preparation. Desktop actions, board keyframes and narration also light up the screen edges. Disable the edge effect separately in settings. Once playback ends the board remains editable without the activity indicators. macOS Reduce Motion switches to static feedback.
+- In speech settings, choose on-device speech, Doubao or MOSS separately for dictation and playback. Cloud dictation uploads the clip on the second microphone click. Cloud playback sends text. Board narration, including MCP requests, requires a separate opt-in. CLI and MCP share a local plaintext file at `~/Library/Application Support/OpenSkydive/voice-credentials.json` (mode `0600`), with separate `doubao` and `moss` entries. Settings show only the saved status and allow replacement or deletion. If upgrading from Keychain, save the key once again if settings show it as missing. The old entry is never read automatically.
+- Explicit local commands from the floating window start directly unless review is enabled. External requests and online screen sharing still require confirmation.
 - `openskydive float` opens the floating window for typing, dictation and takeover. The first process stays open. Later calls focus it. To quit completely, choose “退出 OpenSkydive” from the parachute menu in the menu bar. The local worker manages the task overlay, pointer, pause and takeover.
 
 ```sh
@@ -180,7 +187,7 @@ Choose live collaboration from the floating window menu. Speak several tasks in 
 
 Use `openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control"}' --plan-only` to inspect a plan. A host agent can supply an ordered `controllers` array with entries from `quick`, `search`, `read`, `guide`, `vision` and `game`. A visual step may require new visible text with `{"controller":"vision","until":"Results"}`. Guide mode is the default.
 
-On macOS 26+ with Chinese speech assets, import an audio file from the floating window. Launch Desktop with `--voice-draft FILE` to review a transcript or `--voice-run FILE` to execute a trusted recording directly. Optional `--page URL` and `--evidence` flags precede the voice option. The latter saves game frames and scores locally under `~/.openskydive/recordings/`. File input leaves the microphone off.
+On macOS 26+ with Chinese speech assets, launch Desktop with `--voice-draft FILE` to review a transcript or `--voice-run FILE` to execute a trusted recording directly. Optional `--page URL` and `--evidence` flags precede the voice option. The latter saves game frames and scores locally under `~/.openskydive/recordings/`. File input leaves the microphone off.
 
 Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.
 

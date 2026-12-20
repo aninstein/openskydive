@@ -1,3 +1,5 @@
+import { PanelTasks } from './scheduler/panel.mjs'
+import { deferredIntent, timerIntent } from './scheduler/policy.mjs'
 import { relevant, parseSkill, vocabulary } from './library.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { chmodSync, mkdirSync } from 'node:fs'
@@ -5,6 +7,7 @@ import { join } from 'node:path'
 import { withModel } from './ollama.mjs'
 import { chatTurn, explicitDesktop, outcomes } from './intent.mjs'
 import { Bridge } from './bridge.mjs'
+import { inkIntent, planInk } from './ink.mjs'
 
 const schema = {
   type: 'object',
@@ -177,6 +180,8 @@ export class Personal {
     this.jobs = jobs
     this.write = write
     this.provider = provider
+    this.background = new PanelTasks(this,dir)
+    if(new.target===Personal)this.background.bind()
     this.send()
   }
   indexNotes() {
@@ -226,7 +231,25 @@ export class Personal {
       .reverse()
     this.write({ personal: { messages, memories: this.memories(), status, warning } })
   }
+  async onWake(packet,signal){
+    signal.throwIfAborted()
+    const scope=packet.checkpoint?.scope??(this.sessionId?this.sessionId+'/local':'local')
+    if(this.sessionId&&!scope.startsWith(this.sessionId+'/'))throw Error('Wrong session')
+    let text=packet.receipt?.trigger?'提醒时间已到 · '+packet.goal:
+      '后台任务'+({succeeded:'已完成',failed:'失败'}[packet.outcome]??'待核实')+' · '+packet.goal
+    if(packet.receipt?.id){
+      text+='\n'+JSON.stringify(packet.receipt)
+      const {reason}=await import('./scheduler/reason.mjs')
+      const assessment=await reason({...packet,spec:{checkpoint:packet.checkpoint}},
+        AbortSignal.any([signal,AbortSignal.timeout(60000)])).catch(()=>null)
+      signal.throwIfAborted()
+      if(assessment)text+='\n'+assessment.summary
+    }
+    this.db.prepare("INSERT INTO chat(role,text,scope,created) VALUES ('assistant',?,?,?)").run(text,scope,Date.now())
+    this.send()
+  }
   close() {
+    this.background.close()
     this.active?.abort()
     this.closed = true
     this.db.close()
@@ -311,6 +334,38 @@ export class Personal {
         "INSERT INTO chat(role,text,desktop,scope,created) VALUES (?,?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
       )
       insert.run('user', text, null, scope)
+      if (!this.hosted && this.drawInk && inkIntent(text)) {
+        const control=this.active=new AbortController()
+        const signal=AbortSignal.any([control.signal,AbortSignal.timeout(90000)])
+        this.send('正在准备屏幕讲解')
+        try {
+          const command=inkIntent(text)
+          const plan=['open','close','save'].includes(command) ? {kind:command} :
+            command==='code' ? await infer({model:cmd.model},signal,g=>planInk(text,g)) :
+            await this.provider(cmd,signal,generate=>planInk(text,generate),input)
+          signal.throwIfAborted()
+          if(this.closed||this.active!==control)return
+          this.drawInk(plan)
+          insert.run('assistant',command==='save'?'已请求保存画板截图，请查看相机旁的保存提示。':command==='close'?'已请求关闭画板。':command==='open'?'正在打开屏幕画板。':'讲解已生成，可以直接拖动图形、双击改字。',null,scope)
+        }catch(error){
+          if(this.closed||this.active!==control)return
+          insert.run('notice',control.signal.aborted?'已停止':error.message.startsWith('请')?error.message:'画板讲解生成失败，请检查所选模型或简化内容。',null,scope)
+        }finally{if(this.active===control)this.active=null}
+        return this.send()
+      }
+      if(!this.hosted&&deferredIntent(text)){
+        const control=this.active=new AbortController()
+        try{
+          const result=await this.background.control('auto',{goal:text,resume:'agent',checkpoint:{scope}},control.signal)
+          const message=result.taskId?(timerIntent(text)?'已设提醒 · '+new Date(result.nextCheckAt).toLocaleString('zh-CN'):'正在核查任务状态')+'，可在任务看板取消。':
+            result.decision==='needs_source'?'无法唯一确定等待目标，请指定已配置的任务 ID 和状态来源。':'未登记后台任务 · '+result.reason
+          if(!this.closed)insert.run('assistant',message,null,scope)
+        }catch{
+          if(!this.closed)insert.run('notice','无法确认登记结果，请查看任务看板。',null,scope)
+        }finally{if(this.active===control)this.active=null}
+        if(!this.closed)this.send()
+        return
+      }
       const execute=goal=>{
         const action=this.desktop(goal,cmd,this.sessionId ? input : undefined)
         if(action.id)this.pending.set(action.id,scope)

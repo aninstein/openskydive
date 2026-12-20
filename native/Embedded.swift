@@ -58,6 +58,7 @@ struct ProfileInput: Decodable {
             }
             result.resume(returning:message)
         }
-        voice.toggle()
+        // This pipe has no second, local click to authorize a cloud upload.
+        voice.toggle(allowCloud:false)
     }
 }

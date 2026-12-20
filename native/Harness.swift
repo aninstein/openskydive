@@ -46,7 +46,6 @@ struct Note: Identifiable {
 
 struct SideMenu: View {
   @ObservedObject var model: AssistantModel
-  @State private var hoveringQuit = false
   @State private var hoveredSection: String?
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -67,12 +66,13 @@ struct SideMenu: View {
             .frame(width: 30, height: 30).contentShape(Rectangle())
         }.help(screenTitle + "  ⌃⌘F").accessibilityLabel(screenTitle)
       }.padding(.leading, 8).padding(.bottom, 16)
-      if isPersonalApp { nav("chat", "对话", "bubble.left") }
+      if model.agentAvailable { nav("chat", "对话", "bubble.left") }
       nav("tasks", "任务看板", "rectangle.split.3x1")
-      nav("models", isPersonalApp ? "模型" : "本机模型", "cube")
-      if isPersonalApp {
+      nav("models", "本机模型", "cube")
+      nav("board","屏幕画板","pencil.and.scribble")
+      if model.agentAvailable {
         if !model.compact {
-          Text("Harness").font(.system(size: 12, weight: .medium)).foregroundStyle(faded).padding(
+          Text("个人助理").font(.system(size: 12, weight: .medium)).foregroundStyle(faded).padding(
             .leading, 12
           ).padding(.top, 19).padding(.bottom, 4)
         } else {
@@ -97,25 +97,11 @@ struct SideMenu: View {
         Text(j.goal).lineLimit(2).padding(.horizontal, 12)
         Text(j.trace?.last?.title ?? "执行中").foregroundStyle(lime).padding(.horizontal, 12)
       }
-      if isPersonalApp {
-        nav("settings", "设置", "gearshape")
-        Button {
-          NSApp.terminate(nil)
-        } label: {
-          HStack(spacing: 11) {
-            Image(systemName: "power").frame(width: 19)
-            if !model.compact { Text("退出") }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
-            .foregroundStyle(hoveringQuit ? Color.primary : faded)
-            .background(hoveringQuit ? rule : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }.onHover { hoveringQuit = $0 }
-          .help("退出 " + appDisplayName + "  ⌘Q").accessibilityLabel("退出 " + appDisplayName)
-      }
-    }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, isPersonalApp ? 20 : 14)
+      if model.agentAvailable { nav("settings", "设置", "gearshape") }
+    }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, 14)
       .frame(width: model.compact ? 70 : (appDisplayName == "OpenSkydive" ? 208 : 250))
       .background {
-        if isPersonalApp || reduceTransparency || contrast == .increased { rail }
+        if reduceTransparency || contrast == .increased { rail }
         else {
           Color(nsColor: .windowBackgroundColor).opacity(scheme == .dark ? 0.34 : 0.28)
             .overlay(alignment: .trailing) { Rectangle().fill(rule).frame(width: 0.5) }
@@ -137,11 +123,9 @@ struct SideMenu: View {
           if key == "tasks" { Text("\(model.data.jobs.count)").font(.caption).monospacedDigit() }
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
-        .foregroundStyle(model.section == key ? (isPersonalApp ? lime : Color.white) : Color.primary)
+        .foregroundStyle(model.section == key ? Color.white : Color.primary)
         .background {
-          if isPersonalApp {
-            RoundedRectangle(cornerRadius: 8).fill(model.section == key ? lime.opacity(0.10) : .clear)
-          } else if model.section == key {
+          if model.section == key {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
               .fill(lime.gradient).shadow(color: lime.opacity(0.16), radius: 4, y: 2)
           } else if hoveredSection == key {
@@ -169,14 +153,14 @@ struct HarnessView: View {
   private var state: LibraryState { model.library }
   private var heading: String {
     [
-      "models": isPersonalApp ? "模型市场" : "本机模型", "settings": "设置", "memory": "记忆与经验", "skills": "技能", "plugins": "插件",
+      "board":"屏幕画板", "models": "本机模型", "settings": "设置", "memory": "记忆与经验", "skills": "技能", "plugins": "插件",
       "env": "环境", "keys": "密钥与账号",
     ][model.section] ?? "Harness"
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 15) {
       HStack {
-        Text(heading).font(.system(size: isPersonalApp ? 22 : 24, weight: isPersonalApp ? .medium : .semibold))
+        Text(heading).font(.system(size: 24, weight: .semibold))
         Spacer()
         if model.section == "memory" {
           Button("添加记录") { model.note = Note() }.buttonStyle(.borderedProminent)
@@ -186,20 +170,16 @@ struct HarnessView: View {
             .borderedProminent)
         }
         if model.section == "models" {
-          if isPersonalApp {
-            TextField("搜索模型", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 245)
-          } else {
-            HStack(spacing: 7) {
-              Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-              TextField("搜索模型", text: $search).textFieldStyle(.plain)
-              if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                  .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除搜索")
-              }
-            }.padding(.horizontal, 12).frame(maxWidth: 226, minHeight: 34).configurationGroup()
-          }
+          HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜索模型", text: $search).textFieldStyle(.plain)
+            if !search.isEmpty {
+              Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除搜索")
+            }
+          }.padding(.horizontal, 12).frame(maxWidth: 226, minHeight: 34).configurationGroup()
           Button("配置在线 API") { model.voice.cancel(); model.settings = true }
-            .controlSize(isPersonalApp ? .regular : .large)
+            .controlSize(.large)
         }
       }
       if ["skills", "memory"].contains(model.section) {
@@ -230,6 +210,7 @@ struct HarnessView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           switch model.section {
+          case "board": boardPage
           case "models": models
           case "memory": memories
           case "skills": skills
@@ -239,9 +220,9 @@ struct HarnessView: View {
           default: settings
           }
         }.frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.trailing, isPersonalApp ? 12 : 0).padding(.vertical, 8)
+          .padding(.vertical, 8)
       }
-    }.padding(.horizontal, 32).padding(.top, isPersonalApp ? 32 : 20).padding(.bottom, isPersonalApp ? 20 : 0)
+    }.padding(.horizontal, 32).padding(.top, 20)
       .onChange(of: model.section) {
         search = ""
         market = false
@@ -316,19 +297,40 @@ struct HarnessView: View {
   private func setting<Control: View>(_ icon: String, _ name: String, _ detail: String,
                                        tint: Color = .blue, @ViewBuilder control: () -> Control) -> some View {
     HStack(spacing: 14) {
-      if isPersonalApp {
-        Image(systemName: icon).font(.system(size: 16)).foregroundStyle(lime).frame(width: 22)
-      } else {
-        Image(systemName: icon).font(.system(size: 16, weight: .medium))
-          .foregroundStyle(.white).frame(width: 34, height: 34)
-          .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-          .accessibilityHidden(true)
-      }
+      Image(systemName: icon).font(.system(size: 16, weight: .medium))
+        .foregroundStyle(.white).frame(width: 34, height: 34)
+        .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityHidden(true)
       title(name, detail)
       control()
     }.padding(.horizontal, 18).padding(.vertical, 16)
   }
 
+  private var boardPage:some View {
+    VStack(alignment:.leading,spacing:14){
+      VStack(spacing:0){
+        setting("pencil.and.scribble","直接在桌面上画图","拖动图形，双击编辑。左上角相机保存整屏截图，× 退出。",tint:.indigo){
+          Button(model.boardActive ? "关闭画板" : "打开画板"){model.showInk(InkPlan(model.boardActive ? "close" : "open"))}
+            .buttonStyle(.borderedProminent).controlSize(.large)
+        }
+        InkPreferences(model:model)
+      }.configurationGroup()
+      setting("camera","截图保存位置","图片 / OpenSkydive · PNG 格式，保存当前屏幕和画板内容。",tint:.blue){
+        Button("打开文件夹"){
+          let dir=InkSettings.file(UUID()).deletingLastPathComponent()
+          do {
+            try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            NSWorkspace.shared.open(dir)
+          } catch {model.notice="无法打开截图文件夹"}
+        }
+      }.configurationGroup()
+      setting("folder","画板配置 · board.json","CLI、MCP 和桌面版共用，修改后自动生效。",tint:.teal){
+        Button("打开配置目录"){
+          NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:model.boardPath)])
+        }.disabled(model.boardPath.isEmpty).help(model.boardPath)
+      }.configurationGroup()
+    }
+  }
   var settings: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("桌面显示").font(.headline)
@@ -339,29 +341,52 @@ struct HarnessView: View {
             set: { if $0 { model.revealMini() } else { model.dismissMini() } }
           )).toggleStyle(.switch).labelsHidden().accessibilityLabel("桌面浮窗")
         }
-        Divider().padding(.leading, isPersonalApp ? 54 : 66)
-        setting("rectangle.inset.filled", "屏幕边缘跑马灯", "任务运行时沿屏幕边缘显示流光，暂停或等待输入时淡出。", tint: .indigo) {
+        Divider().padding(.leading, 66)
+        setting("keyboard","悬浮球快捷键","按一次显示，再按隐藏。隐藏时会暂停操作。",tint:.indigo) {
+          ShortcutPicker(shortcut:model.shortcut)
+        }
+        Divider().padding(.leading,66)
+        setting("waveform","语音来源","单次听写与朗读可分别选用本机、豆包或 MOSS。",tint:.teal) {
+          Button("语音设置") { model.speechSettings = true }
+        }
+        Divider().padding(.leading,66)
+        setting("rectangle.inset.filled", "屏幕边缘跑马灯", "执行任务、播放画板动画或朗读时显示流光，暂停或结束时淡出。", tint: .indigo) {
           Toggle("屏幕边缘跑马灯", isOn: $model.edgeGlowEnabled)
             .toggleStyle(.switch).labelsHidden().accessibilityLabel("屏幕边缘跑马灯")
         }
+        Divider().padding(.leading, 66)
+        setting("pencil.and.scribble","屏幕画板","空白处默认穿透。点左上角 × 关闭画板和旁白。"){
+          Button("打开画板"){model.showInk(InkPlan("open"))}
+        }
+        InkPreferences(model:model)
       }.configurationGroup()
       Text("权限与数据").font(.headline).padding(.top, 12)
       VStack(spacing: 0) {
-        setting("lock.shield", "系统权限", "检查屏幕录制、辅助功能、麦克风与语音识别权限。", tint: .teal) {
-          Button("权限检查") { model.permissions = true }.controlSize(isPersonalApp ? .regular : .large)
+        setting("lock.shield", "系统权限", "检查屏幕录制、辅助功能与语音输入权限。", tint: .teal) {
+          Button("权限检查") { model.permissions = true }.controlSize(.large)
         }
-        if isPersonalApp {
-          Divider().padding(.leading, 54)
-          setting("waveform", "语音", "设置听写和朗读服务。") {
-            Button("语音设置") { model.speechSettings = true }
+        if model.agentAvailable {
+          Divider().padding(.leading,66)
+          setting("bubble.left","个人助理",model.agentRunning ? "结束助理后，悬浮窗、CLI 和 MCP 仍可使用。" : "打开对话时启动，沿用 Desktop 会话和记忆。") {
+            Button(model.agentRunning ? "结束助理" : "打开对话") {
+              if model.agentRunning { model.emit("agentClose") } else { model.section = "chat" }
+            }.disabled(model.listening || model.connecting || !model.personal.status.isEmpty || model.running != nil)
           }
         }
-        Divider().padding(.leading, isPersonalApp ? 54 : 66)
-        setting("folder", "本机数据", isPersonalApp ? "对话、任务、技能和环境。备份前请先退出应用。" : "查看本机模型偏好和任务看板记录。") {
-          Button("在 Finder 中查看") {
-            NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser
-              .appendingPathComponent("Library/Application Support/" + (isPersonalApp ? personalFolder : "dsh-openskydive")))
-          }.controlSize(isPersonalApp ? .regular : .large)
+        Divider().padding(.leading, 66)
+        setting("folder", "本机数据", "查看本机模型偏好和任务看板记录。") {
+          Menu("在 Finder 中查看") {
+            let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+            ForEach(["dsh-openskydive","OpenSkydive","OpenSkydive/Desktop","OpenSkydive/Personal"],id:\.self) { path in
+              let url = support.appendingPathComponent(path)
+              if FileManager.default.fileExists(atPath:url.path) {
+                Button(["dsh-openskydive":"视觉模型与任务","OpenSkydive":"共享配置",
+                        "OpenSkydive/Desktop":"对话与记忆","OpenSkydive/Personal":"旧版数据"][path] ?? path) {
+                  NSWorkspace.shared.open(url)
+                }
+              }
+            }
+          }.fixedSize().controlSize(.large)
         }
       }.configurationGroup()
       HStack {
@@ -376,7 +401,7 @@ struct HarnessView: View {
   @ViewBuilder func modelRow(_ item: ModelChoice) -> some View {
     HStack(spacing:14) {
       Image(systemName: item.ready ? "checkmark.circle.fill" : "arrow.down.circle")
-        .font(.system(size:20)).foregroundStyle(item.ready ? (isPersonalApp ? lime : configurationTint) : faded).frame(width:25)
+        .font(.system(size:20)).foregroundStyle(item.ready ? (configurationTint) : faded).frame(width:25)
       VStack(alignment:.leading,spacing:5) {
         Text(item.name).font(.system(size:15,weight:.medium))
         Text(item.size + " · " + (item.backend ?? (item.vision == true ? "本机视觉" : "本机对话")))
@@ -393,20 +418,20 @@ struct HarnessView: View {
             Button("查看权重") {NSWorkspace.shared.open(URL(fileURLWithPath:path))}
           }
         } else {
-          if isPersonalApp {
-            Button(model.data.model == item.id && model.online == nil ? "当前对话" : "用于对话") {
-              model.emit("select", id:item.id); model.online=nil
+          if model.agentAvailable {
+            Button(model.chatModel == item.id && model.online == nil ? "当前对话" : "用于对话") {
+              model.emit("chatModel", id:item.id); model.online=nil
             }
           }
           if item.vision == true {
-            Button(state.vision == item.id && (isPersonalApp || model.online == nil) ? "当前视觉" : "用于视觉") {
-              model.emit(isPersonalApp ? "modelVision" : "select",id:item.id)
+            Button(state.vision == item.id && (model.agentAvailable || model.online == nil) ? "当前视觉" : "用于视觉") {
+              model.emit("select",id:item.id)
               model.online=nil
             }
           }
         }
         Button("校验") { model.emit("modelVerify",id:item.id) }
-        if isPersonalApp {
+        if model.agentRunning {
           Button { remove=item } label: { Image(systemName:"trash") }.help("删除模型")
         }
       } else {
@@ -422,8 +447,8 @@ struct HarnessView: View {
     let installed=filtered.filter{$0.ready}
     let available=filtered.filter{!$0.ready}
     return VStack(alignment:.leading,spacing:14) {
-      if isPersonalApp {
-        title("当前分工","对话 · " + (model.online?.model ?? model.data.model) + "     桌面视觉 · " + state.vision)
+      if model.agentAvailable {
+        title("当前分工","对话 · " + (model.online?.model ?? model.chatModel ?? "未选择") + "     桌面视觉 · " + state.vision)
       } else if let remote = model.online {
         title(remote.provider.rawValue + " · " + remote.model, remote.images ? "发送文字与整屏截图" : "仅发送屏幕文字")
       }
@@ -704,5 +729,30 @@ struct EditSkill: View {
         }.keyboardShortcut(.defaultAction).disabled(draft.text.isEmpty)
       }
     }.padding(24).frame(width: 650, height: 490)
+  }
+}
+
+private struct InkPreferences: View {
+  @ObservedObject var model:AssistantModel
+  private var background:Binding<Int> {Binding(get:{model.boardBackground},set:{model.changeBoard(background:$0)})}
+  private var elements:Binding<Int> {Binding(get:{model.boardElements},set:{model.changeBoard(elements:$0)})}
+
+  private func row(_ name:String,_ value:Binding<Int>,_ minimum:Int,_ maximum:Int) -> some View {
+    HStack(spacing:12) {
+      Text(name)
+      Spacer()
+      Slider(value:Binding(get:{ Double(value.wrappedValue) },set:{value.wrappedValue=Int($0)}),
+             in:Double(minimum)...Double(maximum),step:5).frame(width:160).accessibilityLabel(name)
+      Text("\(value.wrappedValue)%").monospacedDigit().frame(width:46,alignment:.trailing)
+    }.padding(.horizontal,18).padding(.leading,36)
+  }
+  var body: some View {
+    VStack(spacing:10){
+      row("整屏背景不透明度",background,5,30)
+      row("元素底色不透明度",elements,0,60)
+      Text("数值越大，底色越明显。文字、轮廓和连线保持清晰。")
+        .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,54)
+    }.padding(.bottom,16)
+      .disabled(model.boardPath.isEmpty)
   }
 }

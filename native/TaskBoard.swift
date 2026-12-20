@@ -68,6 +68,7 @@ struct TaskBoard: View {
         Image(systemName: "magnifyingglass").foregroundStyle(faded)
         TextField("搜索任务或链路 ID", text: $model.query).textFieldStyle(.plain).frame(width: 140)
       }
+      if !model.deferred.isEmpty { DeferredTasks(items: model.deferred) }
       HStack(alignment: .top, spacing: 10) {
         ForEach(Lane.allCases, id: \.rawValue) { lane in
           let column = jobs.filter { $0.lane == lane }.sorted {
@@ -187,7 +188,7 @@ private struct TraceSheet: View {
                 LazyVStack(spacing: 0) {
                   ForEach(job.trace ?? []) { event in
                     HStack {
-                      if isPersonalApp && event.phase == "act" {
+                      if model.agentAvailable && event.phase == "act" {
                         Toggle(
                           "",
                           isOn: Binding(
@@ -230,7 +231,7 @@ private struct TraceSheet: View {
               selected = nil
               model.emit("remove", id: job.id)
             }
-            if isPersonalApp && job.duplex != true {
+            if model.agentAvailable && job.duplex != true {
               Button("沉淀技能") {
                 selected = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

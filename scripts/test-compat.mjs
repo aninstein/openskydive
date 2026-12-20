@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { PluginHost } from '../src/runtimes.mjs'
 const root = await mkdtemp(join(tmpdir(), 'openskydive-host-'))
-const host = new PluginHost(root, () => {}, resolve('bin/OpenSkydive.app/Contents/Resources'))
+const host = new PluginHost(root, () => {}, resolve('../openskydive-desktop/bin/OpenSkydive Desktop.app/Contents/Resources'))
 const name = 'dsh-openskydive'
 const pkg = resolve(process.argv[2] ?? name + '-' + pkgInfo.version + '.tgz')
 try {

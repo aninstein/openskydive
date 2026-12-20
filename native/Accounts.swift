@@ -40,7 +40,7 @@ enum Vault {
   static func query(_ id: UUID) -> JSON {
     [
       kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: id.uuidString,
-      kSecAttrService as String: personalBundle + ".credentials",
+      kSecAttrService as String: desktopBundle + ".credentials",
     ]
   }
   static func save(_ id: UUID, _ secret: String) throws {
@@ -105,7 +105,6 @@ final class Accounts: ObservableObject {
   }
   private let key = "openskydive.accounts"
   init() {
-    guard isPersonalApp else { return }
     let defaults = UserDefaults.standard
     let current = defaults.data(forKey: key)
     // Import account metadata once. Credentials remain in the original app's Keychain.

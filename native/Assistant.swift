@@ -72,6 +72,7 @@ struct Snapshot: Decodable {
 @MainActor
 final class AssistantModel: ObservableObject {
   @Published var data = Snapshot()
+  @Published var deferred: [DeferredTask] = []
   @Published var library = LibraryState()
   @Published var shop = false
   @Published var visionStore: VisionStore?
@@ -110,8 +111,16 @@ final class AssistantModel: ObservableObject {
     }
     return nil
   }
-  @Published var section = isPersonalApp ? "chat" : "tasks" {
-    didSet { if section != "chat" && (listening || connecting) { autoRevealMini() } }
+  @Published var agentAvailable = false
+  @Published var agentRunning = false
+  @Published var chatModel: String?
+  @Published var routeToAgent = UserDefaults.standard.bool(forKey:"float.agent")
+  var usesAgent: Bool { agentAvailable && routeToAgent }
+  @Published var section = "tasks" {
+    didSet {
+      if section != "chat" && (listening || connecting) { autoRevealMini() }
+      if agentAvailable && ["chat","memory","skills","plugins","env","keys"].contains(section) { emit("agentOpen") }
+    }
   }
   @Published var personal = PersonalState()
   @Published var question = ""
@@ -152,6 +161,7 @@ final class AssistantModel: ObservableObject {
   }
 
   func endCall() {
+    if listening {ScreenInk.shared.close()}
     connection?.cancel()
     connection=nil
     connecting=false
@@ -192,11 +202,10 @@ final class AssistantModel: ObservableObject {
   }
 
   func sendChat(_ text:String, spoken:Bool) {
+    ScreenInk.shared.interrupt()
     reader.stop()
     var payload:JSON=["op":"ask","text":text,"skill":skill,"scope":scope,"spoken":spoken]
-    #if SKY_DESKTOP
     if let session = personal.sessions {payload["sessionId"]=session.current}
-    #endif
     if let online, !spoken {payload["remote"]=online.fields}
     personal.status="正在思考"
     notice=""
@@ -207,7 +216,7 @@ final class AssistantModel: ObservableObject {
   @Published var permissions = false
   let reader = Reader()
   var voiceHint: String {
-    isPersonalApp && UserDefaults.standard.bool(forKey: "cloudASR") ? "豆包 · 点停止上传" : "本机听写 · 停顿提交"
+    SpeechSource.input != .system ? SpeechSource.input.title + " · 点停止上传" : "本机听写 · 停顿提交"
   }
   var canAsk: Bool {
     transcript == nil
@@ -249,10 +258,27 @@ final class AssistantModel: ObservableObject {
     let responding = !personal.status.isEmpty
     personal = state
     if responding, state.status.isEmpty, let item = state.messages.last, item.role == "assistant",
+      !skipInkReceipt,
       item.desktop == nil, transcript == nil, caption.isEmpty, UserDefaults.standard.bool(forKey: "autoSpeak")
     {
       speak(item.text)
     }
+    if state.status.isEmpty {skipInkReceipt=false}
+  }
+  @Published var boardBackground=5
+  @Published var boardElements=15
+  @Published var boardPath=""
+  @Published var boardActive=false
+  func changeBoard(background:Int?=nil,elements:Int?=nil) {
+    if let background {boardBackground=background}
+    if let elements {boardElements=elements}
+    reply(["op":"boardSettings","background":boardBackground,"elements":boardElements])
+  }
+  var skipInkReceipt=false
+  func showInk(_ plan:InkPlan,id:String?=nil) {
+    reader.stop()
+    if !["close","save"].contains(plan.kind) {hide()}
+    do {try ScreenInk.shared.show(plan,id:id)} catch {notice="画板启动失败";show()}
   }
   func startLive() {
     guard running == nil, !data.held, !data.blocked, transcript == nil, target == nil else { return }
@@ -295,12 +321,16 @@ final class AssistantModel: ObservableObject {
   let voice = VoiceInput()
   @Published var transcript: String?
   @Published var notice = ""
+  let shortcut = Shortcut()
   @Published var miniVisible = false
   @Published var panelJob: String?
   @Published var panelPaused = false
   @Published var panelWaiting = false
   @Published var edgeGlowEnabled = UserDefaults.standard.bool(forKey: EdgeGlow.preference) {
-    didSet { UserDefaults.standard.set(edgeGlowEnabled, forKey: EdgeGlow.preference) }
+    didSet {
+      UserDefaults.standard.set(edgeGlowEnabled, forKey: EdgeGlow.preference)
+      if SpeechSource.cli { StandaloneFloat.post(StandaloneFloat.glowChanged,"refresh") }
+    }
   }
   var taskAnimating: Bool {
     guard let job = running, !panelPaused, !panelWaiting else { return false }
@@ -320,7 +350,8 @@ final class AssistantModel: ObservableObject {
     call.onset = { [weak self] in
       guard let self else {return}
       self.interrupted=false
-      self.overlap=self.reader.recentlySpeaking
+      self.overlap=self.reader.recentlySpeaking || ScreenInk.shared.audible
+      ScreenInk.shared.interrupt()
       self.reader.stop()
     }
     call.words = { [weak self] text,final in self?.receiveWords(text,final:final) }
@@ -345,7 +376,7 @@ final class AssistantModel: ObservableObject {
     case .stop: if let job = running { emit("cancel", id: job.id) }
     case .discard: break
     case .task(let text, let length):
-      if isPersonalApp && section != "tasks" && length == nil {
+      if agentAvailable && section == "chat" && length == nil {
         section = "chat"
         show()
         let draft = !question.isEmpty
@@ -357,7 +388,7 @@ final class AssistantModel: ObservableObject {
       let draft = !goal.isEmpty || !receipt.isEmpty
       goal += (goal.isEmpty ? "" : " ") + text
       if canAdd && !draft {
-        add()
+        add(spoken:true)
         if !data.held && running == nil { hide() } else { show() }
       } else {
         notice = draft ? "已补充到草稿，核对后点加入队列。" : "请检查模型和模式，再加入队列。"
@@ -374,34 +405,30 @@ final class AssistantModel: ObservableObject {
   func submitFloating(_ text:String) -> String? {
     guard running == nil, personal.status.isEmpty else { return "请等当前任务结束后再发送" }
     guard transcript == nil, !connecting else { return "请先结束当前语音输入" }
-    #if SKY_DESKTOP
-    return sendFloatingMessage(text)
-    #else
-    if isPersonalApp { sendChat(text,spoken:false); return nil }
-    guard ready else {return "请先在主窗口准备视觉模型"}
+    if routeToAgent {
+      guard agentAvailable else { return "个人助理不可用，请打开 Desktop 或改为直接执行" }
+      return sendFloatingMessage(text)
+    }
     guard !data.held else {return "请先在任务看板继续队列"}
     guard mode != "control" || !data.blocked else {return "系统输入已禁用"}
-    var payload:JSON = ["op":"add","mode":mode,"goal":text,"until":""]
+    var payload:JSON = ["op":"floatTask","mode":mode,"goal":text,"until":""]
     if let online { payload["remote"] = online.fields }
     chatOutput(payload)
     return nil
-    #endif
   }
 
-  func add() {
+  func add() { add(spoken:false) }
+  private func add(spoken:Bool) {
     guard canAdd else { return }
     notice = ""
     var payload: JSON = [
-      "op": "add", "goal": goal, "mode": mode, "until": mode == "control" ? receipt : "",
+      "op": spoken ? "voiceTask" : "add", "goal": goal, "mode": mode, "until": mode == "control" ? receipt : "",
     ]
     if let online { payload["remote"] = online.fields }
     reply(payload)
     goal = ""
     receipt = ""
     query = ""
-    if isPersonalApp && !data.held && running == nil {
-      hide()
-    }
   }
   var canAdd: Bool {
     transcript == nil && ready && !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -418,7 +445,7 @@ struct Mic: View {
     let uploading = model.voice.recordingCloud
     Button {
       model.reader.stop()
-      if isPersonalApp && (model.section=="chat" || model.listening || model.connecting) && !active {
+      if model.agentAvailable && (model.section=="chat" || model.listening || model.connecting) && !active {
         model.toggleCall()
       } else { model.voice.toggle() }
     } label: {
@@ -427,8 +454,8 @@ struct Mic: View {
         .frame(width: 34, height: 34).background(calling || active ? Color.red : lime, in: Circle())
     }.buttonStyle(.plain).disabled(
       model.running?.duplex == true
-    ).help(calling ? "结束语音对话" : isPersonalApp && model.section=="chat" && !active ? "持续语音对话 · 本机听写，明确指令会操作桌面" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
-      .accessibilityLabel(calling ? "结束语音对话" : isPersonalApp && model.section=="chat" && !active ? "开始语音对话" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
+    ).help(calling ? "结束语音对话" : model.agentAvailable && model.section=="chat" && !active ? "持续语音对话 · 本机听写，明确指令会操作桌面" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
+      .accessibilityLabel(calling ? "结束语音对话" : model.agentAvailable && model.section=="chat" && !active ? "开始语音对话" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
   }
 }
 
@@ -459,7 +486,7 @@ private struct Board: View {
       }
       HStack(spacing: 12) {
         Picker("模式", selection: $model.mode) {
-          if isPersonalApp { Text("只读屏幕").tag("read") }
+          if model.agentAvailable { Text("只读屏幕").tag("read") }
           Text("仅指引").tag("guide")
           Text("允许操作").tag("control")
         }.labelsHidden().frame(width: 112)
@@ -505,7 +532,7 @@ private struct Board: View {
             }.controlSize(.large).help("显示或关闭任务浮窗")
             Button("收起", action: model.hide).controlSize(.large)
           }
-          if !isPersonalApp, let remote = model.online {
+          if let remote = model.online {
             Label(remote.provider.rawValue + " · " + remote.model +
               (remote.images ? " · 将发送文字与整屏截图" : " · 将发送屏幕文字"), systemImage: "cloud")
               .foregroundStyle(.orange).font(.callout)
@@ -524,7 +551,7 @@ private struct Board: View {
       maxHeight: .infinity
     )
     .background { ConfigurationBackground().ignoresSafeArea() }
-    .foregroundStyle(.primary).tint(isPersonalApp ? lime : configurationTint)
+    .foregroundStyle(.primary).tint(configurationTint)
     .onChange(of: scheme, initial: true) { Brand.setDockIcon(scheme) }
     .modifier(
       AccountSheets(
@@ -538,7 +565,9 @@ private struct Board: View {
     .sheet(item: $model.draft) { EditSkill(model: model, draft: $0) }
     .sheet(item: $model.note) { EditNote(note: $0) }
     .sheet(isPresented: $model.permissions) { PermissionSettings().configurationSheet() }
-    .sheet(isPresented: $model.speechSettings) { SpeechSettings() }
+    .sheet(isPresented: $model.speechSettings) {
+      CLISpeechSettings().configurationSheet()
+    }
     .sheet(isPresented: $model.settings) {
       OnlineSettings(current: model.online?.provider ?? .deepseek) { model.online = $0 }
         .configurationSheet()
@@ -568,9 +597,19 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var taskAnswer:String?
   private var thread:String?
   private var standalone: DispatchSourceProcess?
-  private var shortcut: Shortcut?
   private var item: NSStatusItem?
   private var hideAfterFullScreen = false
+
+  static func editMenu() -> NSMenu {
+    let menu = NSMenu(title: "编辑")
+    for (title, action, key) in [
+      ("剪切", #selector(NSText.cut(_:)), "x"), ("复制", #selector(NSText.copy(_:)), "c"),
+      ("粘贴", #selector(NSText.paste(_:)), "v"), ("全选", #selector(NSText.selectAll(_:)), "a"),
+    ] {
+      menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+    }
+    return menu
+  }
 
   private func addMenu() {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -578,43 +617,21 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     status.button?.image = Brand.menu
     status.button?.toolTip = appDisplayName
     let menu = NSMenu()
-    if isPersonalApp {
-      shortcut = Shortcut { [weak self] in self?.chat() }
-      let enabled = shortcut?.install() == true
-      menu.addItem(
-        withTitle: enabled ? "个人助理    ⌃⌥空格" : "个人助理", action: #selector(chat), keyEquivalent: ""
-      ).target = self
-      if !enabled { model.notice = "快捷键已被占用，请从菜单栏降落伞打开助理。" }
-      let main = NSMenu()
-      let edit = NSMenu(title: "编辑")
-      for (title, action, key) in [
-        ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a"),
-      ] {
-        edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
-      }
-      main.addItem(withTitle: appDisplayName, action: nil, keyEquivalent: "").submenu = NSMenu()
-      main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
-      main.items.first?.submenu?.addItem(
-        withTitle: "退出 " + appDisplayName, action: #selector(quit), keyEquivalent: "q"
-      ).target = self
-      let view = NSMenu(title: "窗口")
-      view.addItem(
-        withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-      view.addItem(
-        withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-      let fullScreen = view.addItem(
-        withTitle: "切换全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
-      fullScreen.target = window
-      fullScreen.keyEquivalentModifierMask = [.control, .command]
-      main.addItem(withTitle: "窗口", action: nil, keyEquivalent: "").submenu = view
-      NSApp.mainMenu = main
+    // The accessory app also needs a main menu so AppKit can route editing shortcuts
+    // to the active field editor, including a secure field inside a sheet.
+    let main = NSMenu()
+    main.addItem(withTitle: appDisplayName, action: nil, keyEquivalent: "").submenu = NSMenu()
+    main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = Self.editMenu()
+    NSApp.mainMenu = main
+    model.shortcut.show = { [weak self] in
+      guard let self else {return}
+      if self.model.miniVisible { self.closeMini() } else { self.showMini() }
     }
-    if !isPersonalApp {
-      menu.addItem(withTitle:"本机模型",action:#selector(modelSettings),keyEquivalent:"").target = self
-    }
+    model.shortcut.install(model.shortcut.current)
+    menu.addItem(withTitle:"本机模型",action:#selector(modelSettings),keyEquivalent:"").target = self
     menu.addItem(withTitle:"设置…",action:#selector(generalSettings),keyEquivalent:",").target = self
     for (title, action) in [
-      ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
+      ("屏幕画板…",#selector(boardSettings)), ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
       ("退出 " + appDisplayName, #selector(quit)),
     ] {
       let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
@@ -625,6 +642,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   @objc private func chat() {
     model.voice.cancel()
     model.section = "chat"
+    show()
+  }
+  @objc private func boardSettings() {
+    model.section="board"
     show()
   }
   @objc private func generalSettings() {
@@ -643,6 +664,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   @objc private func quit() { NSApp.terminate(nil) }
   func applicationWillTerminate(_ notification: Notification) {
+    ScreenInk.shared.close()
     updates?.cancel()
     edgeGlow.stop()
     model.voice.cancel()
@@ -667,7 +689,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   private func syncMini() {
-    #if SKY_DESKTOP
     if thread != model.personal.sessions?.current {
       if thread != nil {
         companion.clearCard()
@@ -677,7 +698,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       }
       thread = model.personal.sessions?.current
     }
-    #endif
     let active = model.listening || model.transcript != nil
     if recording != active {
       recording = active
@@ -687,7 +707,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     if let run = model.running { lastJob = run.id }
     guard model.panelJob == nil else { return }
     let last = model.personal.messages.last
-    let preview = last?.role == "assistant" ? last?.text ?? "" : ""
+    let preview = model.usesAgent && last?.role == "assistant" ? last?.text ?? "" : ""
     let current = model.running?.goal ?? (model.personal.status.isEmpty ? nil : model.personal.messages.last(where:{$0.role=="user"})?.text)
     let detail = [model.transcript ?? "",model.caption,model.personal.status,
                   model.connecting ? "正在连接…" : "",active ? "正在听" : "",model.running?.label ?? ""]
@@ -700,10 +720,8 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
         [job.label,job.detail].filter{!$0.isEmpty}.joined(separator:" · ")
     } ?? ""
     var history:[String] = []
-    #if SKY_DESKTOP
-    companion.contextTitle = model.floatingContext
-    history = model.personal.sessions?.steps ?? []
-    #endif
+    companion.contextTitle = model.usesAgent ? model.floatingContext : "新任务"
+    if model.usesAgent { history = model.personal.sessions?.steps ?? [] }
     var warning = model.data.error.isEmpty ? model.personal.warning : model.data.error
     if last?.role == "notice", !stopped, model.personal.status.isEmpty { warning = last?.text ?? "" }
     if ended?.state == "review" || (ended?.state == "interrupted" && ended?.result != "user-stopped") {
@@ -721,6 +739,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     if let id = floatingJob, let job = model.data.jobs.first(where:{$0.id == id && !$0.active}) {
       floatingJob = nil
+      if !suppressed, job.state == "done", UserDefaults.standard.bool(forKey:"autoSpeak") {
+        let answer = taskAnswer ?? job.answer ?? ""
+        model.reader.speak(answer.isEmpty ? job.label : answer) { [weak self] in self?.companion.notice($0) }
+      }
       if let text = taskAnswer ?? job.answer, !text.isEmpty, !suppressed, !companion.ball,
          job.state == "done" || job.state == "review" {
         queuedCard = FloatingCard(title:job.label,summary:text)
@@ -762,7 +784,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       model.panelQuestion = false
       model.miniVisible = false
       if !suppressed && (keepMini || !window.isVisible || model.listening) { showMini() }
-    case "home" where id == model.panelJob: if isPersonalApp { chat() } else { tasks() }
+    case "home" where id == model.panelJob: if model.usesAgent { chat() } else { tasks() }
     case "microphone" where id == model.panelJob: stopMicrophone()
     case "hide" where id == model.panelJob: closeMini()
     case "stop" where id == model.panelJob: model.emit("cancel",id:id)
@@ -775,6 +797,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           let app = NSRunningApplication(processIdentifier:pid),
           app.bundleIdentifier == Bundle.main.bundleIdentifier,
           let state = event.object as? String, ["visible","hidden"].contains(state) else {return}
+    if !model.shortcut.error.isEmpty { model.shortcut.install(model.shortcut.current) }
     if standalone?.handle != UInt(pid) {
       standalone?.cancel()
       let source = DispatchSource.makeProcessSource(identifier:pid,eventMask:.exit,queue:.main)
@@ -798,13 +821,14 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   @objc private func showMini() {
+    if model.usesAgent && !model.agentRunning { model.emit("agentOpen") }
     suppressed = false
     UserDefaults.standard.set(false,forKey:"float.closed")
     keepMini = true
     model.miniVisible = true
     publishPreferences()
     if model.panelJob != nil { model.panelAction("show");return }
-    if !isPersonalApp { StandaloneFloat.post(StandaloneFloat.request,"show") }
+    StandaloneFloat.post(StandaloneFloat.request,"show")
     if standalone != nil {return}
     syncMini()
     companion.display()
@@ -817,10 +841,11 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     UserDefaults.standard.set(true,forKey:"float.closed")
     keepMini = false
     stopMicrophone()
+    model.reader.stop()
     companion.dismiss()
     publishPreferences()
     model.panelAction("hide")
-    if !isPersonalApp { StandaloneFloat.post(StandaloneFloat.request,"hide") }
+    StandaloneFloat.post(StandaloneFloat.request,"hide")
     model.miniVisible = false
   }
   private func hideBoard() {
@@ -840,27 +865,35 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   #endif
 
   func start() throws {
-    let notice = Notification.Name(
-      (Bundle.main.bundleIdentifier ?? "io.github.aninstein.openskydive") + ".show")
     #if !SHOWCASE
       let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-        isPersonalApp
-          ? "Library/Caches/" + personalFolder : "Library/Application Support/dsh-openskydive")
+        "Library/Application Support/dsh-openskydive")
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       lock = open(folder.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o600)
       guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
       if flock(lock, LOCK_EX | LOCK_NB) != 0 {
-        DistributedNotificationCenter.default().postNotificationName(
-          notice, object: nil, userInfo: ["mode":CommandLine.arguments.last ?? ""], deliverImmediately: true)
         reply(["op": "existing"])
         exit(0)
       }
-      DistributedNotificationCenter.default().addObserver(
-        self, selector: #selector(openRequested(_:)), name: notice, object: nil)
     #endif
+    NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didWakeNotification, object:nil, queue:.main) { _ in
+      reply(["op":"schedulerWake"])
+    }
+    for name in [Notification.Name.NSSystemTimeZoneDidChange, Notification.Name.NSSystemClockDidChange] {
+      NotificationCenter.default.addObserver(forName:name, object:nil, queue:.main) { _ in reply(["op":"schedulerWake"]) }
+    }
     NSApp.delegate = self
     model.show = { [weak self] in self?.show() }
+    ScreenInk.shared.onFailure = { [weak self] message in
+      self?.model.notice=message
+      self?.companion.notice(message)
+    }
+    ScreenInk.shared.onState = { [weak self] text,active in
+      if !active,self?.companion.boardPreparing==true {reply(["op":"cancelBoardPlan"])}
+      self?.model.boardActive=active
+      if !SpeechSource.cli {self?.companion.boardState(text,active:active)}
+    }
     model.hide = { [weak self] in self?.hideBoard() }
     model.toggleFullScreen = { [weak self] in self?.window.toggleFullScreen(nil) }
     model.autoRevealMini = { [weak self] in if self?.suppressed == false { self?.showMini() } }
@@ -872,45 +905,45 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     window.titlebarAppearsTransparent = true
     window.isReleasedWhenClosed = false
     window.delegate = self
-    if !isPersonalApp {
-      window.isOpaque = false
-      window.backgroundColor = .clear
-      window.hasShadow = true
-    }
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.hasShadow = true
     window.contentView = NSHostingView(rootView: Board(model: model))
     window.isMovableByWindowBackground = true
     window.collectionBehavior = [.fullScreenPrimary, .fullScreenAllowsTiling]
     window.contentMinSize = NSSize(width: 800, height: 620)
-    if !isPersonalApp { window.setContentSize(NSSize(width: 1040, height: 680)) }
+    window.setContentSize(NSSize(width: 1040, height: 680))
     window.center()
-    if isPersonalApp { _ = window.setFrameAutosaveName("OpenSkydiveMain") }
-    companion.onCompose = { [weak self] text in
-      guard let self else {return "助手未就绪"}
-      return self.model.submitFloating(text)
+    if SpeechSource.cli {
+      ScreenInk.shared.companion = companion
+      companion.serviceGlow = edgeGlow
+      model.reader.onActivity = { [weak self] in self?.companion.replyActivity = $0 }
+    }
+    companion.onCompose = { text in
+      reply(["op":"floating","text":text])
+      return nil
     }
     companion.onCancelTask = { [weak self] in
       guard let self else {return}
       if let job = self.model.running { self.model.emit("cancel",id:job.id) }
-      else if isPersonalApp { self.model.emit("stopChat") }
+      else if self.model.agentRunning { self.model.emit("stopChat") }
     }
     companion.onHide = { [weak self] in self?.closeMini() }
     companion.onHome = { [weak self] in
-      if isPersonalApp { self?.chat() } else { self?.tasks() }
+      if self?.model.usesAgent == true { self?.chat() } else { self?.tasks() }
     }
-    #if SKY_DESKTOP
-    companion.onLiveStart = { [weak self] in self?.model.startLive() }
-    companion.onVoiceDraft = { [weak self] file in
-      guard let self, self.model.running == nil, !self.model.listening, !self.model.connecting else { return }
-      reply(["op":"duplex","voiceDraft":file])
+    companion.onAgentChoice = { [weak self] useAgent in
+      self?.model.routeToAgent = useAgent
+      UserDefaults.standard.set(useAgent,forKey:"float.agent")
+      self?.companion.agentAvailable = self?.model.agentAvailable == true || useAgent
+      if useAgent { self?.model.emit("agentOpen") }
     }
-    #endif
     companion.onMicrophone = { [weak self] in self?.stopMicrophone() }
     companion.onPreferences = { [weak self] _ in self?.publishPreferences() }
     companion.resize()
     updates = model.objectWillChange.sink { [weak self] _ in
       DispatchQueue.main.async {
         guard let self else { return }
-        self.edgeGlow.update(enabled: isPersonalApp && self.model.edgeGlowEnabled, busy: self.model.edgeGlowBusy)
         self.syncMini()
       }
     }
@@ -919,12 +952,10 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #else
       addMenu()
     #endif
-    if !isPersonalApp {
-      DistributedNotificationCenter.default().addObserver(self,selector:#selector(standaloneState(_:)),
+    DistributedNotificationCenter.default().addObserver(self,selector:#selector(standaloneState(_:)),
         name:StandaloneFloat.state,object:nil,suspensionBehavior:.deliverImmediately)
-      if CommandLine.arguments.last != "--float" { StandaloneFloat.post(StandaloneFloat.request,"query") }
-    }
-    openRequested(nil)
+    StandaloneFloat.post(StandaloneFloat.request,"query")
+    openRequested(CommandLine.arguments.last ?? "")
     read()
     #if SHOWCASE
       Task {
@@ -937,30 +968,17 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #else
       reply(["op": "ready"])
       publishPreferences()
-      #if SKY_DESKTOP
-      if ["--voice-draft","--voice-run"].contains(CommandLine.arguments.dropLast().last ?? ""), let file = CommandLine.arguments.last {
-        var command: JSON = ["op":"duplex", "voiceDraft":file, "evidence":CommandLine.arguments.contains("--evidence"),
-                             "voiceRun":CommandLine.arguments.dropLast().last == "--voice-run"]
-        if let i=CommandLine.arguments.firstIndex(of:"--page"), i+1 < CommandLine.arguments.count-2 {
-          command["page"] = CommandLine.arguments[i+1]
-        }
-        reply(command)
-      }
-      #endif
     #endif
   }
-  @objc func openRequested(_ note:Notification?) {
-    let mode = (note?.userInfo?["mode"] as? String) ?? CommandLine.arguments.last ?? ""
-    if isPersonalApp, note == nil, ["--voice-draft","--voice-run"].contains(CommandLine.arguments.dropLast().last ?? "") {
-      showMini()
-      return
-    }
+  private func openRequested(_ mode:String) {
+    if mode == "--desktop" { return }
+    if mode == "--board-settings" {boardSettings();return}
     if mode == "--float" { showMini(); return }
-    if !isPersonalApp && ["--config","--store"].contains(mode) {
+    if ["--config","--store"].contains(mode) {
       model.shop = mode == "--store"
       model.section = "models"
     }
-    if !isPersonalApp && mode == "--settings" { generalSettings(); return }
+    if mode == "--settings" { generalSettings(); return }
     show()
   }
   @objc func show() {
@@ -995,7 +1013,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           let wasLive = self.model.running?.duplex == true
           if let value = self.companion.submitting {
             if !data.error.isEmpty { self.companion.acknowledge(error:data.error) }
-            else if !isPersonalApp, let created = data.jobs.first(where:{ job in
+            else if let created = data.jobs.first(where:{ job in
                 job.goal == value && !self.model.data.jobs.contains(where:{$0.id == job.id})
             }) { self.floatingJob = created.id; self.taskAnswer = nil; self.companion.acknowledge() }
           }
@@ -1014,6 +1032,11 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
           }
           if !data.error.isEmpty { self.show() }
+        } else if let event = try? JSONDecoder().decode(InkEvent.self, from: Data(line.utf8)) {
+          if !self.model.personal.status.isEmpty {self.model.skipInkReceipt=true}
+          self.model.showInk(event.inkPlan,id:event.cardId)
+        } else if let event = try? JSONDecoder().decode(DeferredUpdate.self, from: Data(line.utf8)) {
+          self.model.deferred = event.deferred
         } else if let state = try? JSONDecoder().decode(PersonalEvent.self, from: Data(line.utf8)) {
           if let value = self.companion.submitting {
             if !state.personal.warning.isEmpty { self.companion.acknowledge(error:state.personal.warning) }
@@ -1034,6 +1057,53 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
         } else if let event = try? JSONDecoder().decode(VisionStoreEvent.self, from: Data(line.utf8)) {
           self.model.visionStore = event.store
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
+          if let page = flags["navigate"] as? String { self.openRequested("--" + page) }
+          if let available = flags["agentAvailable"] as? Bool {
+            self.model.agentAvailable = available
+            self.companion.agentAvailable = available || self.model.routeToAgent
+            if available && self.model.miniVisible && self.model.routeToAgent && !self.model.agentRunning { self.model.emit("agentOpen") }
+            self.companion.onLiveStart = available ? { [weak self] in self?.model.startLive() } : nil
+          }
+          if let running = flags["agentRunning"] as? Bool {
+            self.model.agentRunning = running
+            if !running {
+              self.model.personal = PersonalState()
+              if flags["agentError"] == nil {
+                self.model.routeToAgent = false
+                UserDefaults.standard.set(false,forKey:"float.agent")
+              }
+              self.model.endCall()
+              if ["chat","memory","skills","plugins","env","keys"].contains(self.model.section) { self.model.section = "settings" }
+            }
+          }
+          if let name = flags["chatModel"] as? String { self.model.chatModel = name }
+          if flags["desktopOpen"] as? Bool == true {
+            self.chat()
+            if !self.suppressed && !self.model.miniVisible { self.showMini() }
+          }
+          if let error = flags["agentError"] as? String {
+            self.model.notice = error
+            self.companion.acknowledge(error:error)
+            self.companion.notice(error)
+          }
+          if let cfg=flags["boardSettings"] as? JSON, let bg=cfg["background"] as? Int,
+             let el=cfg["elements"] as? Int, let path=cfg["path"] as? String {
+            self.model.boardBackground=bg;self.model.boardElements=el;self.model.boardPath=path
+            InkSettings.background=bg;InkSettings.elements=el
+            ScreenInk.shared.configure()
+          }
+          if let message=flags["boardError"] as? String {
+            self.companion.notice(message)
+            self.model.notice=message
+          }
+          if let preparing=flags["boardPreparing"] as? Bool {self.companion.boardPreparing=preparing}
+          if flags["boardAccepted"] != nil {self.companion.acceptBoard()}
+          if let value=flags["forwardFloating"] as? String,self.companion.submitting==value,
+             let error=self.model.submitFloating(value) {self.companion.acknowledge(error:error)}
+          if flags["boardSave"] != nil,let id=flags["cardId"] as? String {ScreenInk.shared.save(id)}
+          if flags["boardStatus"] != nil,let id=flags["cardId"] as? String {
+            reply(["op":"cardReceipt","cardId":id,"board":ScreenInk.shared.status])
+          }
           if let answer = flags["taskAnswer"] as? String, let id = flags["id"] as? String,
              self.floatingJob == id { self.taskAnswer = answer }
           if let payload = flags["card"] as? JSON, let id = flags["cardId"] as? String,

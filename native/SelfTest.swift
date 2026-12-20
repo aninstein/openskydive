@@ -1,4 +1,5 @@
 import AppKit
+import Security
 
 // No desktop access or generated input. Exercise the same OCR and action checks as a session.
 @MainActor func selfTest() throws {
@@ -23,6 +24,32 @@ import AppKit
         }
     }
     try testOnlineAndVoice()
+    try testSpeechConfig()
+    let edits = AssistantHost.editMenu()
+    guard edits.items.contains(where:{$0.keyEquivalent == "v" && $0.keyEquivalentModifierMask == .command &&
+                                      $0.action == #selector(NSText.paste(_:)) && $0.target == nil}),
+          edits.items.contains(where:{$0.keyEquivalent == "a" && $0.action == #selector(NSText.selectAll(_:))})
+    else {throw Failure("CLI field editing shortcuts")}
+    guard SpeechKeyState.lookup(errSecSuccess).label(editing:false) == "密钥已保存",
+          SpeechKeyState.saved.label(editing:true) == "新密钥未保存",
+          SpeechKeyState.lookup(errSecItemNotFound) == .missing,
+          SpeechKeyState.lookup(errSecInteractionNotAllowed) == .unknown
+    else {throw Failure("voice credential status")}
+    let voiceRequest = try SpeechSource.mossRequest(key:"test",wave:Data("test-wave".utf8))
+    let body = String(decoding:voiceRequest.httpBody ?? Data(),as:UTF8.self)
+    let speech = try SpeechSource.mossRequest(key:"test",text:"测试",voice:"sample")
+    let options = try JSONSerialization.jsonObject(with:speech.httpBody ?? Data()) as? JSON
+    guard voiceRequest.url?.path == "/v1/audio/transcriptions",
+          voiceRequest.value(forHTTPHeaderField:"Authorization") == "Bearer test",
+          body.contains("moss-transcribe-diarize-pro"),body.contains("test-wave"),
+          try SpeechSource.transcript(Data(#"{"text":"打开计算器"}"#.utf8)) == "打开计算器",
+          (try? SpeechSource.transcript(Data(#"{"text":" "}"#.utf8))) == nil,
+          speech.url?.path == "/v1/audio/speech",options?["voice_id"] as? String == "sample",
+          options?["input"] as? String == "测试",options?["delivery_method"] as? String == "audio"
+    else {throw Failure("MOSS speech contract")}
+    let invalidShortcut = Shortcut()
+    guard !invalidShortcut.install("A"), !invalidShortcut.install("⌃⌥ 未知"), invalidShortcut.install("")
+    else { throw Failure("shortcut validation") }
     let audio = Data("{\"code\":0,\"data\":\"YQ==\"}\n{\"code\":0,\"data\":\"Yg==\"}\n".utf8)
     let end = Data("{\"code\":20000000}\n".utf8)
     guard try Doubao.decodeAudio(audio + end) == Data("ab".utf8),
@@ -106,9 +133,36 @@ import AppKit
           home.headline.isHidden, home.status.isHidden, home.primary.isHidden, home.stop.isHidden,
           compact.size == NSSize(width:444,height:54), !home.animatingLogo,
           home.composer.editor.focusRingType == .none, home.composer.frame.contains(home.speak.frame),
-          home.fold.frame.minX > home.details.frame.minX, home.more.frame.minX > home.fold.frame.minX,
-          [home.fold,home.more,home.speak,home.details].allSatisfy({$0.image != nil && !$0.isHidden})
+          home.composer.frame.maxX + 6 == home.fold.frame.minX, home.more.frame.minX > home.fold.frame.maxX,
+          [home.fold,home.more,home.speak].allSatisfy({$0.image != nil && !$0.isHidden})
     else {throw Failure("unexpected single row \(compact)")}
+    guard let more = home.logo.contextMenu?(),
+          more.item(withTitle:"打开屏幕画板")?.action != nil,
+          more.item(withTitle:"调节")?.submenu?.item(withTitle:"操作速度")?.submenu != nil
+    else {throw Failure("missing floating commands")}
+    home.boardPreparing=true
+    guard home.animatingLogo,!home.glowBusy else {throw Failure("board planning feedback")}
+    home.boardState("正在准备",active:true,activity:.preparing)
+    home.boardPreparing=false
+    guard home.animatingLogo,!home.glowBusy else {throw Failure("voice synthesis feedback")}
+    home.boardState("正在讲解",active:true,activity:.playing)
+    guard home.animatingLogo,home.glowBusy,home.stop.isHidden else {throw Failure("board playback feedback")}
+    home.logo.performClick(nil)
+    guard home.ball,home.animatingLogo,home.glowBusy else {throw Failure("board ball motion")}
+    home.logo.performClick(nil)
+    home.boardState("画板已开启",active:true)
+    guard !home.animatingLogo,!home.glowBusy else {throw Failure("passive board feedback")}
+    home.replyActivity = .playing
+    guard home.animatingLogo,home.glowBusy else {throw Failure("reply playback feedback")}
+    home.replyActivity = .idle
+    home.boardState("动画",active:true,activity:.playing)
+    home.boardPreparing=true
+    home.boardPreparing=false
+    guard home.animatingLogo,home.glowBusy else {throw Failure("overlapping animation")}
+    home.boardState("画板已开启",active:true)
+    guard home.logo.contextMenu?().item(withTitle:"关闭画板")?.action != nil,
+          home.panel.frame == compact else {throw Failure("active board menu")}
+    home.boardState("",active:false)
     home.transcription(prefix:"草",text:"测试",final:false)
     home.transcription(prefix:"草",text:"稿",final:false)
     guard sent.isEmpty && home.composer.value == "草稿" else {throw Failure("partial transcript")}
@@ -169,21 +223,26 @@ import AppKit
     let model = AssistantModel()
     var payload:JSON = [:]
     model.chatOutput = { payload = $0 }
-    #if SKY_DESKTOP
+    model.agentAvailable = true
+    model.routeToAgent = true
     model.personal.sessions = DesktopSessions(current:"a",list:[.init(id:"a",title:"当前项目",engine:"local",workspace:"")],
                                             steps:[],connected:false)
     guard model.submitFloating("测试") == nil, payload["sessionId"] as? String == "a",
           payload["op"] as? String == "ask",model.floatingContext == "当前项目" else {throw Failure("desktop session")}
-    #else
-    if !isPersonalApp {
+    model.personal.status = ""
+    model.routeToAgent = false
+    do {
         model.data.ready = true
         guard model.submitFloating("测试") == nil, payload["goal"] as? String == "测试",
-              payload["op"] as? String == "add" else {throw Failure("CLI task")}
+              payload["op"] as? String == "floatTask" else {throw Failure("CLI task")}
     }
-    #endif
     let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
     guard submitted.approved, !submitted.started, submitted.review.state == .off, submitted.task.isHidden,
           submitted.stop.isHidden, submitted.primary.toolTip=="运行" else {throw Failure("countdown")}
+    submitted.boardState("播放中",active:true,activity:.playing)
+    guard submitted.animatingLogo,submitted.glowBusy else {throw Failure("live board playback")}
+    submitted.boardState("",active:false)
+    guard !submitted.animatingLogo,!submitted.glowBusy else {throw Failure("live board close")}
     submitted.setRecording(true)
     guard submitted.speak.contentTintColor == .systemRed, submitted.speak.toolTip=="停止收音",
           !submitted.started, submitted.stop.isHidden else {throw Failure("microphone state")}
@@ -212,7 +271,7 @@ import AppKit
     submitted.revealDetail()
     submitted.applyPage()
     guard submitted.lessonNext, submitted.page == nil,submitted.panel.frame.height==100 else {throw Failure("return to progress")}
-    let menu = submitted.settingsMenu()
+    guard let menu = submitted.logo.contextMenu?().item(withTitle:"调节")?.submenu else {throw Failure("task settings")}
     let delay = submitted.delay
     submitted.selectRate(menu.item(at:3)!)
     guard submitted.recognitionHz == 12, submitted.delay == delay else {throw Failure("recognition rate")}
@@ -325,4 +384,32 @@ private func testOnlineAndVoice() throws {
         guard ring.mask?.sublayers?.count == 4,
               (ring.animation(forKey:"edgeFlow") == nil) == reduced else { throw Failure("edge glow motion") }
     }
+}
+
+private func testSpeechConfig() throws {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer {try? fm.removeItem(at:folder)}
+    let config = SpeechConfig(directory:folder)
+    guard try config.key("doubao") == nil else {throw Failure("empty speech config")}
+    try config.set("first",for:"doubao")
+    try config.set("other",for:"moss")
+    try config.set("second",for:"doubao")
+    let attrs = try fm.attributesOfItem(atPath:config.file.path)
+    guard attrs[.posixPermissions] as? Int == 0o600,
+          (try? config.set("bad input",for:"doubao")) == nil,
+          try config.key("doubao") == "second",try config.key("moss") == "other"
+    else {throw Failure("speech config replacement")}
+    try config.set(nil,for:"doubao")
+    guard try config.key("doubao") == nil,try config.key("moss") == "other"
+    else {throw Failure("speech config removal")}
+    let broken = Data("{".utf8)
+    try broken.write(to:config.file)
+    guard (try? config.set("value",for:"moss")) == nil,try Data(contentsOf:config.file) == broken
+    else {throw Failure("malformed speech config overwritten")}
+    let target = folder.appendingPathComponent("target")
+    try fm.moveItem(at:config.file,to:target)
+    try fm.createSymbolicLink(at:config.file,withDestinationURL:target)
+    guard (try? config.set("value",for:"doubao")) == nil,try Data(contentsOf:target) == broken
+    else {throw Failure("speech config symlink")}
 }

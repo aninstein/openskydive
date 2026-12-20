@@ -2,6 +2,7 @@ import AppKit
 
 struct Request: Decodable {
     let op: String
+    let inkPlan: InkPlan?
     let permission: String?
     let voiceDraft: String?
     let voiceRun: Bool?
@@ -134,7 +135,13 @@ final class Service {
             control:control, image:images, local:request.local == true, screen:screen, visible:true,
             online:destination, shortcut:shortcut, submitted:submitted)
         bar = panel
-        if !isPersonalApp && request.panel == nil { panel.serviceGlow = EdgeGlow() }
+        if SpeechSource.cli {
+            // Both standalone MCP sessions and attached CLI jobs own their execution UI.
+            panel.serviceGlow = EdgeGlow()
+            ScreenInk.shared.companion = panel
+            DistributedNotificationCenter.default().addObserver(panel,selector:#selector(Controls.refreshGlow),
+                name:StandaloneFloat.glowChanged,object:nil,suspensionBehavior:.deliverImmediately)
+        }
         panel.onRate = { [weak self] hz in self?.live?.setRate(hz) }
         panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
         if let prefs = request.panel {
@@ -271,7 +278,7 @@ final class Service {
     private func startConversation(_ request: Request) async throws -> JSON {
         guard request.submitted==true, request.mode=="control", request.local==true,
               request.remote==nil, request.realtime==true, request.image==true,
-              Bundle.main.bundleIdentifier==personalBundle else { throw Failure("请从本机对话启动实时协作") }
+              Bundle.main.bundleIdentifier==desktopBundle else { throw Failure("请从本机对话启动实时协作") }
         guard PrivacyAccess.accessibility.state=="allowed", PrivacyAccess.screen.state=="allowed" else { return ["status":"need-access"] }
         try await begin(request)
         guard let panel=bar else { throw Failure("未启动实时协作") }
@@ -501,7 +508,7 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
-        if request.op == "gamePage", request.submitted == true, Bundle.main.bundleIdentifier == personalBundle {
+        if request.op == "gamePage", request.submitted == true, Bundle.main.bundleIdentifier == desktopBundle {
             try requireDesktop()
             return ["url": try currentPublicPage()]
         }
@@ -551,6 +558,12 @@ final class Service {
             try session.allowed()
             panel.commandEpoch = request.epoch
             switch request.op {
+            case "liveInk":
+                guard let plan=request.inkPlan else {throw Failure("缺少画板内容")}
+                try ScreenInk.shared.show(plan)
+                panel.commandEpoch=nil
+                panel.show(plan.kind=="save" ? "已请求保存截图" : plan.kind=="close" ? "已关闭画板" : "屏幕画板 · 拖动图形，双击改字")
+                return [:]
             case "liveLearn":
                 if let topic = request.note { panel.startLearning(topic,allowed:session.allowed) }
                 return panel.lessonResult(request.step)
@@ -619,7 +632,7 @@ final class Service {
         if request.op == "start" {
             try await begin(request)
             if request.routine=="webpage",request.local==true, request.submitted==true,let url=request.instructions, let bar {
-                guard Bundle.main.bundleIdentifier==personalBundle else {throw Failure("请使用独立版")}
+                guard Bundle.main.bundleIdentifier==desktopBundle else {throw Failure("请从 Desktop 启动")}
                 let navigation=try await openWebPage(url,browser:request.engine ?? "default",panel:bar)
                 guard let status=navigation["status"] as? String, ["web-submitted","navigated"].contains(status) else {return navigation}
                 try await Task.sleep(for:.milliseconds(700))
@@ -789,6 +802,10 @@ final class Service {
 struct OpenSkydive {
     @MainActor static func main() {
         UserDefaults.standard.register(defaults:[EdgeGlow.preference:true])
+        if CommandLine.arguments.dropFirst().first == "--board-source" {
+            reply(focusedBoardSource())
+            return
+        }
         if CommandLine.arguments.contains("--doctor") {
             reply(["accessibility": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess(),
                    "microphone": PrivacyAccess.microphone.state, "speech": PrivacyAccess.speech.state,
@@ -801,18 +818,23 @@ struct OpenSkydive {
             return
         }
         let app = NSApplication.shared
-        app.setActivationPolicy(isPersonalApp ? .regular : .accessory)
-        if isPersonalApp || CommandLine.arguments.contains("--assistant") {
-            let worker: Process?
-            do { worker = isPersonalApp ? try startWorker() : nil }
-            catch {
-                let alert = NSAlert(error:error)
-                alert.runModal()
-                return
-            }
+        if CommandLine.arguments.dropFirst().first == "--screen-ink" {
+            app.setActivationPolicy(.accessory)
+            let renderer=InkRenderer()
+            renderer.start()
+            withExtendedLifetime(renderer) { app.run() }
+            return
+        }
+        app.setActivationPolicy(.accessory)
+        if Bundle.main.bundleIdentifier == desktopBundle && !CommandLine.arguments.contains("--service") && !CommandLine.arguments.contains("--motion") {
+            do { try launchDesktop() } catch { NSAlert(error:error).runModal(); exit(1) }
+            return
+        }
+        if CommandLine.arguments.contains("--assistant") {
+            importPreferences()
             let assistant = AssistantHost()
             do { try assistant.start() } catch { exit(1) }
-            withExtendedLifetime((assistant,worker)) { app.run() }
+            withExtendedLifetime(assistant) { app.run() }
             return
         }
         signal(SIGTERM, SIG_IGN)

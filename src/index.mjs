@@ -1,3 +1,5 @@
+import { pluginDelivery } from './scheduler/host.mjs'
+import { taskHelp,taskFields,deferredIntent,decide } from './scheduler/policy.mjs'
 import { runRoutine } from './routines.mjs'
 import { direct } from './intent.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -24,7 +26,8 @@ const skill = `OpenSkydive 协同任务由你主导。复用当前上下文、�
 const parameters = {
   type: 'object', required: ['op'], additionalProperties: false,
   properties: {
-    op: { type: 'string', enum: ['status','assistant','assist','prepare','local','start','observe','act','flow','watch','stop'] },
+    ...taskFields,
+    op: { type: 'string', enum: ['task','status','assistant','assist','prepare','local','start','observe','act','flow','watch','stop'] },
     model: { type: 'string', enum: catalog.map(m => m.id), description:'Local model override for status, prepare or local. Defaults to the task page selection.' },
     goal: { type: 'string', description: 'User goal for local or start.' },
     mode: { type: 'string', enum: ['guide', 'control'], description: 'For local or start. Default guide permits only annotations.' },
@@ -46,6 +49,7 @@ async function imageStore(ctx, { agent, signal }) {
 }
 
 export function createTool(ctx, makeBridge = () => new Bridge(), board = new EmbeddedBoard()) {
+  const deferred=pluginDelivery(ctx,board)
   let session
   let busy = false
 
@@ -64,6 +68,10 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (op === 'status') return { ...await doctor(signal), localReady: ready(model), model,
       models:catalog.map(entry => ({...entry,ready:ready(entry.id)})), active: !!session, embedded: true }
     if (!agent || (session && session.agent !== agent)) throw new Error('需要独占的 DSH Agent 会话')
+    if (op === 'task' || (op==='local'&&(args.spec||deferredIntent(goal)))) {
+      if (session || busy || board.coop.turns.has(agent)) throw Error('请先结束已有桌面或协同任务')
+      return deferred(op==='task'?args:{command:'auto',spec:{...args.spec,goal}},agent,signal)
+    }
     if (op === 'assist') {
       if (busy || session) throw Error('请先结束已有桌面任务')
       busy=true
@@ -162,6 +170,13 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           response = await send(request)
         }
         response.matched = matched(response, until)
+        if(!response.matched&&!response.userCorrection&&!response.interrupted&&args.spec){
+          const spec={...args.spec,observation:{...args.spec.observation,blocked:true,elapsedSec:10}}
+          if(['wait','inline','inspect'].includes(decide(spec).decision)){
+            await stop()
+            return {stopped:true,matched:false,deferred:await deferred({command:'auto',spec},agent,signal)}
+          }
+        }
       }
       const { jpeg, ...state } = response
       if (state.userCorrection) current.goal = state.userCorrection
@@ -187,7 +202,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
   ctx.effect(() => () => stop())
   return {
     isActive: () => busy || !!session,
-    name: 'openskydive', parameters, description, execute,
+    name: 'openskydive', parameters, description:description+' '+taskHelp, execute,
     output: {
       schema: { type: 'object' },
       render(_, { attachment, ...result }) {
@@ -218,7 +233,7 @@ export function apply(ctx, options = {}) {
     }
   }))
   ctx.inject(['skills'], scope => scope.skills.register({
-    name: 'openskydive', source: 'runtime', provider: name, content: skill,
+    name: 'openskydive', source: 'runtime', provider: name, content: skill+'\n'+taskHelp+' Check blocked steps after asynchronous receipts. Use resume=agent for an authorized follow-up in the same session. Continue unrelated work. Never turn a status question into a subscription.',
     description: 'Mac 电脑操作、屏幕指引、语音桌面任务和本地视觉模型。用户提到 OpenSkydive、Skydive 或希望看屏、标注、点击、输入时使用。'
   }))
 }

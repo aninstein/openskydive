@@ -1,13 +1,14 @@
 import { VideoWindow } from './video.mjs'
-import { existsSync } from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-const bundled = import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs')
-const appName = bundled && existsSync(new URL('../desktop-build',import.meta.url)) ? 'OpenSkydive Desktop' : 'OpenSkydive'
-export const executable = fileURLToPath(new URL(bundled ? '../../MacOS/'+appName :
+// Only the private conversation worker needs Desktop-specific live collaboration.
+// An MCP process launched from the same bundle uses the base helper like any CLI.
+const agent = import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') &&
+  process.argv[1] === fileURLToPath(new URL('../worker.mjs',import.meta.url))
+export const executable = fileURLToPath(new URL(agent ? '../../MacOS/OpenSkydive Desktop' :
   '../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {

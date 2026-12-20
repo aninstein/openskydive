@@ -1,7 +1,10 @@
+import { boardConfig, boardRequest, explainBoard } from './board.mjs'
+import { inkIntent } from './ink.mjs'
 import { Experience } from './experience.mjs'
 import { planTasks, executePlan, PlanMemory, gameRequest } from './workflow.mjs'
 import { playGame } from './motion-auto.mjs'
 import { gameReceipt } from './live-game.mjs'
+import { DesktopLink } from './desktop-link.mjs'
 import { serveCards } from './result.mjs'
 import { BrowserRun, formPlan, fillForm } from './browser.mjs'
 import { journal } from './journal.mjs'
@@ -12,7 +15,7 @@ import {choices,manageModel} from './model-manager.mjs'
 import {runSearch} from './web-task.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { tutorial } from './tutorial.mjs'
-import { annotationIntent, direct, outcomes, personalPlan, searchTask, lessonPlan, webContinuation } from './intent.mjs'
+import { annotationIntent, explicitDesktop, direct, outcomes, personalPlan, searchTask, lessonPlan, webContinuation } from './intent.mjs'
 import { runRoutine } from './routines.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -21,7 +24,7 @@ import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, withLazyModel, ready } from './ollama.mjs'
-import { market,catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
+import { market,catalog, defaultModel, selectModel, selectedModel, visionSettings } from './models.mjs'
 import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
@@ -167,11 +170,22 @@ async function runDesktopStep(job,signal,progress,blocked,submitted,onAnswer,tra
   } finally { await bridge.stop() }
 }
 
+// Only explicit requests to act get control in the floating composer. The board keeps its own mode.
+export function localSubmission({op,goal,mode,until,remote}) {
+  if(op==='floatTask' && !remote) {
+    const lesson=lessonPlan(goal)
+    if(annotationIntent(goal) || (lesson && !lesson.demo))mode='guide'
+    else if(/^(?:请|帮我)?(?:读一下屏幕|看看屏幕)/u.test(goal))mode='read'
+    else if(explicitDesktop(goal))mode='control'
+  }
+  return {goal,mode,until,remote,kind:'conversation'}
+}
+
 // The panel initiates queue operations. DSH receives no task history or screenshots.
 export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace,entry, dataDirectory } = {}) {
   const ui = transport ?? spawn(binary, ['--assistant', ...(entry ? ['--'+entry] : []), ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
-  const dir = dataDirectory ?? join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Personal':'dsh-openskydive')
+  const dir = dataDirectory ?? join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Desktop':'dsh-openskydive')
   const settings = join(dir,'model.json')
   let personal, liveBridge, preferences, panelJob, cardReceipt
   function connectPanel(job, bridge) {
@@ -189,13 +203,54 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       write({panelEvent:'closed',id:job.id})
     })
   }
+  // Submission belongs to this native UI action only. Never persist or inherit it on retry.
+  const localSubmissions = new WeakSet()
   let queue
   const plans = new PlanMemory()
   let preparing = false, download, syncing = false
-  const write = message => {
+  const send = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
-  const workspace=Workspace?new Workspace(dir,write,lifetime.signal):null
+  const desktop = !demo && !Personal && !transport ? new DesktopLink(send,lifetime.signal) : null
+  const write = desktop ? message=>desktop.publish(message) : send
+  let boardControl, lastConfig
+  function syncBoard(patch) {
+    try {
+      const settings=boardConfig(patch)
+      if(JSON.stringify(settings)!==lastConfig||patch)write({boardSettings:settings})
+      lastConfig=JSON.stringify(settings)
+    }catch(e){
+      if(lastConfig!==e.message||patch)write({boardError:e.message})
+      lastConfig=e.message
+    }
+  }
+  async function board(args,cardId,signal=lifetime.signal){
+    boardRequest(args)
+    const {command,goal,speech,...scene}=args
+    if(command==='config')throw Error('Expected a display request')
+    if(command==='save')return write({boardSave:true,cardId:cardId??''})
+    if(command==='status')return write({boardStatus:true,cardId})
+    if(boardControl){boardControl.abort();write({boardPreparing:false})}
+    const control=boardControl=new AbortController()
+    const active=AbortSignal.any([control.signal,signal,AbortSignal.timeout(90000)])
+    syncBoard()
+    try {
+      let inkPlan
+      if(command==='explain'){
+        write({boardPreparing:true})
+        inkPlan=await explainBoard(goal,active,workspace?.vision??model)
+      }else if(command==='show')inkPlan={kind:'scene',scene:JSON.stringify(scene),speech:speech??[]}
+      else inkPlan={kind:command}
+      active.throwIfAborted()
+      write({inkPlan,cardId})
+    }finally{
+      if(boardControl===control) {
+        boardControl=undefined
+        if(command==='explain')write({boardPreparing:false})
+      }
+    }
+  }
+  const workspace=Workspace?new Workspace(dir,write,lifetime.signal,visionSettings):null
   let model = demo ? defaultModel : selectedModel(settings)
   const update = (state, error = '') => {
     personal?.desktopUpdate?.(state.jobs)
@@ -204,7 +259,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   let snapshot
   const signature = (id,items) => JSON.stringify([id,items,catalogWarning,catalogUpdatedAt])
-  const publishModels = (busy='',message='',items=choices()) => {
+  const publishModels = (busy='',message='',items=choices(!!desktop?.root)) => {
     snapshot = signature(model,items)
     write({harness:{
       models:items,catalogWarning,catalogUpdatedAt,skills:[],plugins:[],market:[],running:false,canRestore:false,vision:model,busy,message
@@ -225,22 +280,42 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
     try {
       const command = JSON.parse(line)
       if (command.op === 'quit') { ui.kill(); return }
-      if (command.op === 'existing') return started.resolve('focused')
+      if (command.op === 'existing') return started.resolve('existing')
       if (command.op === 'cardReceipt') return cardReceipt?.(command)
+      if (queue && desktop?.route(command)) return
       if (command.op === 'ready' && !queue) {
-        if (!demo) cardReceipt = serveCards(write,lifetime.signal)
+        if (!demo && !Personal) {
+          cardReceipt = serveCards(write,lifetime.signal,board,navigate=>{
+            desktop?.discoverChange()
+            if(navigate==='desktop') desktop?.route({op:'desktopOpen'})
+            else write({navigate})
+          })
+          syncBoard()
+          const timer=setInterval(syncBoard,1200)
+          timer.unref()
+          lifetime.signal.addEventListener('abort',()=>clearInterval(timer),{once:true})
+        }
         queue = new TaskQueue({
           storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
-          run: demo?.run ?? ((job,signal,progress,trace) => job.execution ? workspace.execute(job,signal,progress,trace) : runDesktop(job,signal,progress,blocked,!!Personal,
-            answer=>{if(Personal)job.answer=answer;else write({taskAnswer:answer,id:job.id})},trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))), update
+          run: demo?.run ?? ((job,signal,progress,trace) => {
+            if(job.execution)return workspace.execute(job,signal,progress,trace)
+            const local = localSubmissions.has(job)
+            // A complete launch or browser search doesn't need to load the vision planner.
+            const run = local && personalPlan(job) && !searchTask(job.goal) && !lessonPlan(job.goal) ? runStep : runDesktop
+            return run(job,signal,progress,blocked,!!Personal || local,
+              answer=>{if(Personal)job.answer=answer;else write({taskAnswer:answer,id:job.id})},
+              trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))
+          }), update
         })
         if(!Personal && !demo) {
+          desktop?.discoverChange(true)
+          if(entry==='desktop')desktop?.route({op:'desktopOpen'})
           publishModels()
           // A CLI pull/use may finish while the settings window is already open.
           const sync=setInterval(()=>{
             if(preparing)return
             reloadCatalog()
-            const id=selectedModel(settings), items=choices()
+            const id=selectedModel(settings), items=choices(!!desktop?.root)
             if(snapshot===signature(id,items))return
             model=id
             refresh()
@@ -251,6 +326,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         }
         if(Personal){
           personal=new Personal(dir,write,()=>queue.jobs)
+          personal.drawInk=plan=>write({inkPlan:plan})
           personal.interrupt=async()=>{
             for(const queued of queue.jobs.filter(j=>j.state==='queued' && personal.pending.has(j.id)))queue.command({op:'cancel',id:queued.id})
             const current=queue.jobs.find(j=>j.state==='running' && personal.pending.has(j.id))
@@ -280,7 +356,25 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         }
         if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
+        if(!demo&&!Personal){
+          const {task,installed}=await import('./scheduler/client.mjs')
+          if(installed())void task('list').then(({tasks})=>write({deferred:tasks})).catch(()=>{})
+        }
         if (demo) await demo.start(queue, write)
+      } else if(!demo && command.op==='cancelBoardPlan'){
+        boardControl?.abort()
+      } else if(!demo && command.op==='boardSettings'){
+        syncBoard({background:command.background,elements:command.elements})
+      } else if(!demo && ['board','floating'].includes(command.op)){
+        try{
+          if(command.op==='board')await board(command.request)
+          else {
+            const kind=inkIntent(command.text)
+            if(!kind)return write({forwardFloating:command.text})
+            write({boardAccepted:true})
+            await board(['open','close','save'].includes(kind)?{command:kind}:{command:'explain',goal:command.text})
+          }
+        }catch(error){if(error.name!=='AbortError')write({boardError:error.message})}
       } else if(!demo && command.op==='catalogPath') {
         try { write({catalogPath:createCatalog(),action:command.id}) }
         catch { write({catalogMessage:'无法创建本机配置文件。'}) }
@@ -309,6 +403,17 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           }
         } catch { message='未能更新 Ollama 商店，继续使用上次可用的列表。' }
         finally {syncing=false;write({catalogProgress:'',catalogMessage:message})}
+      } else if(command.op==='schedulerWake'&&!demo){
+        const {task,installed}=await import('./scheduler/client.mjs')
+        if(installed())await task('wake')
+      } else if(command.op==='background'&&!demo){
+        if(personal)await personal.background.control(command.command,command.spec)
+        else {
+          const {task}=await import('./scheduler/client.mjs')
+          if(!['list','pause','resume','cancel','check'].includes(command.command))throw Error('不支持的后台操作')
+          if(command.command!=='list')await task(command.command,command.spec)
+          write({deferred:(await task('list')).tasks})
+        }
       } else if(command.op==='panel'){
         if(command.action==='preferences'){
           preferences=command.panel
@@ -340,7 +445,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         let message=''
         try {
           message=await manageModel(command.op==='modelVerify'?'verify':'pull',id,
-            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s))
+            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s),!!desktop?.root)
         } catch(e) { message=download.signal.aborted?'下载或校验已停止':'未完成 · '+e.message.slice(0,160) }
         finally { preparing=false;download=null;refresh();publishModels('',message) }
       } else if (command.op === 'select' && !preparing && !demo) {
@@ -370,6 +475,18 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
               page:{value:command.page,configurable:true}
             })
           }
+          return
+        }
+        if (!Personal && ['floatTask','voiceTask'].includes(command.op)) {
+          const busy = queue.active || queue.held
+          if(busy && command.op==='floatTask')return refresh('请先结束当前任务并解除队列暂停')
+          const job = localSubmission(command)
+          if(job.mode==='control' && blocked())return refresh('DSH 已禁止系统输入')
+          const submitted = !busy && !job.remote && preferences?.review === false
+          if(!job.remote && !direct(job) && !(submitted && personalPlan(job)) && !ready(model))
+            return refresh('请先下载本地模型')
+          const id = queue.add({...job,model})
+          if(submitted)localSubmissions.add(queue.jobs.find(j=>j.id===id))
           return
         }
         if (command.op === 'add') {

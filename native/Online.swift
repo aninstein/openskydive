@@ -64,7 +64,7 @@ struct OnlineProfile: Codable {
 
     private static func query(_ provider:Provider) -> JSON {
         [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "io.github.aninstein.openskydive") + ".online",
+         kSecAttrService as String:sharedBundle + ".online",
          kSecAttrAccount as String:provider.rawValue]
     }
     static func read(_ provider: Provider) throws -> OnlineProfile? {

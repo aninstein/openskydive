@@ -96,6 +96,28 @@ function useCompanion(data) {
 const lanes=[['待执行',['queued']],['执行中',['running']],['待处理',['review','interrupted','cancelled']],['已完成',['done']]]
 const dur=ms=>ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' 秒':Math.floor(ms/60000)+' 分 '+Math.floor(ms/1000)%60+' 秒'
 const clock=at=>new Date(at).toLocaleTimeString('zh-CN',{hour12:false})
+function Deferred({items=[],run,busy}){
+  if(!items.length)return null
+  const label={blocked:'等待依赖',analyzing:'正在分析',checking:'正在核实',waiting:'等待条件',ready:'等待宿主',leased:'正在恢复',paused:'已暂停',waiting_human:'待确认',succeeded:'已完成',failed:'失败',cancelled:'已取消',timed_out:'超时',delivered:'已交回会话'}
+  const show=at=>new Date(at).toLocaleString()
+  return <details className="os-deferred" open={items.some(t=>t.nextCheckAt)}>
+    <summary>后台任务 · {items.length}</summary>
+    {items.map(t=>{
+      const control=(command,text)=><button disabled={busy} onClick={()=>run('deferred',{command,id:t.taskId,generation:t.generation})}>{text}</button>
+      return <div key={t.taskId}>
+        <strong>{label[t.state]} · {t.goal || t.taskId.slice(0,8)}</strong>
+        <small>{t.receipt?.state || t.problem || t.reason} · 已查询 {t.probes} 次 · {t.resumeMode==='automatic'?'自动继续':'等待接回'}</small>
+        <small>{t.nextCheckAt && t.nextCheckAt<t.deadline?'下次检查 '+show(t.nextCheckAt)+' · ':''}截止 {show(t.deadline)}</small>
+        {t.nextCheckAt&&<aside>
+          {t.state==='paused'?control('resume','继续'):['waiting','checking','ready'].includes(t.state)&&control('pause','暂停')}
+          {t.canCheck&&control('check','立即检查')}
+          {control('cancel','取消等待')}
+        </aside>}
+      </div>
+    })}
+  </details>
+}
+
 function Jobs({data,run,busy,share,receiver}) {
   const [selected,choose]=useState(null)
   const [search,find]=useState('')
@@ -105,6 +127,7 @@ function Jobs({data,run,busy,share,receiver}) {
   const attempts=job?data.jobs.filter(j=>root(j)===root(job)):[]
   const elapsed=j=>Math.max(0,(j.ended||(active(j)?Date.now():j.created))-j.created)
   return <section className="os-jobs">
+    <Deferred items={data.deferred} run={run} busy={busy}/>
     <SessionTasks items={data.cooperation} select={choose}/>
     <div className="os-nav">
       {job?<button onClick={()=>choose(null)}>← 任务看板</button>:<strong>任务看板 · {jobs.length}</strong>}

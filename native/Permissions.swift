@@ -27,6 +27,7 @@ enum PrivacyAccess: String, CaseIterable {
             default: return "denied"
             }
         case .speech:
+            if SpeechSource.localAnalyzer {return "not-required"}
             switch SFSpeechRecognizer.authorizationStatus() {
             case .authorized: return "allowed"
             case .notDetermined: return "missing"

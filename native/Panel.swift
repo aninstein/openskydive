@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -71,7 +70,34 @@ final class Controls: NSObject, NSWindowDelegate {
     // Keep the hit target fixed while the three canopy panels and dot move independently.
     private let canopy = NSHostingView(rootView:Logo(size:32))
     var animatingLogo:Bool { canopy.rootView.running }
-    let logo = CanopyButton(), more = NSButton(), fold = NSButton(), details = NSButton(), speak = NSButton()
+    let logo = CanopyButton(), more = NSButton(), fold = NSButton(), speak = NSButton()
+    // Visual feedback is independent of queue ownership. A lesson must not lock
+    // the composer, display task actions or synthesize a task completion notice.
+    enum Activity {case idle, preparing, playing}
+    private var boardActivity:Activity = .idle
+    var replyActivity:Activity = .idle {didSet {updateButtons()}}
+    var boardPreparing=false {didSet {resize()}}
+    private var linkedToBoard:Bool {boardActive || boardPreparing}
+    private var boardActive=false
+    private var boardMessage=""
+    @objc private func toggleBoard(){
+        if ball {toggleBall()}
+        reply(["op":"board","request":["command":linkedToBoard ? "close" : "open"]])
+    }
+    func boardState(_ text:String,active:Bool,activity:Activity = .idle) {
+        boardActivity=active ? activity : .idle
+        boardActive=active
+        boardMessage=active ? text : ""
+        resize()
+    }
+    func acceptBoard(){
+        guard let value=submitting else{return}
+        pendingTimeout?.cancel()
+        submitting=nil
+        clearSubmitted(value)
+        clearCard()
+        notice("")
+    }
     let primary = NSButton(), stop = NSButton()
     let headline = NSTextField(labelWithString: "")
     let status = NSTextField(labelWithString: "")
@@ -141,8 +167,9 @@ final class Controls: NSObject, NSWindowDelegate {
     var onResume: ((String) -> Void)?
     var onEnd: (() -> Void)?
     var onHome: (() -> Void)?
+    var agentAvailable = false
+    var onAgentChoice: ((Bool) -> Void)?
     var onLiveStart: (() -> Void)?
-    var onVoiceDraft: ((String) -> Void)?
     var onPreferences: ((PanelPreferences) -> Void)?
     var pauseChanged: ((Bool) -> Void)?
     var onMicrophone: (() -> Void)?
@@ -152,6 +179,7 @@ final class Controls: NSObject, NSWindowDelegate {
             if (oldValue == nil) != (commandEpoch == nil) { updateButtons(); changedPreferences() }
         }
     }
+    var standaloneShortcut:Shortcut?
     private let correction = VoiceInput()
     var feedback: String?
     private(set) var previewing = false
@@ -217,7 +245,7 @@ final class Controls: NSObject, NSWindowDelegate {
         logo.contextMenu = { [weak self] in self?.moreMenu() ?? NSMenu() }
         panel.contentView = surface
         for (button, action) in [(logo as NSButton,#selector(toggleBall)), (more,#selector(showMore)), (fold,#selector(expand)),
-                                 (details,#selector(settings)), (speak,#selector(dictate)),
+                                 (speak,#selector(dictate)),
                                  (primary,#selector(toggle)), (stop,#selector(stopNow)),
                                  (openDetail,#selector(revealDetail))] {
             button.isBordered = false
@@ -346,7 +374,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     // Persist presentation only. Neither speech, drafts nor permission grants go into defaults.
     private func restorePreferences() {
-        let defaults = UserDefaults.standard
+        let defaults = sharedDefaults
         if let values = defaults.dictionary(forKey:"float.style") {
             ball = values["ball"] as? Bool ?? false
             autoSend = values["autoSend"] as? Bool ?? true
@@ -361,8 +389,8 @@ final class Controls: NSObject, NSWindowDelegate {
     @objc func changedPreferences() { onPreferences?(preferences) }
     func savePreferences() {
         guard !CommandLine.arguments.contains("--self-test") else {changedPreferences();return}
-        UserDefaults.standard.set(["ball":ball,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
-        UserDefaults.standard.set(NSStringFromPoint(anchor),forKey:positionKey)
+        sharedDefaults.set(["ball":ball,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
+        sharedDefaults.set(NSStringFromPoint(anchor),forKey:positionKey)
         changedPreferences()
     }
 
@@ -375,7 +403,7 @@ final class Controls: NSObject, NSWindowDelegate {
     func windowDidChangeScreen(_ notification: Notification) {
         if !layingOut, let screen = panel.screen, screen != preferredScreen {
             preferredScreen = screen
-            if let point = UserDefaults.standard.string(forKey:positionKey) { anchor = NSPointFromString(point) }
+            if let point = sharedDefaults.string(forKey:positionKey) { anchor = NSPointFromString(point) }
             resize()
         }
     }
@@ -458,19 +486,28 @@ final class Controls: NSObject, NSWindowDelegate {
         button.toolTip = label
     }
 
+    private var playing:Bool {boardActivity == .playing || replyActivity == .playing}
+    private var canAnimate:Bool {!hidden && !paused && !finished && pending == nil}
+    var glowBusy:Bool {(!home && running) || (canAnimate && playing)}
+
+    @objc func refreshGlow(_ notification:Notification? = nil) {
+        serviceGlow?.update(enabled:sharedDefaults.bool(forKey:EdgeGlow.preference),busy:glowBusy)
+    }
+
     private func updateButtons() {
-        serviceGlow?.update(enabled:UserDefaults.standard.bool(forKey:EdgeGlow.preference),busy:running)
-        if animatingLogo != running { canopy.rootView = Logo(size:32,running:running) }
+        refreshGlow()
+        let animate = running || (canAnimate &&
+            (boardPreparing || boardActivity != .idle || replyActivity != .idle))
+        if animatingLogo != animate { canopy.rootView = Logo(size:32,running:animate) }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        logo.layer?.backgroundColor = running && reduced ? NSColor.systemBlue.withAlphaComponent(0.12).cgColor : nil
+        logo.layer?.backgroundColor = animate && reduced ? NSColor.systemBlue.withAlphaComponent(0.12).cgColor : nil
         let open = page != nil
         icon(fold,open ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
              open ? "收起" : "展开详情")
         logo.toolTip = ball ? "打开输入栏" : "收为悬浮球"
         logo.setAccessibilityLabel(logo.toolTip)
         dot.isHidden = !paused && pending == nil
-        icon(details,"slider.horizontal.3","调节")
-        icon(speak,recording ? "circle.fill" : "mic.fill",recording ? "停止收音" :
+        icon(speak,recording ? "circle.fill" : "mic.fill",recording ? (correction.recordingCloud ? "停止并上传录音" : "停止收音") :
              (home ? "语音输入" : "语音纠正"), recording ? .systemRed : .labelColor)
         speak.isEnabled = voiceAvailable && approved && !finished && submitting == nil && pending == nil && !(paused && liveCheck != nil)
         stop.isHidden = ball || (home ? !homeBusy : !started || finished)
@@ -562,7 +599,7 @@ final class Controls: NSObject, NSWindowDelegate {
         logo.frame = ball ? NSRect(x:0,y:0,width:50,height:50) : NSRect(x:6,y:6,width:42,height:42)
         canopy.frame = NSRect(x:logo.frame.midX-16,y:logo.frame.midY-16,width:32,height:32)
         dot.frame.origin = NSPoint(x:logo.frame.width-11,y:logo.frame.height-11)
-        for (i,button) in [more,fold,details].enumerated() {
+        for (i,button) in [more,fold].enumerated() {
             button.isHidden = ball
             button.frame = NSRect(x:w-40-CGFloat(i)*37,y:10,width:34,height:34)
         }
@@ -570,15 +607,16 @@ final class Controls: NSObject, NSWindowDelegate {
         let form = page != nil && !wide
         composer.isHidden = ball || form
         if !composer.isHidden {
-            composer.placeholder = (home && !homeBusy) || headline.stringValue.isEmpty || wide ? "说说要做什么…" : headline.stringValue
+            let hint=boardPreparing ? "正在生成讲解…" : boardActive ? boardMessage : "说说要做什么…"
+            composer.placeholder = (home && !homeBusy) || headline.stringValue.isEmpty || wide ? hint : headline.stringValue
             composer.place(wide ? NSRect(x:14,y:h-88,width:w-28,height:74) :
-                            NSRect(x:50,y:8,width:w-170,height:38),expanded:wide)
+                            NSRect(x:50,y:8,width:max(1,fold.frame.minX-50-6),height:38),expanded:wide)
         }
         speak.isHidden = composer.isHidden
         speak.frame = composer.convert(composer.microphoneFrame, to: panel.contentView)
         if home && !homeBusy { headline.stringValue = wide ? (cardOpen && contextTitle == "新任务" ? "任务回执" : contextTitle) : "" }
         headline.isHidden = ball || page == nil
-        headline.frame = NSRect(x:51,y:16,width:max(1,w-169),height:22)
+        headline.frame = NSRect(x:51,y:16,width:max(1,fold.frame.minX-51-6),height:22)
         status.isHidden = ball || !hasRow
         status.frame = NSRect(x:17,y:65,width:w-122,height:21)
         openDetail.frame = status.frame
@@ -818,6 +856,21 @@ final class Controls: NSObject, NSWindowDelegate {
 
     private func moreMenu() -> NSMenu {
         let menu = NSMenu()
+        if home && !homeBusy && pending == nil {
+            if agentAvailable && !recording && submitting == nil {
+                let choices = NSMenu()
+                let agent = sharedDefaults.bool(forKey:"float.agent")
+                add(choices,"直接执行",#selector(changeAgent(_:)),checked:!agent)
+                add(choices,"个人助理",#selector(changeAgent(_:)),checked:agent,tag:1)
+                menu.addItem(withTitle:"新指令交给",action:nil,keyEquivalent:"").submenu = choices
+            }
+            let board = add(menu,linkedToBoard ? "关闭画板" : "打开屏幕画板",#selector(toggleBoard))
+            board.image = NSImage(systemSymbolName:"pencil.and.scribble",accessibilityDescription:nil)
+        }
+        let settings = menu.addItem(withTitle:"调节",action:nil,keyEquivalent:"")
+        settings.image = NSImage(systemSymbolName:"slider.horizontal.3",accessibilityDescription:nil)
+        settings.submenu = settingsMenu()
+        menu.addItem(.separator())
         if let card, pending == nil {
             if !cardOpen { add(menu,"查看卡片",#selector(openCard)) }
             let sizes = NSMenu()
@@ -832,31 +885,24 @@ final class Controls: NSObject, NSWindowDelegate {
         add(menu,ball ? "打开输入栏" : "收为悬浮球",#selector(toggleBall))
         if !homeBusy && !recording && submitting == nil {
             if onLiveStart != nil { add(menu,"实时协作 · 持续看屏",#selector(beginConversation)) }
-            if #available(macOS 26, *), onVoiceDraft != nil { add(menu,"导入语音指令…",#selector(chooseRecording)) }
         }
         if onHome != nil { add(menu,"打开主窗口",#selector(openHome)) }
         menu.addItem(.separator())
         add(menu,"关闭悬浮窗",#selector(closeFloat))
         return menu
     }
+    @objc private func changeAgent(_ sender:NSMenuItem) { onAgentChoice?(sender.tag == 1) }
     @objc private func recall() {
         if ball { toggleBall() }
         composer.value = recent
         focusDraft()
     }
     @objc private func beginConversation() { onLiveStart?() }
-    @objc private func chooseRecording() {
-        let picker = NSOpenPanel()
-        picker.allowedContentTypes = [.audio]
-        picker.prompt = "转写为草稿"
-        picker.allowsMultipleSelection = false
-        if picker.runModal() == .OK, let file = picker.url { onVoiceDraft?(file.path) }
-    }
     @objc private func showMore() {
         moreMenu().popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)
     }
 
-    func settingsMenu() -> NSMenu {
+    private func settingsMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle:"识别速率",action:nil,keyEquivalent:"")
         for (index,name) in ["慢 · 2 Hz","常速 · 8 Hz","快 · 12 Hz"].enumerated() {
@@ -871,12 +917,9 @@ final class Controls: NSObject, NSWindowDelegate {
         add(menu,"语音结束自动发送",#selector(toggleSend),checked:autoSend)
         if controllable { add(menu,"执行前确认",#selector(toggleReview),checked:review.state == .on) }
         if liveCheck != nil { add(menu,"语音反馈",#selector(toggleAnnounce),checked:announce.state == .on) }
-        menu.addItem(.separator())
-        add(menu,"关闭悬浮窗",#selector(closeFloat))
         return menu
     }
 
-    @objc func settings() { settingsMenu().popUp(positioning:nil,at:.zero,in:details) }
     @objc func selectRate(_ item:NSMenuItem) {
         recognitionRate = item.tag
         onRate?(recognitionHz)
@@ -910,9 +953,11 @@ final class Controls: NSObject, NSWindowDelegate {
             guard !homeBusy else { notice("请等当前任务结束后再发送",temporary:true); return }
             if let error = onCompose(value) { notice(error); return }
             submitting = value
-            notice("正在提交…")
             pendingTimeout = Task { [weak self] in
-                try? await Task.sleep(for:.seconds(15))
+                try? await Task.sleep(for:.milliseconds(250))
+                guard !Task.isCancelled else {return}
+                self?.notice("正在提交…")
+                try? await Task.sleep(for:.milliseconds(14750))
                 if !Task.isCancelled { self?.acknowledge(error:"未收到回执，请先核对主窗口") }
             }
             return
@@ -1028,7 +1073,7 @@ final class Controls: NSObject, NSWindowDelegate {
         if teaching == nil {
             let lesson = Teaching()
             teaching = lesson
-            if serviceGlow == nil || !UserDefaults.standard.bool(forKey:EdgeGlow.preference) {
+            if !SpeechSource.cli && (serviceGlow == nil || !sharedDefaults.bool(forKey:EdgeGlow.preference)) {
                 lesson.glow.update(enabled: true, busy: true)
             }
             let label = lesson.caption
@@ -1045,7 +1090,6 @@ final class Controls: NSObject, NSWindowDelegate {
         guard !ball, page == nil, motionDemo || teaching != nil else { return }
         composer.isHidden = true
         more.isHidden = true
-        details.isHidden = true
         fold.isHidden = true
         openDetail.isHidden = true
         primary.isHidden = motionDemo
@@ -1091,7 +1135,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     private func teachByVoice() {
         guard let lesson = teaching else { return }
-        if correction.active { correction.cancel(); return }
+        if correction.active { correction.toggle(); return }
         lesson.speaking = true
         resize()
         correction.transcribe = { [weak self, weak lesson] text, final in
@@ -1165,7 +1209,7 @@ final class Controls: NSObject, NSWindowDelegate {
         guard speak.isEnabled else {return}
         if liveCheck == nil && teaching != nil { teachByVoice(); return }
         lastActivity = ProcessInfo.processInfo.systemUptime
-        if correction.active { correction.cancel(); return }
+        if correction.active { correction.toggle(); return }
         if recording || liveCheck != nil { onMicrophone?(); return }
         if !home && !started { startRunning() }
         if !home && !paused { pauseForCorrection() }
@@ -1174,10 +1218,13 @@ final class Controls: NSObject, NSWindowDelegate {
         correction.transcribe = { [weak self] text, final in
             self?.transcription(prefix:prefix,text:text,final:final)
         }
-        correction.changed = { [weak self] _,error in
+        var cloudNotice = false
+        correction.changed = { [weak self] status,error in
             guard let self else {return}
             self.setRecording(self.correction.capturing)
+            if self.correction.recordingCloud {cloudNotice = true}
             if !error.isEmpty { self.notice(error) }
+            else if cloudNotice { self.notice(status ?? "") }
         }
         correction.toggle()
     }

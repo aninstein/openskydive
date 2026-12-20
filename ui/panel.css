@@ -135,3 +135,8 @@
 .os-span time:last-child{text-align:right}
 .os-jobs .os-nav{padding-bottom:6px}
 .os-jobs .os-nav input{width:126px}
+.os-deferred { max-height: 210px; overflow: auto; padding: 8px 12px; border: 1px solid currentColor; border-color: color-mix(in srgb, currentColor 14%, transparent); border-radius: 10px; }
+.os-deferred summary { cursor: pointer; font-weight: 600; }
+.os-deferred > div { display: grid; gap: 4px; padding-block: 8px; overflow-wrap: anywhere; }
+.os-deferred small { opacity: .8; }
+.os-deferred aside { display: flex; gap: 8px; flex-wrap: wrap; }

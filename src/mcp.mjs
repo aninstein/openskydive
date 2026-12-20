@@ -1,8 +1,12 @@
+import { boardTool, callBoard } from './board.mjs'
+import {taskHelp,taskFields} from './scheduler/policy.mjs'
 import pkgInfo from '../package.json' with { type: 'json' }
 import { createInterface } from 'node:readline'
 import { createEngine } from './engine.mjs'
 
 export async function serveMcp(input = process.stdin, output = process.stdout, engine = createEngine()) {
+  const deferred={name:'openskydive_task',description:taskHelp,
+    inputSchema:{type:'object',required:['command'],additionalProperties:false,properties:taskFields}}
   const pending = new Map()
   const write = (msg) => output.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
   let initialized = false
@@ -32,14 +36,14 @@ export async function serveMcp(input = process.stdin, output = process.stdout, e
     }
     if (method === 'ping') return ok({})
     if (!initialized) return fail(-32600, 'Initialize first')
-    if (method === 'tools/list') return ok({ tools: [engine.definition] })
+    if (method === 'tools/list') return ok({ tools: [engine.definition, deferred, boardTool] })
     if (method !== 'tools/call') return fail(-32601, 'Method not found')
-    if (params?.name !== engine.definition.name || pending.has(id))
+    if (![engine.definition.name,deferred.name,boardTool.name].includes(params?.name) || pending.has(id))
       return fail(-32602, 'Invalid tool or duplicate request')
     const controller = new AbortController()
     pending.set(id, controller)
     try {
-      const result = await engine.call(params.arguments, controller.signal)
+      const result = params.name===boardTool.name ? await callBoard(params.arguments,controller.signal) : await engine.call(params.name===deferred.name?{...params.arguments,op:'task'}:params.arguments, controller.signal)
       ok({ content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result })
     } catch (e) {
       ok({ isError: true, content: [{ type: 'text', text: e.message }] })

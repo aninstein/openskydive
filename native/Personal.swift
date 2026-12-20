@@ -13,9 +13,7 @@ struct PersonalState: Decodable {
     let cloud, pinned: Int
     let expires: Double
   }
-  #if SKY_DESKTOP
   var sessions: DesktopSessions?
-  #endif
   var messages: [Message] = []
   var memories: [Memory] = []
   var status = ""
@@ -33,18 +31,9 @@ struct PersonalView: View {
   var body:some View {
     VStack(spacing:0) {
       HStack(spacing:12) {
-        #if SKY_DESKTOP
         DesktopHeader(model:model)
-        #else
-        Text("对话").font(.system(size:20,weight:.semibold))
-        #endif
         Spacer()
-        #if SKY_DESKTOP
         DesktopModel(model:model)
-        #else
-        Button(model.online?.model ?? model.data.selected?.name ?? "模型"){model.section="models"}
-          .buttonStyle(.plain).foregroundStyle(faded).lineLimit(1)
-        #endif
         Button(action:model.hide) {
           Image(systemName:"rectangle.compress.vertical").font(.system(size:17))
         }.buttonStyle(.plain).help("收起到浮窗").accessibilityLabel("收起到浮窗")
@@ -103,11 +92,7 @@ struct PersonalView: View {
         ForEach([model.personal.warning,model.notice,model.data.error].filter{!$0.isEmpty && $0 != "实时协作中"},id:\.self){
           Text($0).foregroundStyle(.orange).lineLimit(3)
         }
-        #if SKY_DESKTOP
         DesktopProgress(model:model)
-        #else
-        if model.online != nil { Text("文字使用在线模型。连续语音和桌面执行使用本机模型。").font(.caption).foregroundStyle(.orange) }
-        #endif
         composer
       }.frame(maxWidth:780).padding(.horizontal,32).padding(.bottom,24)
     }.onAppear{editing=true}
@@ -139,6 +124,12 @@ struct PersonalView: View {
           Button("语音设置"){model.speechSettings=true}
           Button("权限检查"){model.permissions=true}
           Menu("屏幕标注") {
+            Button("打开屏幕画板"){model.showInk(InkPlan("open"))}
+            if model.boardActive {
+              Button("保存画板截图"){ScreenInk.shared.save("")}
+              Button("关闭画板"){model.showInk(InkPlan("close"))}
+            }
+            Divider()
             Button("文字说明"){annotate("用文字标注")}
             Button("虚拟指针"){annotate("用指针指向")}
             Button("箭头指引"){annotate("用箭头指向")}
@@ -216,13 +207,17 @@ struct PermissionSettings: View {
         Button("刷新", action: check)
         Button("完成") { dismiss() }
       }
-      Text("打字聊天不需要授权。听写用麦克风和语音识别，读屏用屏幕录制，控制鼠标键盘还需要辅助功能。")
+      Text(SpeechSource.localAnalyzer
+        ? "听写只需麦克风。读屏需要屏幕录制，控制鼠标键盘需要辅助功能。"
+        : "本机听写需要麦克风和语音识别，云端听写仅需麦克风。读屏用屏幕录制，控制鼠标键盘还需要辅助功能。")
         .fixedSize(horizontal: false, vertical: true)
       ForEach(PrivacyAccess.allCases, id: \.rawValue) { access in
         HStack {
           Text(names[access.rawValue] ?? access.rawValue)
           Spacer()
-          if states[access.rawValue] == "allowed" {
+          if access == .speech && SpeechSource.localAnalyzer {
+            Label("本机听写无需单独授权",systemImage:"checkmark.circle").foregroundStyle(.secondary)
+          } else if states[access.rawValue] == "allowed" {
             Label("已允许", systemImage: "checkmark.circle").foregroundStyle(.green)
           } else {
             Button("请求授权") {
@@ -232,18 +227,15 @@ struct PermissionSettings: View {
               }
             }
           }
-          Button("系统设置 ↗") {
-            if let url = URL(
-              string:
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_\(access.pane)")
-            {
-              NSWorkspace.shared.open(url)
+          if access != .speech || !SpeechSource.localAnalyzer {
+            Button("系统设置 ↗") {
+              access.openSettings()
             }
           }
         }
       }
       if states["screen"]=="missing" || states["accessibility"]=="missing" {
-        Text("开关已开启？请退出并重新打开应用。若辅助功能仍未生效，移除旧条目后重新添加下方应用。")
+        Text("请先点请求授权。如需手动添加，点下方路径，在访达中将选中的应用拖到对应权限列表。无需搜索脚本文件。")
           .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         Button(Bundle.main.bundlePath){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
           .buttonStyle(.link).lineLimit(2)

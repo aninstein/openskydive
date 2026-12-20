@@ -9,8 +9,10 @@ import { refreshStore, store } from './ollama-store.mjs'
 import { createCatalog, catalogUpdatedAt } from './model-catalog.mjs'
 import { defaultModel } from './models.mjs'
 import { ready } from './ollama.mjs'
+import { focusAssistant } from './result.mjs'
 import { launchAssistant } from './assistant.mjs'
 import { createEngine } from './engine.mjs'
+import { callBoard } from './board.mjs'
 import { serveMcp } from './mcp.mjs'
 import { startRun, daemon, runCommand } from './daemon.mjs'
 import { automatic } from './experience.mjs'
@@ -30,7 +32,9 @@ function motionReceipt(status,completed,ms) {
 async function main() {
   if (op === '--version' || op === '-v') return console.log(pkgInfo.version)
   if (!op || ['-h', 'help', '--help'].includes(op))
-    return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
+    return console.log(`openskydive config | store | settings | float | desktop | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
+openskydive config board | board open|status|save|close
+openskydive board explain "GOAL" | board show JSON | board config [JSON]
 openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--trae|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
@@ -39,10 +43,21 @@ openskydive motion JSON [--arm]
 openskydive play URL SCORE [--audio] [--demo] [--once] [--evidence]
 openskydive listen SECONDS
 openskydive workflow JSON [--plan-only] | strategy JSON | memory [--index]
+openskydive background status|preview|enable|disable | task run -- PROGRAM [ARG ...]
+openskydive task decide|auto|wait|plan JSON | task list | task status|check|pause|resume|cancel|history|follow TASK_ID
+openskydive connector put JSON | connector list | schedule put|preview JSON | event emit|serve JSON
 openskydive bench [review.json] | schema`)
+  if (['task','connector','event','schedule','background'].includes(op)) {
+    const { runTaskCLI } = await import('./scheduler/cli.mjs')
+    return print(await runTaskCLI(op,args))
+  }
   if (op === 'workflow') {
     if(args.length!==1 && !(args.length===2&&args[1]==='--plan-only'))throw Error('Expected workflow JSON [--plan-only]')
     const payload=JSON.parse(args[0])
+    if(payload.wait || (await import('./scheduler/policy.mjs')).deferredIntent(payload.goal)){
+      const {task}=await import('./scheduler/client.mjs')
+      return print(await task(args[1]?'decide':'auto',{...payload.wait,goal:payload.goal}))
+    }
     if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','memory','source'].includes(k)))throw Error('Unknown workflow option')
     const {goal,mode='guide',controllers:host,video=true,memory=true,source=''}=payload
     if(typeof memory!=='boolean'||typeof source!=='string'||source.length>120)throw Error('Invalid workflow memory options')
@@ -125,13 +140,20 @@ openskydive bench [review.json] | schema`)
       process.off('SIGINT', cancel)
     }
   }
+  if (op === 'board') {
+    const [command='open',...params]=args
+    if(command==='settings')return openUI('board-settings')
+    if(params.length>1&&command!=='explain')throw Error('Expected a single board argument')
+    const options=command==='explain'?{goal:params.join(' ')}:
+      ['show','config'].includes(command)&&params.length?JSON.parse(params[0]):{}
+    if(!options||Array.isArray(options)||typeof options!=='object'||'command' in options||
+      params.length&&!['explain','show','config'].includes(command))throw Error('Invalid board arguments')
+    return print(await callBoard({...options,command}))
+  }
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
-  if (['config', 'store', 'settings', 'float'].includes(op)) {
-    const app = launchAssistant({ entry: op })
-    process.once('SIGINT', () => app.stop())
-    await app.started
-    return app.closed
+  if (['config', 'store', 'settings', 'float', 'desktop'].includes(op)) {
+    return openUI(op==='config' && args[0]==='board' ? 'board-settings' : op)
   }
   if (op === 'models') {
     if (args[0] === 'config') return print({ path: createCatalog(), updatedAt: catalogUpdatedAt })
@@ -188,11 +210,26 @@ openskydive bench [review.json] | schema`)
   if (op === 'doctor' || (op === 'status' && !args.length)) return print(await engine.call({ op: 'status' }))
   if (op === 'local' || op === 'start') {
     const request = { ...JSON.parse(args[0] || '{}'), op }
+    if(op==='local'&&(request.spec||(await import('./scheduler/policy.mjs')).deferredIntent(request.goal))){
+      const {task}=await import('./scheduler/client.mjs')
+      return print(await task('auto',{...request.spec,goal:request.goal}))
+    }
     return print(op === 'local' ? await engine.call(request) : await startRun(request))
   }
   if (['observe', 'act', 'watch', 'ask', 'stop', 'status'].includes(op))
     return print(await runCommand(args[0], { ...JSON.parse(args[1] || '{}'), op }))
   throw Error('Unknown command. Run openskydive --help')
+}
+async function openUI(entry) {
+  const acknowledge=()=>{
+    if (entry==='desktop' && process.connected) process.send({sharedUI:1})
+  }
+  if(await focusAssistant(entry))return acknowledge()
+  const app=launchAssistant({entry})
+  process.once('SIGINT',()=>app.stop())
+  if(await app.started==='existing')await focusAssistant(entry,true)
+  acknowledge()
+  return app.closed
 }
 main().catch((e) => {
   console.error(JSON.stringify({ error: e.message }))

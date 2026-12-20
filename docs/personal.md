@@ -1,12 +1,12 @@
-# OpenSkydive 使用指南
+# OpenSkydive 个人助理使用指南
 
-打开 OpenSkydive.app。点侧栏顶部的双箭头、窗口左上角的绿色按钮，或按 **Control + Command + F**，可在任何主页面进入或退出全屏。窗口变窄时侧栏折叠为图标。
+个人版已停止单独发布。打开 OpenSkydive Desktop.app，在 CLI 和 MCP 共用的主窗口进入「对话」。按 **Control + Command + F** 进入或退出全屏。
 
-点「收起」或红色关闭按钮会隐藏主窗口。用菜单栏降落伞或 **Control + Option + 空格** 重新打开。要退出整个应用，点侧栏底部的电源按钮、菜单栏的「退出 OpenSkydive」，或按 **Command + Q**。
+关闭主窗口会保留悬浮窗。用菜单栏降落伞或 `openskydive settings` 返回。**Control + Option + 空格** 默认切换悬浮窗，可以在「设置」修改。点「设置 → 结束助理」只结束会话进程。点菜单栏「退出 OpenSkydive」退出共享界面。
 
 ## 第一次使用
 
-1. [构建或安装](../README.md#安装)后，先看「模型」。完整版会自动校验并试运行 Qwen3-VL 4B。轻量版可自行下载，或选「配置在线 API」。点击模型右侧的箭头查看来源。模型名称由服务商决定，在线使用前请核对可用的模型 ID。
+1. [安装 Desktop](https://github.com/aninstein/openskydive-desktop) 后打开「本机模型」，按需选择对话模型和视觉模型。也可以选择「配置在线 API」。
 2. 在「对话」发送「算一下 128 × 36」。在「记忆与经验」添加工作偏好，选择项目范围、常用、有效期及是否可用于在线问答。点击对话底部的「＋ → 技能」菜单或从技能页选择具体方法。
 3. 在「环境」点「本机只读检查」，选择磁盘占用，确认执行。等「任务看板」出现完成卡片，打开查看输出。也可在对话底部选择「＋ → 环境 → 本机 Mac」，输入「检查磁盘占用」并核对目标。
 4. 在任务详情点「沉淀技能」，也可以回到对话说「把这部分沉淀成 skills」。检查草稿，确认不含个人资料后保存。点击「在对话中用」，重新指定执行环境。技能仅提供方法，环境权限独立判定。
@@ -42,10 +42,10 @@ SSH 密码保存在系统钥匙串。Kerberos 使用系统票据，按 kinit 打
 | 麦克风 | 点一次开始本机连续听写。临时字幕不会改写输入框里的文字。每个定稿句子作为聊天消息提交，执行任务时仍可说话。点挂断或说「结束通话」停止。 |
 | 桌面操作 | 在聊天框提出明确的桌面要求，自动交给本机执行器。普通操作不再逐条询问是否调用工具。说「停一下」可中止对话发起的任务，明确说「不对，改成…」可以更换目标。 |
 | 实时协作 | 点「＋ → 实时协作 · 持续看屏」开启持续桌面观察，适用于需要结合画面边说边操作的场景。与普通语音对话共用麦克风，二者单独启动。 |
-| 任务看板 | 按状态分列，点击卡片追踪各阶段与重试。个人版交互任务最多 96 步、45 分钟，兼容版的普通长任务仍是 24 步、15 分钟。 |
-| 运行浮窗 | 待运行时显示调节、麦克风和运行。启动后运行键变成暂停键，右边新增红色方块用于停止任务。点暂停后可继续原任务。跳动的红色圆点只控制收音。 |
+| 任务看板 | 按状态分列，点击卡片追踪各阶段与重试。个人助理交互任务最多 96 步、45 分钟，兼容版的普通长任务仍是 24 步、15 分钟。 |
+| 运行浮窗 | 待运行时显示麦克风和运行，可从「更多」进入「调节」。启动后运行键变成暂停键，右边新增红色方块用于停止任务。点暂停后可继续原任务。跳动的红色圆点只控制收音。 |
 
-在主窗口的「设置」中可以开启「屏幕边缘跑马灯」，默认关闭。开启后，思考或执行任务时每块屏幕的边缘都会显示流光。暂停、等待输入、结束任务或仅保持语音监听时，灯效淡出。开启 macOS「减少动态效果」后改用静态边光。
+在主窗口的「设置」中可以调整「屏幕边缘跑马灯」。开启后，思考或执行任务时每块屏幕的边缘都会显示流光。暂停、等待输入、结束任务或仅保持语音监听时，灯效淡出。开启 macOS「减少动态效果」后改用静态边光。
 
 本机桌面任务支持实时取景。移动鼠标、点击、滚动或打字不会自动暂停。助手和你共用鼠标与键盘焦点，可能移动指针。想独占桌面时点暂停，点播放继续。可在输入栏直接补充指令。点右侧斜箭头展开详情，点降落伞收成球，从竖三点菜单返回对话。见[窗口形态与交互说明](window-states.md)。常用应用的纯启动指令会跳过倒计时和模型。见[实时桌面执行与练习](realtime.md)。
 
@@ -72,7 +72,7 @@ SSH 密码保存在系统钥匙串。Kerberos 使用系统票据，按 kinit 打
 
 在「＋」菜单可以选择单次听写。默认使用 macOS 本机普通话识别，停顿约 1.6 秒提交。识别需要麦克风和语音识别，首次使用可能需要在系统设置的键盘听写中下载普通话。右键回答选择「朗读」播放，也可以在「语音设置」打开自动朗读。
 
-「语音设置」可分别启用豆包识别和朗读。按需[购买服务](https://console.volcengine.com/speech/new/purchase?ResourceID=volc.speech.mt&projectName=default)，从[控制台管理 API Key](https://console.volcengine.com/speech/new/setting/apikeys?ResourceID=volc.seedicl.default&projectName=default)，在应用内将密钥保存到登录钥匙串。可以更换音色 ID、覆盖密钥或删除密钥。服务可能收费，开通前请核对[官方说明](https://docs.volcengine.com/docs/doubao-voice/console-guidance?lang=zh)。
+「语音设置」可分别启用豆包识别和朗读。按需[购买服务](https://console.volcengine.com/speech/new/purchase?ResourceID=volc.speech.mt&projectName=default)，从[控制台管理 API Key](https://console.volcengine.com/speech/new/setting/apikeys?ResourceID=volc.seedicl.default&projectName=default)，通过共享语音设置保存到当前用户的本机配置。可以更换音色 ID、覆盖密钥或删除密钥。服务可能收费，开通前请核对[官方说明](https://docs.volcengine.com/docs/doubao-voice/console-guidance?lang=zh)。
 
 - [录音文件识别极速版](https://docs.volcengine.com/docs/doubao-voice/recording-file-recognition-lite-http?lang=zh) 使用 volc.bigasr.auc_turbo。点停止后上传本次 WAV，最长 30 秒。录制使用临时文件，停止或取消时删除，取消或超时不上传。
 - [语音合成 2.0](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh) 使用 seed-tts-2.0。开启豆包朗读后，会将需要朗读的文字发送给火山引擎，每条最多 500 字。自动朗读也遵循此设置。
@@ -80,9 +80,9 @@ SSH 密码保存在系统钥匙串。Kerberos 使用系统票据，按 kinit 打
 
 ## 数据保存在什么地方
 
-独立版数据位于 `~/Library/Application Support/OpenSkydive/Personal/`。`personal.sqlite` 保存最近 60 条对话与显式记录，`runs.sqlite` 保存任务与事件，`skills` 保存技能和历史，`Compatibility` 保存 DSH 独立配置。模型缓存在 `~/Library/Caches/OpenSkydive/Personal/`。
+个人助理数据位于 `~/Library/Application Support/OpenSkydive/Desktop/`。`personal.sqlite` 保存会话与记忆，`runs.sqlite` 保存任务与事件，`skills` 保存技能和历史，`Compatibility` 保存 DSH 配置。共享缓存优先复用兼容的 `~/Library/Caches/dsh-spacedive`，否则使用 `~/Library/Caches/dsh-openskydive`。
 
-升级前请退出旧应用并备份。首次启动时，如果新数据目录尚不存在，应用会优先从 `~/Library/Application Support/MySkydive/` 复制对话、记忆、任务、技能、插件工作区和模型选择。找不到这些数据时，会读取早期版本放在 `OpenSkydive/` 下的记录。两份历史不合并，原文件保留。准备模型时会先校验并复用旧缓存。
+如果 Desktop 目录尚不存在，第一次打开助理会从旧 Personal、MySkydive 或早期 OpenSkydive 目录按顺序选择一份历史复制。原目录保留。已有 Desktop 数据时保持两份历史独立。进入「设置 → 本机数据 → 在 Finder 中查看 → 旧版数据」可定位原 Personal 目录。
 
 主机和账号别名保存在本机应用偏好中。升级会导入旧版账号列表，密码、模型 API Key 和语音密钥保留在旧版钥匙串条目里，请在新版重新绑定，网站也需重新登录。删除账号绑定只会删除当前应用的本机凭据，服务商端的授权须单独撤销。系统可能要求重新授权辅助功能、屏幕录制、麦克风和语音识别。
 

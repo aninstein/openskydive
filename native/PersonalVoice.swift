@@ -6,37 +6,8 @@ enum Doubao {
     static let speaker = "zh_female_vv_uranus_bigtts"
     static let purchase = URL(string:"https://console.volcengine.com/speech/new/purchase?ResourceID=volc.speech.mt&projectName=default")!
     static let keys = URL(string:"https://console.volcengine.com/speech/new/setting/apikeys?ResourceID=volc.seedicl.default&projectName=default")!
-    private static let query: JSON = [
-        kSecClass as String:kSecClassGenericPassword,
-        kSecAttrService as String:personalBundle + ".voice",
-        kSecAttrAccount as String:"volcengine"
-    ]
-
-    static func setKey(_ key:String?) throws {
-        guard let key else {
-            guard [errSecSuccess,errSecItemNotFound].contains(SecItemDelete(query as CFDictionary))
-            else { throw Failure("无法删除钥匙串中的密钥。") }
-            return
-        }
-        guard (1...4096).contains(key.utf8.count),key.utf8.allSatisfy({ (33...126).contains($0) })
-        else { throw Failure("请核对 API Key，不能有空格或换行。") }
-        var item = query
-        let data = Data(key.utf8)
-        item[kSecValueData as String] = data
-        var result = SecItemAdd(item as CFDictionary,nil)
-        if result == errSecDuplicateItem {
-            result = SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
-        }
-        guard result == errSecSuccess else { throw Failure("无法保存到登录钥匙串。") }
-    }
-
     private static func post(_ path:String, resource:String, payload:JSON, asr:Bool) async throws -> Data {
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        var item:CFTypeRef?
-        guard SecItemCopyMatching(lookup as CFDictionary,&item) == errSecSuccess,
-              let data = item as? Data,let key = String(data:data,encoding:.utf8)
-        else { throw Failure("请在语音设置保存豆包 API Key，并允许访问钥匙串。") }
+        let key = try SpeechSource.doubao.apiKey()
         var req = URLRequest(url:URL(string:"https://openspeech.bytedance.com/api/v3/"+path)!,timeoutInterval:40)
         req.httpMethod = "POST"
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -45,20 +16,7 @@ enum Doubao {
         req.setValue(UUID().uuidString,forHTTPHeaderField:"X-Api-Request-Id")
         if asr { req.setValue("-1",forHTTPHeaderField:"X-Api-Sequence") }
         req.httpBody = try JSONSerialization.data(withJSONObject:payload)
-        let session = URLSession(configuration:.ephemeral,delegate:NoRedirects(),delegateQueue:nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes,response) = try await session.bytes(for:req)
-        guard let http = response as? HTTPURLResponse,(200...299).contains(http.statusCode)
-        else { throw Failure("豆包语音请求失败，请检查密钥和服务开通状态。") }
-        if let code = http.value(forHTTPHeaderField:"X-Api-Status-Code"),code != "20000000" {
-            throw Failure("豆包识别失败，状态码 \(code)。")
-        }
-        var result = Data()
-        for try await byte in bytes {
-            guard result.count < 8_388_608 else { throw Failure("语音数据过大。") }
-            result.append(byte)
-        }
-        return result
+        return try await SpeechSource.doubao.send(req)
     }
 
     static func recognize(_ wave:Data) async throws -> String {
@@ -72,7 +30,7 @@ enum Doubao {
     }
 
     static func synthesize(_ text:String) async throws -> Data {
-        let voice = UserDefaults.standard.string(forKey:"speaker") ?? speaker
+        let voice = sharedDefaults.string(forKey:"speaker") ?? speaker
         let params:JSON = ["text":text,"speaker":voice.isEmpty ? speaker : voice,
                            "audio_params":["format":"mp3","sample_rate":24000] as JSON]
         let data = try await post("tts/unidirectional",resource:"seed-tts-2.0",
@@ -94,6 +52,7 @@ enum Doubao {
 
 @MainActor
 final class Reader {
+    var onActivity:((Controls.Activity)->Void)?
     private let system = AVSpeechSynthesizer()
     private var player:AVAudioPlayer?
     private var request:Task<Void,Never>?
@@ -104,25 +63,40 @@ final class Reader {
     func stop() {
         if system.isSpeaking || player?.isPlaying == true {stoppedAt=ProcessInfo.processInfo.systemUptime}
         request?.cancel()
+        onActivity?(.idle)
         player?.stop()
         system.stopSpeaking(at:.immediate)
     }
+    private func trackPlayback() async {
+        guard let onActivity else {return}
+        onActivity(.playing)
+        repeat {
+            do {try await Task.sleep(for:.milliseconds(100))} catch {return}
+        } while system.isSpeaking || player?.isPlaying == true
+        if !Task.isCancelled {onActivity(.idle)}
+    }
     func speak(_ text:String, failed:@escaping (String)->Void) {
         stop()
-        if !UserDefaults.standard.bool(forKey:"cloudTTS") {
+        let source = SpeechSource.output
+        if source == .system {
             let voice = AVSpeechUtterance(string:text)
             voice.voice = AVSpeechSynthesisVoice(language:"zh-CN")
             system.speak(voice)
+            if onActivity != nil {request = Task {if !Task.isCancelled {await trackPlayback()}}}
             return
         }
-        guard text.count <= 500 else { failed("豆包朗读限 500 字，可切回系统朗读。"); return }
+        guard text.count <= 500 else { failed("云端朗读限 500 字，可切回系统朗读。"); return }
+        onActivity?(.preparing)
         request = Task {
             do {
-                let data = try await Doubao.synthesize(text)
+                let data = try await source.synthesize(text)
                 try Task.checkCancellation()
                 player = try AVAudioPlayer(data:data)
-                if player?.play() != true { failed("无法播放音频。") }
-            } catch { if !Task.isCancelled { failed(error.localizedDescription) } }
+                guard player?.play() == true else {throw Failure("无法播放音频。")}
+                await trackPlayback()
+            } catch {
+                if !Task.isCancelled {onActivity?(.idle);failed(error.localizedDescription)}
+            }
         }
     }
 }
@@ -151,10 +125,10 @@ struct SpeechSettings:View {
             SecureField("粘贴新 API Key，更换时重新保存",text:$key)
             HStack {
                 Button("保存到钥匙串") {
-                    do { try Doubao.setKey(key); key = ""; message = "已保存" } catch { message = error.localizedDescription }
+                    do { try SpeechSource.doubao.setKey(key); key = ""; message = "已保存" } catch { message = error.localizedDescription }
                 }.disabled(key.isEmpty)
                 Button("删除密钥") {
-                    do { try Doubao.setKey(nil); key = ""; asr = false; tts = false; message = "已删除" }
+                    do { try SpeechSource.doubao.setKey(nil); key = ""; asr = false; tts = false; message = "已删除" }
                     catch { message = error.localizedDescription }
                 }
                 Text(message).foregroundStyle(.secondary)

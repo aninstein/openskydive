@@ -35,7 +35,7 @@ export async function startRun(request) {
   }
 }
 
-export async function daemon(engine = createEngine()) {
+export async function daemon(engine = createEngine(undefined,{taskOwner:'cli'})) {
   process.umask(0o077)
   const [start] = await once(process, 'message')
   if (!['start','web'].includes(start.op)) throw Error('Expected start')
@@ -66,6 +66,7 @@ export async function daemon(engine = createEngine()) {
           throw Error('Invalid run operation')
         arm()
         const value = await engine.call(request, controller.signal)
+        if(op==='watch'&&value?.stopped)op='stop'
         socket.end(JSON.stringify({ value }) + '\n')
       } catch (e) {
         socket.end(JSON.stringify({ error: e.message }) + '\n')

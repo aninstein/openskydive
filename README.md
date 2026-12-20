@@ -37,6 +37,10 @@
 
 在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-plugins-1.1.0.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.1.0/dsh-openskydive-1.1.0.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
 
+### 共享悬浮窗和设置
+
+CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。安装 [Desktop](https://github.com/aninstein/openskydive-desktop) 后，在同一窗口里可以使用对话、记忆、技能和环境。详见[安装与数据保留](docs/desktop-integration.md)。
+
 ### 安装 CLI
 
 Homebrew 自带 Node.js 运行环境。

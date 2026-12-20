@@ -20,7 +20,7 @@ const actions = {
   recover: '回收实例',
 }
 export class Workspace {
-  constructor(dir, send, signal) {
+  constructor(dir, send, signal, visionPath) {
     migrate(dir)
     this.dir = dir
     this.send = send
@@ -29,8 +29,8 @@ export class Workspace {
     this.skills = new Skills(dir)
     this.plugins = new PluginHost(dir, () => this.publish())
     this.pending = new Map()
-    this.visionPath = join(dir, 'vision.json')
-    this.vision = selectedModel(this.visionPath)
+    this.visionPath = visionPath ?? join(dir, 'vision.json')
+
     this.msg = ''
     this.busy = ''
     this.timer = setInterval(() => this.updates(), 3600000)
@@ -52,6 +52,7 @@ export class Workspace {
       { once: true },
     )
   }
+  get vision() { return selectedModel(this.visionPath) }
   async init(personal, queue, refresh) {
     this.personal = personal
     this.queue = queue
@@ -179,7 +180,7 @@ export class Workspace {
         if (op === 'modelInstall') await this.download(id)
         else if (op === 'modelVerify') await this.download(id,'verify')
         else if (op === 'modelVision' && market.some((m) => m.id === id && m.vision) && ready(id))
-          this.vision = selectModel(id, this.visionPath)
+          selectModel(id, this.visionPath)
         else if (op === 'modelRemove') {
           if (
             this.queue.jobs.some((j) => ['running', 'queued'].includes(j.state) && j.model === id) ||

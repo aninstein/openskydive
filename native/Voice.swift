@@ -30,7 +30,8 @@ enum VoiceIntent: Equatable {
 @MainActor
 final class VoiceInput {
     var changed: (String?, String) -> Void = { _,_ in }
-    // Single utterance dictation in the floating composer always stays on device.
+    // Capture the provider once per utterance. Never reroute a recording on a preference change.
+    private var source = SpeechSource.system
     var transcribe: ((String,Bool) -> Void)?
     var capturing: Bool { engine?.isRunning == true || recordingCloud }
     var submit: (VoiceIntent) -> Void = { _ in }
@@ -42,13 +43,14 @@ final class VoiceInput {
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognition: SFSpeechRecognitionTask?
+    private var analysis:Task<Void,Never>?
     private var silence: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
 
     private var recorder: AVAudioRecorder?
     private var upload: Task<Void,Never>?
     var recordingCloud: Bool { recorder != nil }
-    func toggle() {
+    func toggle(allowCloud:Bool = true) {
         if let recorder,let token {
             recorder.stop()
             self.recorder = nil
@@ -56,13 +58,14 @@ final class VoiceInput {
             recorder.deleteRecording()
             timeout?.cancel()
             guard let wave, wave.count > 44 else { cancel("录音为空。"); return }
+            guard source == SpeechSource.input else {cancel("语音来源已更改，录音已取消。");return}
             changed("正在识别…","")
             upload = Task {
                 do {
-                    let text = try await Doubao.recognize(wave)
+                    let text = try await source.recognize(wave)
                     guard self.token == token else { return }
                     cancel()
-                    submit(VoiceIntent(text))
+                    if let transcribe { transcribe(text,true) } else { submit(VoiceIntent(text)) }
                 } catch { if self.token == token { cancel(error.localizedDescription) } }
             }
             return
@@ -70,9 +73,10 @@ final class VoiceInput {
         if token != nil { cancel(); return }
         let id = UUID()
         token = id
+        source = allowCloud && (transcribe == nil || SpeechSource.cli) ? SpeechSource.input : .system
         changed("等待授权…", "")
         Task {
-            if transcribe == nil && isPersonalApp && UserDefaults.standard.bool(forKey:"cloudASR") {
+            if source != .system {
                 let granted = await AVCaptureDevice.requestAccess(for:.audio)
                 guard token == id else { return }
                 guard granted else { cancel("请在系统设置 → 隐私与安全性中允许麦克风。"); return }
@@ -82,12 +86,19 @@ final class VoiceInput {
                                          AVNumberOfChannelsKey:1,AVLinearPCMBitDepthKey:16]
                     recorder = try AVAudioRecorder(url:url,settings:settings)
                     guard recorder?.record(forDuration:30) == true else { cancel("录音失败。"); return }
-                    changed("豆包录音 · 点停止上传，限 30 秒","")
+                    changed(source.title + "录音 · 再点上传，限 30 秒","")
                     timeout = Task {
                         try? await Task.sleep(for:.seconds(30))
                         if !Task.isCancelled && token == id { cancel("已取消超时录音，未上传。") }
                     }
                 } catch { cancel("无法录音，请检查麦克风。") }
+                return
+            }
+            if #available(macOS 26, *), SpeechSource.localAnalyzer {
+                let granted = await AVCaptureDevice.requestAccess(for:.audio)
+                guard token == id else {return}
+                guard granted else {cancel("请在系统设置 → 隐私与安全性中允许麦克风。");return}
+                await listenLocally(id)
                 return
             }
             guard speech.supportsOnDevice(locale) else {
@@ -102,6 +113,47 @@ final class VoiceInput {
             guard mic else { cancel("请在系统设置 → 隐私与安全性中允许麦克风。"); return }
             listen(id)
         }
+    }
+
+    @available(macOS 26, *)
+    private func listenLocally(_ id:UUID) async {
+        let input = AVAudioEngine()
+        let node = input.inputNode
+        let format = node.outputFormat(forBus:0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {cancel("没有可用麦克风。");return}
+        do {
+            let speech = try await LocalDictation(format:format)
+            guard token == id else {return}
+            node.installTap(onBus:0,bufferSize:1024,format:format) { buffer,_ in speech.append(buffer) }
+            engine = input
+            try input.start()
+            changed("正在听…","")
+            timeout = Task {
+                try? await Task.sleep(for:.seconds(30))
+                if token == id {cancel("已停止收音，单条语音限 30 秒。")}
+            }
+            analysis = Task {
+                do {
+                    let text = try await speech.recognize { [weak self] text in
+                        guard let self, self.token == id, input.isRunning, !text.isEmpty else {return}
+                        self.transcribe?(text,false)
+                        self.changed(text,"")
+                        self.silence?.cancel()
+                        self.silence = Task {
+                            try? await Task.sleep(for:.milliseconds(1200))
+                            guard !Task.isCancelled, self.token == id else {return}
+                            input.stop()
+                            speech.finish()
+                            self.changed("正在识别…","")
+                        }
+                    }
+                    guard token == id else {return}
+                    analysis = nil
+                    cancel()
+                    if let transcribe { transcribe(text,true) } else { submit(VoiceIntent(text)) }
+                } catch {if token == id {cancel(error.localizedDescription)}}
+            }
+        } catch {if token == id {cancel(error.localizedDescription)}}
     }
 
     private func listen(_ id: UUID) {
@@ -158,6 +210,8 @@ final class VoiceInput {
 
     func cancel(_ message: String = "") {
         token = nil
+        analysis?.cancel()
+        analysis = nil
         upload?.cancel()
         upload = nil
         recorder?.stop()

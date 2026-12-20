@@ -144,7 +144,7 @@
 
 项目仓库为 [aninstein/openskydive](https://github.com/aninstein/openskydive)，保留原版 [DSH 插件的提交历史](https://github.com/aninstein/openskydive/commit/e327cbe07d2e0178f733b37fb781be65e1863a69)。
 
-1. 产品名为 OpenSkydive，源码包名为 `openskydive`。独立版生成 `bin/OpenSkydive.app`，应用标识为 `io.github.aninstein.openskydive.personal`。
+1. 产品名为 OpenSkydive，源码包名为 `openskydive`。旧个人版构建已停用，Desktop 和基础包共用[一套界面](desktop-integration.md)。
 2. DSH 插件保留 `dsh-openskydive` 和原应用标识 `io.github.aninstein.openskydive`，兼容助手单独构建到 `bin/compat/OpenSkydive.app`。
 3. 首次升级按[数据迁移说明](personal.md#数据保存在什么地方)复制历史记录，校验 SQLite 完整性和记录数。保留旧应用、原始凭据和桌面互斥锁。新版单独授权和绑定凭据。
 4. 发布前验证签名、公证、离线启动和旧版回退。源码、安装包与运行数据分开管理，禁止提交个人库、浏览器资料或云凭据。

@@ -4,6 +4,7 @@ import { liveGame } from './live-game.mjs'
 import {runSearch} from './web-task.mjs'
 import { annotationIntent, direct, outcomes, personalPlan, searchTask } from './intent.mjs'
 import { runLocal } from './local.mjs'
+import { inkIntent, planInk } from './ink.mjs'
 
 // A single consumer and a replaceable pending frame. While a foreground
 // decision is running it owns the model. Screen descriptions are untrusted
@@ -210,6 +211,20 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
       let answer
       try {
         trace('utterance',{early,step:count+1,frames:vision.seen})
+        if(!early && inkIntent(goal)){
+          vision.suspend()
+          await status('正在准备屏幕画板')
+          const inkPlan=await planInk(goal,async (system,prompt,format)=>{
+            const res=await api('chat',{model:job.model,stream:false,think:false,format,
+              options:{temperature:0.15,num_predict:900,num_ctx:4096},
+              messages:[{role:'system',content:system},{role:'user',content:prompt}]},current)
+            return (await res.json()).message.content
+          })
+          await request({op:'liveInk',inkPlan})
+          lastResult='marked'
+          progress(++count,'mark')
+          continue
+        }
         let workflow, teaching
         const lesson=({note,revision})=>request({op:'liveLearn',note,step:revision})
         if(job.duplex){

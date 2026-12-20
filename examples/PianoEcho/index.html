@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f5f0" />
+    <title>PianoEcho · 听音游戏挑战</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"
+        ><span class="brand-mark">♫</span> PianoEcho
+        <span class="brand-tag">听音游戏挑战</span></a
+      >
+      <div>
+        <a id="home-link" class="quiet" href="../../index.zh.html" hidden
+          >← 首页 / Challenges</a
+        ><button id="help" class="quiet">玩法与评分 ↗</button>
+      </div>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">LISTEN. LOCATE. CLICK.</p>
+          <h1>让听见的音，<span>落在指尖。</span></h1>
+          <p class="subtitle">听见一个音，用鼠标点一下对应琴键。</p>
+        </div>
+        <div class="intro-note">
+          AUDIO × MOUSE<br /><small>单声部 · 慢速 · 纯听觉</small>
+        </div>
+      </section>
+      <section id="welcome" class="card welcome">
+        <div class="welcome-icon" aria-hidden="true">♫</div>
+        <p class="eyebrow">30 QUESTIONS / ONE RANDOM PICK</p>
+        <h2>一场听觉与动作的挑战</h2>
+        <p class="muted">
+          从 30 道题中随机抽取一道。<br />完成后揭晓难度，没有曲名或乐谱提示。
+        </p>
+        <button id="game-start" class="primary">▶ 游戏开始</button>
+        <p class="muted small">
+          每题不超过一分钟 · 音符间隔至少一秒 · 难度加权评分
+        </p>
+      </section>
+      <section id="last-summary" class="card history" hidden>
+        <div class="section-head">
+          <h2>本次挑战成绩</h2>
+          <span id="last-count" class="muted small"></span>
+        </div>
+        <p id="last-score" class="total-score"></p>
+        <p class="muted small">未完成计 0 分。再次开始会重新随机抽题。</p>
+      </section>
+      <footer>
+        PianoEcho <span>听觉与动作之间的每一毫秒，都值得被记录。</span
+        ><span>LOCAL AUDIO · NO UPLOAD</span>
+      </footer>
+    </main>
+    <dialog id="game-dialog" aria-labelledby="challenge-title">
+      <div class="game-heading">
+        <h2 id="challenge-title">听音游戏挑战</h2>
+        <button id="exit-game" class="quiet" aria-label="退出挑战">
+          退出挑战 ×
+        </button>
+      </div>
+      <section class="stage">
+        <div class="section-head">
+          <p id="question-number" class="eyebrow">随机听音挑战</p>
+          <span id="state" class="badge">准备就绪</span>
+        </div>
+        <div class="session-display">
+          <div class="sound-orb" aria-hidden="true">♫</div>
+          <h3 id="instruction">点击播放，开始本题</h3>
+          <p id="hint">听见一个音，点击一次对应琴键。</p>
+        </div>
+        <div class="keyboard-wrap">
+          <div class="keyboard-caption">
+            <span>中央 C · C4 — C6</span><span>仅鼠标单击 · 无需长按</span>
+          </div>
+          <div id="keyboard" class="keyboard" aria-label="钢琴键盘"></div>
+        </div>
+        <div class="controls">
+          <button id="start" class="primary">▶ 播放</button
+          ><button id="stop" class="secondary" disabled>■ 停止</button>
+        </div>
+        <p class="stage-foot">
+          没有进度条、计时或目标提示。点击琴键仅记录、不发声，结束后可回放。
+        </p>
+      </section>
+      <section id="result" class="results" hidden>
+        <div class="section-head">
+          <h2 id="result-question">本轮结果</h2>
+          <span id="result-difficulty" class="badge"></span>
+          <span id="result-status" class="badge"></span>
+        </div>
+        <div class="result-top">
+          <div>
+            <span class="muted small">音频相似度</span>
+            <div class="score"><b id="score">—</b><span>/ 100</span></div>
+          </div>
+          <div class="metric">
+            <strong id="raw-score">—</strong><span>原始时间相似度</span>
+          </div>
+          <div class="metric">
+            <strong id="latency">—</strong><span>整体反应延迟</span>
+          </div>
+          <div class="metric">
+            <strong id="click-count">—</strong><span>琴键点击次数</span>
+          </div>
+        </div>
+        <p id="weighted-score" class="weighted-score"></p>
+        <section class="deduction-analysis" aria-labelledby="analysis-title">
+          <div class="section-head">
+            <h2 id="analysis-title">失分分析</h2>
+            <span id="question-loss" class="loss-label"></span>
+          </div>
+          <p id="analysis-overview" class="muted small"></p>
+          <div id="analysis-metrics" class="analysis-metrics"></div>
+          <p id="analysis-note" class="muted small"></p>
+          <details>
+            <summary>逐次判断：哪里点错、漏点或慢了</summary>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>声音序号</th>
+                    <th>你的点击</th>
+                    <th>音高判断</th>
+                    <th>反应时间</th>
+                    <th>校正后偏差</th>
+                  </tr>
+                </thead>
+                <tbody id="analysis-rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+        <div class="replay-controls">
+          <button id="replay" class="secondary">▷ 点击回放</button
+          ><button id="replay-stop" class="secondary" disabled>■ 停止</button
+          ><button id="export-json" class="quiet">导出点击记录 ↓</button
+          ><button id="export-response" class="quiet">点击 WAV ↓</button>
+        </div>
+        <details>
+          <summary>查看点击记录 <span id="event-count"></span></summary>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>点击时间</th>
+                  <th>琴键 / 频率</th>
+                  <th>坐标</th>
+                </tr>
+              </thead>
+              <tbody id="events"></tbody>
+            </table>
+          </div>
+        </details>
+        <button id="next" class="primary next-question">再来一题 ↻</button>
+      </section>
+      <section id="challenge-summary" class="history" hidden>
+        <div class="section-head">
+          <h2>本轮加权分数</h2>
+          <span id="total-completed" class="muted small"></span>
+        </div>
+        <p id="total-score" class="total-score"></p>
+        <p id="total-description" class="muted small"></p>
+        <section class="deduction-analysis">
+          <div class="section-head">
+            <h2>本轮失分分析</h2>
+            <span id="total-loss" class="loss-label"></span>
+          </div>
+          <p id="challenge-analysis" class="muted small"></p>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>题号</th>
+                  <th>相似度</th>
+                  <th>权重</th>
+                  <th>加权失分</th>
+                  <th>主要原因</th>
+                </tr>
+              </thead>
+              <tbody id="challenge-analysis-rows"></tbody>
+            </table>
+          </div>
+        </section>
+        <button id="export-challenge" class="secondary">
+          导出本次挑战记录 ↓
+        </button>
+      </section>
+    </dialog>
+    <dialog id="help-dialog">
+      <button id="close-help" class="quiet close" aria-label="关闭">×</button>
+      <p class="eyebrow">PIANOECHO / GUIDE</p>
+      <h2>听到声音，再落下一次点击。</h2>
+      <p>
+        点击“游戏开始”才会弹出挑战页面，从 30 道题中随机抽取一道。点击播放，3
+        秒准备后开始听音，用鼠标单击对应琴键。点击琴键只记录和高亮，不会发声；只有题目音频播放，结束后可回放自己的点击。结束后才显示简单题、中等题或难题。没有曲名、乐谱、进度条或计时提示。停止记为未完成，“再来一题”会重新独立随机抽题，可能抽到同一道题。
+      </p>
+      <h3>加权成绩</h3>
+      <p>
+        每题比较原始音频与点击生成音频的绝对音高频谱，计算 0～100
+        的相似度。主分数允许 0～600 ms
+        整体反应延迟，并报告原始时间分数。题库按难度分为简单、中等和难题，权重从
+        1 到 2。本轮加权得分 = 本题音频相似度 × 难度权重；满分为 100 ×
+        权重。每轮仅计抽中的一道题，未完成为 0 分。
+      </p>
+      <p>
+        结果仅展示点击记录和成绩，不展示原始题目音符。支持回放自己的点击并导出
+        JSON/WAV。所有记录在本机完成，退出后仍可看到本次总分。
+      </p>
+      <p>
+        成绩后提供错音、漏音、多余点击、反应时间和节奏偏差的分析。逐音匹配先扣除整体反应延迟，匹配窗口为
+        ±750 ms，节奏偏差超过 ±120 ms
+        标为偏早或偏晚。分析不展示参考音高。最终分数仍来自音频频谱相似度，这些原因没有独立的固定扣分，不能把诊断次数直接相加当成失分。
+      </p>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

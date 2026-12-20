@@ -1,3 +1,4 @@
+import {deferredIntent} from './scheduler/policy.mjs'
 import { apply as registerPanelTool } from './index.mjs'
 import { createEngine } from './engine.mjs'
 import { StrategyMemory } from './strategies.mjs'
@@ -58,7 +59,7 @@ export function adaptTool(ctx, board, native) {
         return { stopped: true }
       }
       if (owner && args.op === 'status') return { active: true, embedded: true }
-      if (operations.has(args.op) && !(args.op === 'local' && args.goal?.trim())) {
+      if (operations.has(args.op) && !(args.op === 'local' && args.goal?.trim() && !args.spec && !deferredIntent(args.goal))) {
         if (owner) throw Error('请先结束已有任务')
         return native.execute(args, exec)
       }

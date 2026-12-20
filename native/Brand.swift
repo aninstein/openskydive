@@ -27,7 +27,6 @@ enum Brand {
   }()
 
   static func setDockIcon(_ scheme: ColorScheme) {
-    guard isPersonalApp else { return }
     NSApp.applicationIconImage =
       scheme == .dark
       ? NSImage(contentsOf: folder.appendingPathComponent("Dark.icns")) : nil

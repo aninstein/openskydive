@@ -110,7 +110,7 @@ import AVFoundation
         panel.commandEpoch = nil
         speaking = true
         // Never grant control to speech picked up from our own speaker.
-        overlap = feedback.isSpeaking || now-lastPlayback < 0.6
+        overlap = feedback.isSpeaking || ScreenInk.shared.audible || now-lastPlayback < 0.6
         stopPlayback()
         panel.cancelPreview()
         panel.pointer.hide()
@@ -154,6 +154,7 @@ import AVFoundation
     }
 
     func stopPlayback() {
+        ScreenInk.shared.interrupt()
         reading = false
         playbackTimer?.cancel()
         playbackTimer = nil
@@ -214,6 +215,7 @@ import AVFoundation
     // A manual pause preserves the command epoch. Only new speech or a
     // replacement goal cancels the active instruction and its remaining steps.
     private func pause() {
+        ScreenInk.shared.close()
         panel.finishLesson()
         voice.stop()
         panel.setRecording(false)
@@ -238,6 +240,7 @@ import AVFoundation
     }
 
     func end(failed: Bool = false) {
+        ScreenInk.shared.close()
         guard !ended else { return }
         panel.finishLesson()
         ended = true

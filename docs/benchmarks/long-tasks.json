@@ -1,0 +1,720 @@
+{
+  "runs": {
+    "started": "2026-12-20T07:17:20.715Z",
+    "ended": "2026-12-20T09:22:20.810Z",
+    "durationMs": 7500095,
+    "totalPasses": 650,
+    "failedRounds": 0,
+    "rounds": [
+      {
+        "start": 1797751040719,
+        "stop": 1797751040824,
+        "code": 0,
+        "passed": 25,
+        "revision": 1,
+        "requests": 0
+      },
+      {
+        "start": 1797751340718,
+        "stop": 1797751340816,
+        "code": 0,
+        "passed": 25,
+        "revision": 2,
+        "requests": 0
+      },
+      {
+        "start": 1797751640717,
+        "stop": 1797751640834,
+        "code": 0,
+        "passed": 25,
+        "revision": 3,
+        "requests": 7
+      },
+      {
+        "start": 1797751940720,
+        "stop": 1797751940816,
+        "code": 0,
+        "passed": 25,
+        "revision": 4,
+        "requests": 14
+      },
+      {
+        "start": 1797752240718,
+        "stop": 1797752240827,
+        "code": 0,
+        "passed": 25,
+        "revision": 5,
+        "requests": 20
+      },
+      {
+        "start": 1797752540717,
+        "stop": 1797752540828,
+        "code": 0,
+        "passed": 25,
+        "revision": 6,
+        "requests": 27
+      },
+      {
+        "start": 1797752840719,
+        "stop": 1797752840830,
+        "code": 0,
+        "passed": 25,
+        "revision": 7,
+        "requests": 34
+      },
+      {
+        "start": 1797753140716,
+        "stop": 1797753140817,
+        "code": 0,
+        "passed": 25,
+        "revision": 8,
+        "requests": 41
+      },
+      {
+        "start": 1797753440718,
+        "stop": 1797753440809,
+        "code": 0,
+        "passed": 25,
+        "revision": 9,
+        "requests": 47
+      },
+      {
+        "start": 1797753740721,
+        "stop": 1797753740833,
+        "code": 0,
+        "passed": 25,
+        "revision": 10,
+        "requests": 54
+      },
+      {
+        "start": 1797754040717,
+        "stop": 1797754040809,
+        "code": 0,
+        "passed": 25,
+        "revision": 11,
+        "requests": 61
+      },
+      {
+        "start": 1797754340717,
+        "stop": 1797754340806,
+        "code": 0,
+        "passed": 25,
+        "revision": 12,
+        "requests": 67
+      },
+      {
+        "start": 1797754640718,
+        "stop": 1797754640812,
+        "code": 0,
+        "passed": 25,
+        "revision": 13,
+        "requests": 74
+      },
+      {
+        "start": 1797754940717,
+        "stop": 1797754940816,
+        "code": 0,
+        "passed": 25,
+        "revision": 14,
+        "requests": 81
+      },
+      {
+        "start": 1797755240716,
+        "stop": 1797755240811,
+        "code": 0,
+        "passed": 25,
+        "revision": 15,
+        "requests": 87
+      },
+      {
+        "start": 1797755540718,
+        "stop": 1797755540829,
+        "code": 0,
+        "passed": 25,
+        "revision": 16,
+        "requests": 94
+      },
+      {
+        "start": 1797755840717,
+        "stop": 1797755840814,
+        "code": 0,
+        "passed": 25,
+        "revision": 17,
+        "requests": 101
+      },
+      {
+        "start": 1797756140716,
+        "stop": 1797756140840,
+        "code": 0,
+        "passed": 25,
+        "revision": 18,
+        "requests": 107
+      },
+      {
+        "start": 1797756440718,
+        "stop": 1797756440815,
+        "code": 0,
+        "passed": 25,
+        "revision": 19,
+        "requests": 114
+      },
+      {
+        "start": 1797756740718,
+        "stop": 1797756740836,
+        "code": 0,
+        "passed": 25,
+        "revision": 20,
+        "requests": 121
+      },
+      {
+        "start": 1797757040717,
+        "stop": 1797757040835,
+        "code": 0,
+        "passed": 25,
+        "revision": 21,
+        "requests": 127
+      },
+      {
+        "start": 1797757340719,
+        "stop": 1797757340813,
+        "code": 0,
+        "passed": 25,
+        "revision": 22,
+        "requests": 135
+      },
+      {
+        "start": 1797757640718,
+        "stop": 1797757640840,
+        "code": 0,
+        "passed": 25,
+        "revision": 23,
+        "requests": 142
+      },
+      {
+        "start": 1797757940718,
+        "stop": 1797757940833,
+        "code": 0,
+        "passed": 25,
+        "revision": 24,
+        "requests": 148
+      },
+      {
+        "start": 1797758240717,
+        "stop": 1797758240825,
+        "code": 0,
+        "passed": 25,
+        "revision": 25,
+        "requests": 155
+      },
+      {
+        "start": 1797758540717,
+        "stop": 1797758540809,
+        "code": 0,
+        "passed": 25,
+        "revision": 26,
+        "requests": 162
+      }
+    ],
+    "consumers": {
+      "cli_http_then_file": {
+        "registeredAt": "2026-12-20T07:23:52.136Z",
+        "completedAt": "2026-12-20T09:23:02.832Z",
+        "durationMs": 7150696,
+        "afterProducerMs": 42022,
+        "probes": 164,
+        "mode": "automatic",
+        "state": "succeeded",
+        "outcome": "succeeded",
+        "revision": 26,
+        "passes": 650
+      },
+      "mcp_reconnected": {
+        "registeredAt": "2026-12-20T07:25:07.477Z",
+        "completedAt": "2026-12-20T09:22:20.977Z",
+        "durationMs": 7033500,
+        "afterProducerMs": 167,
+        "probes": 39,
+        "mode": "notify_only",
+        "state": "delivered",
+        "outcome": "succeeded",
+        "revision": 26,
+        "passes": 650,
+        "deliveredAt": "2026-12-20T09:23:52.943Z",
+        "acks": 1
+      },
+      "dsh_followup": {
+        "registeredAt": "2026-12-20T07:27:13.510Z",
+        "completedAt": "2026-12-20T09:22:20.979Z",
+        "durationMs": 6907469,
+        "afterProducerMs": 169,
+        "probes": 35,
+        "mode": "automatic",
+        "state": "delivered",
+        "outcome": "succeeded",
+        "revision": 26,
+        "passes": 650,
+        "deliveredAt": "2026-12-20T09:22:20.992Z",
+        "acks": 1,
+        "messagesRequests": 3
+      },
+      "scheduled_file": {
+        "registeredAt": "2026-12-20T07:42:40.223Z",
+        "completedAt": "2026-12-20T09:22:26.005Z",
+        "durationMs": 5985782,
+        "afterProducerMs": 5195,
+        "probes": 1,
+        "mode": "automatic",
+        "state": "succeeded",
+        "outcome": "succeeded",
+        "revision": 26,
+        "passes": 650,
+        "lateMs": 1
+      },
+      "local_assessment": {
+        "registeredAt": "2026-12-20T07:44:39.165Z",
+        "completedAt": "2026-12-20T09:24:04.357Z",
+        "durationMs": 5965192,
+        "afterProducerMs": 103547,
+        "probes": 33,
+        "mode": "automatic",
+        "state": "succeeded",
+        "outcome": "succeeded",
+        "revision": 26,
+        "passes": 650,
+        "assessment": {
+          "decision": "review",
+          "model": "qwen3-vl:4b-instruct"
+        },
+        "manualRecovery": true,
+        "firstAttempt": "local-model-unavailable"
+      }
+    },
+    "failedRoundNumbers": []
+  },
+  "runs2": {
+    "started": "2026-12-20T07:55:23.713Z",
+    "ended": "2026-12-20T09:15:26.186Z",
+    "durationMs": 4802473,
+    "totalPasses": 1102,
+    "failedRounds": 3,
+    "rounds": [
+      {
+        "start": 1797753323717,
+        "stop": 1797753326100,
+        "code": 0,
+        "passed": 65,
+        "revision": 1,
+        "requests": 0
+      },
+      {
+        "start": 1797753623717,
+        "stop": 1797753626148,
+        "code": 0,
+        "passed": 65,
+        "revision": 2,
+        "requests": 0
+      },
+      {
+        "start": 1797753923716,
+        "stop": 1797753926103,
+        "code": 0,
+        "passed": 65,
+        "revision": 3,
+        "requests": 0
+      },
+      {
+        "start": 1797754223714,
+        "stop": 1797754226052,
+        "code": 1,
+        "passed": 64,
+        "revision": 4,
+        "requests": 0
+      },
+      {
+        "start": 1797754523715,
+        "stop": 1797754526086,
+        "code": 0,
+        "passed": 65,
+        "revision": 5,
+        "requests": 0
+      },
+      {
+        "start": 1797754823716,
+        "stop": 1797754826116,
+        "code": 0,
+        "passed": 65,
+        "revision": 6,
+        "requests": 0
+      },
+      {
+        "start": 1797755123716,
+        "stop": 1797755126265,
+        "code": 0,
+        "passed": 65,
+        "revision": 7,
+        "requests": 0
+      },
+      {
+        "start": 1797755423715,
+        "stop": 1797755426148,
+        "code": 0,
+        "passed": 65,
+        "revision": 8,
+        "requests": 0
+      },
+      {
+        "start": 1797755723716,
+        "stop": 1797755726076,
+        "code": 0,
+        "passed": 65,
+        "revision": 9,
+        "requests": 0
+      },
+      {
+        "start": 1797756023716,
+        "stop": 1797756026123,
+        "code": 0,
+        "passed": 65,
+        "revision": 10,
+        "requests": 0
+      },
+      {
+        "start": 1797756323716,
+        "stop": 1797756325989,
+        "code": 1,
+        "passed": 64,
+        "revision": 11,
+        "requests": 0
+      },
+      {
+        "start": 1797756623717,
+        "stop": 1797756626121,
+        "code": 0,
+        "passed": 65,
+        "revision": 12,
+        "requests": 0
+      },
+      {
+        "start": 1797756923715,
+        "stop": 1797756926185,
+        "code": 0,
+        "passed": 65,
+        "revision": 13,
+        "requests": 0
+      },
+      {
+        "start": 1797757223716,
+        "stop": 1797757226096,
+        "code": 0,
+        "passed": 65,
+        "revision": 14,
+        "requests": 0
+      },
+      {
+        "start": 1797757523716,
+        "stop": 1797757526173,
+        "code": 0,
+        "passed": 65,
+        "revision": 15,
+        "requests": 0
+      },
+      {
+        "start": 1797757823714,
+        "stop": 1797757826040,
+        "code": 1,
+        "passed": 64,
+        "revision": 16,
+        "requests": 0
+      },
+      {
+        "start": 1797758123715,
+        "stop": 1797758126184,
+        "code": 0,
+        "passed": 65,
+        "revision": 17,
+        "requests": 0
+      }
+    ],
+    "consumers": {
+      "local_goal_only": {
+        "registeredAt": "2026-12-20T07:55:38.408Z",
+        "completedAt": "2026-12-20T09:15:28.402Z",
+        "durationMs": 4789994,
+        "afterProducerMs": 2216,
+        "probes": 31,
+        "mode": "automatic",
+        "state": "failed",
+        "outcome": "failed",
+        "revision": 17,
+        "passes": 1102,
+        "promotionMs": 5009,
+        "assessment": {
+          "decision": "review",
+          "model": "qwen3-vl:4b-instruct"
+        }
+      }
+    },
+    "failedRoundNumbers": [
+      4,
+      11,
+      16
+    ]
+  },
+  "runs3": {
+    "started": "2026-12-20T09:00:05.289Z",
+    "ended": "2026-12-20T09:18:07.704Z",
+    "durationMs": 1082415,
+    "totalPasses": 1254,
+    "failedRounds": 0,
+    "rounds": [
+      {
+        "start": 1797757205293,
+        "stop": 1797757207727,
+        "code": 0,
+        "passed": 66,
+        "revision": 1,
+        "requests": 0
+      },
+      {
+        "start": 1797757265291,
+        "stop": 1797757267698,
+        "code": 0,
+        "passed": 66,
+        "revision": 2,
+        "requests": 0
+      },
+      {
+        "start": 1797757325291,
+        "stop": 1797757327720,
+        "code": 0,
+        "passed": 66,
+        "revision": 3,
+        "requests": 0
+      },
+      {
+        "start": 1797757385289,
+        "stop": 1797757387683,
+        "code": 0,
+        "passed": 66,
+        "revision": 4,
+        "requests": 0
+      },
+      {
+        "start": 1797757445291,
+        "stop": 1797757447763,
+        "code": 0,
+        "passed": 66,
+        "revision": 5,
+        "requests": 0
+      },
+      {
+        "start": 1797757505290,
+        "stop": 1797757507727,
+        "code": 0,
+        "passed": 66,
+        "revision": 6,
+        "requests": 0
+      },
+      {
+        "start": 1797757565290,
+        "stop": 1797757567710,
+        "code": 0,
+        "passed": 66,
+        "revision": 7,
+        "requests": 0
+      },
+      {
+        "start": 1797757625290,
+        "stop": 1797757627737,
+        "code": 0,
+        "passed": 66,
+        "revision": 8,
+        "requests": 0
+      },
+      {
+        "start": 1797757685289,
+        "stop": 1797757687826,
+        "code": 0,
+        "passed": 66,
+        "revision": 9,
+        "requests": 0
+      },
+      {
+        "start": 1797757745291,
+        "stop": 1797757747728,
+        "code": 0,
+        "passed": 66,
+        "revision": 10,
+        "requests": 0
+      },
+      {
+        "start": 1797757805290,
+        "stop": 1797757807685,
+        "code": 0,
+        "passed": 66,
+        "revision": 11,
+        "requests": 0
+      },
+      {
+        "start": 1797757865290,
+        "stop": 1797757867714,
+        "code": 0,
+        "passed": 66,
+        "revision": 12,
+        "requests": 0
+      },
+      {
+        "start": 1797757925290,
+        "stop": 1797757927720,
+        "code": 0,
+        "passed": 66,
+        "revision": 13,
+        "requests": 0
+      },
+      {
+        "start": 1797757985290,
+        "stop": 1797757987735,
+        "code": 0,
+        "passed": 66,
+        "revision": 14,
+        "requests": 0
+      },
+      {
+        "start": 1797758045291,
+        "stop": 1797758047681,
+        "code": 0,
+        "passed": 66,
+        "revision": 15,
+        "requests": 0
+      },
+      {
+        "start": 1797758105290,
+        "stop": 1797758107861,
+        "code": 0,
+        "passed": 66,
+        "revision": 16,
+        "requests": 0
+      },
+      {
+        "start": 1797758165289,
+        "stop": 1797758167701,
+        "code": 0,
+        "passed": 66,
+        "revision": 17,
+        "requests": 0
+      },
+      {
+        "start": 1797758225290,
+        "stop": 1797758227761,
+        "code": 0,
+        "passed": 66,
+        "revision": 18,
+        "requests": 0
+      },
+      {
+        "start": 1797758285291,
+        "stop": 1797758287704,
+        "code": 0,
+        "passed": 66,
+        "revision": 19,
+        "requests": 0
+      }
+    ],
+    "consumers": {
+      "local_goal_only": {
+        "registeredAt": "2026-12-20T09:00:15.516Z",
+        "completedAt": "2026-12-20T09:18:09.462Z",
+        "durationMs": 1073946,
+        "afterProducerMs": 1758,
+        "probes": 22,
+        "mode": "automatic",
+        "state": "succeeded",
+        "outcome": "succeeded",
+        "revision": 19,
+        "passes": 1254,
+        "promotionMs": 5010,
+        "assessment": {
+          "decision": "finish",
+          "model": "qwen3-vl:4b-instruct"
+        }
+      }
+    },
+    "failedRoundNumbers": []
+  },
+  "load": [
+    {
+      "timestamp": "2026-12-20T07:49:17.717Z",
+      "count": 30000,
+      "windowSize": 1000,
+      "idleCPU": 0.016665980907661547,
+      "durationMs": 600006,
+      "p50": 1.094,
+      "p95": 2.005,
+      "p99": 5.702,
+      "max": 28.799,
+      "maxAge": 79987
+    },
+    {
+      "timestamp": "2026-12-20T08:10:54.238Z",
+      "count": 30000,
+      "windowSize": 1000,
+      "idleCPU": 0.016665301246038256,
+      "durationMs": 600005,
+      "delivery": true,
+      "timerCount": 600,
+      "timerP95": 1,
+      "timerMax": 9,
+      "p50": 0.73,
+      "p95": 1.58,
+      "p99": 4.679,
+      "max": 33.528,
+      "maxAge": 80161
+    }
+  ],
+  "restart": {
+    "sigkillMcpRepeats": 40,
+    "overdueTimerCount": 150
+  },
+  "router": {
+    "before": {
+      "total": 16,
+      "correct": 12,
+      "falseWait": 4,
+      "missed": 0
+    },
+    "retest": {
+      "total": 16,
+      "correct": 16,
+      "falseWait": 0,
+      "missed": 0
+    },
+    "additional": {
+      "total": 16,
+      "correct": 16,
+      "falseWait": 0,
+      "missed": 0
+    }
+  },
+  "modelRecoveryRetest": [
+    {
+      "state": "waiting_human",
+      "reason": "local-model-unavailable",
+      "probes": 1
+    },
+    {
+      "state": "analyzing",
+      "reason": "verified-success",
+      "probes": 1
+    },
+    {
+      "assessment": {
+        "model": "qwen3-vl:4b-instruct",
+        "decision": "finish",
+        "summary": "回归测试结果已读取：通过项次为650，失败轮数为0。"
+      },
+      "state": "succeeded",
+      "reason": "verified-success",
+      "probes": 1
+    }
+  ]
+}

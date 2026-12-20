@@ -46,8 +46,10 @@ export function migrate(dir) {
   const databases = { 'personal.sqlite': ['chat', 'memory'], 'runs.sqlite': ['runs', 'events', 'meta'] }
   const settings = ['model.json', 'vision.json', 'tasks.json']
   const folders = ['skills', 'Compatibility']
-  const old = [...Object.keys(databases), ...settings, ...folders].some(name => existsSync(join(previous, name)))
-    ? previous : original
+  // An existing Desktop profile is never merged with, or replaced by, another history.
+  const candidates = dir===join(original,'Desktop') ? [join(original,'Personal'),previous] : [previous]
+  const old = candidates.find(root=>[...Object.keys(databases), ...settings, ...folders]
+    .some(name => existsSync(join(root,name)))) ?? original
   mkdirSync(original, { recursive: true, mode: 0o700 })
   const temp = mkdtempSync(join(original, '.openskydive-'))
   try {

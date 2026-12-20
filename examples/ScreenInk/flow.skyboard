@@ -1,0 +1,8 @@
+{
+  "items": [
+    {"id":"a","type":"circle","x":0.315,"y":0.42,"label":"提问","tone":0,"alpha":10},
+    {"id":"b","type":"rect","x":0.50,"y":0.42,"label":"拆解步骤","tone":1,"alpha":15},
+    {"id":"c","type":"square","x":0.685,"y":0.42,"label":"验证","tone":2,"alpha":20}
+  ],
+  "edges":[["a","b"],["b","c"]]
+}

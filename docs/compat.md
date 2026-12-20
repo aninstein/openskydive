@@ -1,8 +1,8 @@
 # OpenSkydive 兼容插件与原版演示
 
-[返回 OpenSkydive](../README.md) · [独立版使用指南](personal.md)
+[返回 OpenSkydive](../README.md) · [个人助理使用指南](personal.md)
 
-以下保留原版 OpenSkydive 的演示和 DSH 兼容入口。任务数据和模型设置与独立版分开。
+以下保留原版 OpenSkydive 的演示和 DSH 兼容入口。CLI、MCP 和 Desktop 共享基础设置，任务按来源保存。
 
 [观看 22 秒本机实录](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](comparison.md)　·　[English](README.en.md)
 
@@ -52,7 +52,7 @@ npm run build
 npm run assistant
 ```
 
-上面的命令启动兼容助手 `bin/compat/OpenSkydive.app`，可与独立版 `bin/OpenSkydive.app` 同时构建。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
+上面的命令启动或聚焦共享界面。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
 
 | 想先试什么 | 怎么做 |
 | --- | --- |

@@ -6,16 +6,37 @@ import { homedir } from 'node:os'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { executable } from './bridge.mjs'
-
-const desktop = executable.endsWith('/MacOS/OpenSkydive Desktop')
-function address() {
+const channel='float'
+const pages=new Set(['config','board-settings','settings','store','float','desktop','assistant'])
+// The lock winner opens this socket only after the native host is ready.
+// Navigation never carries task data and is safe to retry during cold start.
+export async function focusAssistant(navigate, waitForOwner=false) {
+  if (!pages.has(navigate)) return false
+  const path=address('ui-v1')
+  for(let i=0;i<(waitForOwner?60:1);i++){
+    const socket=createConnection({path})
+    try {
+      await once(socket,'connect')
+      socket.setTimeout(2000,()=>socket.destroy(Error('OpenSkydive 界面未响应')))
+      socket.write(JSON.stringify({navigate})+'\n')
+      let response=''
+      for await(const chunk of socket)response+=chunk
+      if(response==='ok')return true
+    } catch(error) {
+      if(!['ENOENT','ECONNREFUSED','ECONNRESET'].includes(error.code))throw error
+    } finally {socket.destroy()}
+    if(waitForOwner)await wait(100)
+  }
+  if(waitForOwner)throw Error('旧版界面仍在运行或尚未就绪，请在任务结束后退出旧版 OpenSkydive。')
+  return false
+}
+function address(host=channel,ink=false) {
   const dir = '/tmp/openskydive-' + process.getuid()
   mkdirSync(dir,{recursive:true,mode:0o700})
   const stat=lstatSync(dir)
   if (!stat.isDirectory() || stat.uid!==process.getuid() || (stat.mode & 0o077)) throw Error('Unsafe socket directory')
   const key=createHash('sha256').update(homedir()).digest('hex').slice(0,16)
-  return dir + (desktop ? '/desktop-' : '/float-') + key
+  return dir + '/' + host + (ink ? '-ink-v1-' : '-') + key
 }
 
 // Display-only. Never forward arbitrary fields, task commands or HTML to the assistant.
@@ -37,7 +58,17 @@ export function cardPayload({summary,title='任务结果',size='large',chart='ta
 }
 
 // Only the native assistant that acquired the single-instance lock announces ready.
-export function serveCards(write,signal) {
+export function serveCards(write,signal,board,navigate) {
+  if(navigate)listen(write,signal,null,navigate)
+  const cards=listen(write,signal)
+  if(!board)return cards
+  // Older helpers accept only result cards. Keep their IPC names out of
+  // board discovery so an old personal app cannot swallow CLI requests.
+  const ink=listen(write,signal,board)
+  return receipt=>receipt.board ? ink(receipt) : cards(receipt)
+}
+
+function listen(write,signal,board,navigate) {
   const pending=new Map()
   const server=createServer(socket=>{
     socket.setTimeout(8000,()=>socket.destroy())
@@ -51,7 +82,24 @@ export function serveCards(write,signal) {
       if (input.length>40000 || pending.has(id)) return socket.destroy()
       if (!input.endsWith('\n')) return
       try {
-        const card=cardPayload(JSON.parse(input))
+        const payload=JSON.parse(input)
+        if(navigate) {
+          if (!pages.has(payload.navigate)) return socket.destroy()
+          navigate(payload.navigate)
+          return socket.end('ok')
+        }
+        if(board) {
+          if(!payload.board)return socket.destroy()
+          pending.set(id,socket)
+          socket.setTimeout(105000)
+          const controller=new AbortController()
+          socket.once('close',()=>controller.abort())
+          board(payload.board,id,AbortSignal.any([signal,controller.signal])).catch(error=>{
+            if(pending.delete(id))socket.end(JSON.stringify({error:error.message}))
+          })
+          return
+        }
+        const card=cardPayload(payload)
         pending.set(id,socket)
         write({card,cardId:id})
       } catch { socket.destroy() }
@@ -59,7 +107,7 @@ export function serveCards(write,signal) {
   })
   server.on('error',()=>server.close())
   try {
-    const path=address()
+    const path=address(navigate?"ui-v1":channel,!!board)
     if (lstatSync(path,{throwIfNoEntry:false})?.isSocket()) unlinkSync(path)
     server.listen(path)
   } catch { server.close() }
@@ -67,24 +115,30 @@ export function serveCards(write,signal) {
     for(const socket of pending.values())socket.destroy()
     server.close()
   },{once:true})
-  return ({cardId,displayed,width,height})=>{
-    pending.get(cardId)?.end(JSON.stringify({displayed,queued:!displayed,width,height}))
+  return ({cardId,displayed,width,height,board})=>{
+    pending.get(cardId)?.end(JSON.stringify(board??{displayed,queued:!displayed,width,height}))
     pending.delete(cardId)
   }
 }
 
-export async function presentResult(card) {
-  const path=address()
+export function presentResult(card) {return deliver(card)}
+// One owner per profile. Never replay a command after an ambiguous receipt.
+export function presentBoard(board,signal) {
+  return deliver({board},signal,address(channel,true))
+}
+async function deliver(card,signal,path=address()) {
   for(let attempt=0;attempt<60;attempt++) {
-    const socket=createConnection(path)
+    signal?.throwIfAborted()
+    const socket=createConnection({path,signal})
     try {
       await once(socket,'connect')
     } catch (error) {
       socket.destroy()
       if (!['ENOENT','ECONNREFUSED'].includes(error.code)) throw error
+      if(card.board?.command==='save')throw Error('请先打开画板')
+      if(['status','close'].includes(card.board?.command))return {displayed:false,speaking:false}
       if (!attempt) {
-        const child=spawn(desktop ? executable : process.execPath,
-          desktop ? ['--float'] : [fileURLToPath(new URL('./cli.mjs',import.meta.url)),'float'],
+        const child=spawn(process.execPath, [fileURLToPath(new URL('./cli.mjs',import.meta.url)),'float'],
           {detached:true,stdio:'ignore'})
         await once(child,'spawn')
         child.unref()
@@ -92,12 +146,14 @@ export async function presentResult(card) {
       await wait(100)
       continue
     }
-    socket.setTimeout(8000,()=>socket.destroy(Error('No floating window receipt')))
+    socket.setTimeout(card.board?.command==='status'?3000:card.board?105000:8000,()=>socket.destroy(Error('No floating window receipt')))
     socket.write(JSON.stringify(card)+'\n')
     let reply=''
     for await (const data of socket) reply+=data
     if (!reply) throw Error('No floating window receipt')
-    return JSON.parse(reply)
+    const receipt=JSON.parse(reply)
+    if(receipt.error)throw Error(receipt.error)
+    return receipt
   }
   throw Error('OpenSkydive floating window unavailable. Check the running app version.')
 }

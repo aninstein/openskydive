@@ -4,6 +4,10 @@
 
 CLI 和 MCP 共用原生执行器与本地模型。宿主 Agent 负责理解对话、选择业务技能和设计策略。使用这两个入口无需安装独立桌面版。
 
+[长任务、定时与事件唤醒（本地源码）](tasks.md)
+
+[屏幕画板与动画](screen-ink.md) · 使用 `openskydive config board` 配置透明度，`openskydive board explain "在屏幕上讲解最长递增子序列"` 开始讲解，`openskydive board save` 保存整屏 PNG。MCP 工具为 `openskydive_board`。
+
 ## 安装与窗口
 
 适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器、音频和向量检索助手已预编译，无需拉取源码或安装 Xcode。 [按宿主查看安装命令](plugins.md)
@@ -29,7 +33,15 @@ openskydive config
 
 `install` 单独执行只准备 Qwen3-VL 4B 及运行时。已有相应模型时复用。也可以直接执行下面的项目安装，它会做同样的准备。仅安装 npm 包不会在后台下载数 GB 的模型。图形界面可以单独安装、停止、校验模型、切换本机视觉模型和检查权限。
 
-`openskydive config` 打开「本机模型」，可搜索、安装、校验、切换模型或配置在线 API。切换仅影响新任务。`openskydive settings` 打开「设置」，可控制桌面浮窗和跑马灯、检查系统权限、查看本机数据。`openskydive float` 单独显示[悬浮窗](window-states.md)，可输入指令、听写或接管任务。第一个进程随窗口常驻，后续调用聚焦同一实例。需要完全退出时，使用 macOS 菜单栏降落伞中的「退出 OpenSkydive」。运行时的任务浮窗、指针、暂停和接管仍由本机执行器提供。
+`openskydive config` 打开「本机模型」，可搜索、安装、校验、切换模型或配置在线 API。切换仅影响新任务。`openskydive settings` 打开「设置」，可更改悬浮球快捷键、语音来源和跑马灯，检查系统权限、查看本机数据。`openskydive float` 单独显示[悬浮窗](window-states.md)，可输入指令、听写或接管任务。第一个进程随窗口常驻，后续调用聚焦同一实例。需要完全退出时，使用 macOS 菜单栏降落伞中的「退出 OpenSkydive」。运行时的任务浮窗、指针、暂停和接管仍由本机执行器提供。
+
+首次运行 `openskydive float` 后，按 **Control + Option + 空格** 显示或隐藏。隐藏会暂停电脑操作并保留草稿。可在「设置 → 悬浮球快捷键」自定义、关闭或恢复默认。完全退出后需再次启动。CLI 和 MCP 的原生任务浮窗共用此设置。
+
+生成讲解时，悬浮球会跳动。执行电脑操作、播放画板关键帧动画或朗读时，屏幕边缘也会出现流光，可在「设置 → 屏幕边缘跑马灯」单独关闭。讲解结束后画板仍可编辑，悬浮球和流光会停下。开启 macOS「减少动态效果」后改用静态提示。
+
+「设置 → 语音来源」可分别选择本机、豆包或 MOSS 进行单次听写和朗读。默认使用本机。macOS 26 及以上使用本机中文听写模型，需允许麦克风，无需单独授权语音识别。选用云端服务后，在对应服务下保存 API Key。CLI 和 MCP 共用本机明文文件 `~/Library/Application Support/OpenSkydive/voice-credentials.json`（权限 `0600`），按 `doubao`、`moss` 分开保存。设置页仅显示保存状态，可替换或删除。旧版钥匙串记录不会自动读取，升级后如显示未设置，请重新保存一次。云端听写点第二次麦克风才上传，云端朗读会发送文字。单独勾选画板旁白才会上传讲解文字，包括 MCP 发起的讲解。
+
+本机浮窗发送的明确操作指令直接开始。需要核对时可开启「更多 → 调节 → 执行前确认」。外部任务和在线屏幕共享仍须确认。系统授权请使用「设置 → 权限检查」，需要手动添加时点击应用路径，在访达中定位 CLI 自带的 OpenSkydive.app。
 
 ```sh
 openskydive doctor
@@ -198,7 +210,7 @@ openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode
 
 可选控制器有快捷操作 `quick`、搜索 `search`、指引 `guide`、读屏 `read`、视觉操作 `vision` 和实时游戏 `game`。视觉步骤可写为 `{"controller":"vision","until":"筛选结果"}`，只有看见新增的指定文字才继续。
 
-在 macOS 26 或更高版本，安装中文听写资源后可从悬浮窗导入语音文件。桌面版启动参数 `--voice-draft 文件路径` 只生成草稿，`--voice-run 文件路径` 会直接执行，请只使用自己确认过的录音。可在这些参数前加 `--page 公开游戏网址` 和 `--evidence`。后者把本局开始画面、结算画面和分数存到本机 `~/.openskydive/recordings/`。文件输入不打开麦克风。
+在 macOS 26 或更高版本安装中文听写资源后，可通过桌面版启动参数处理语音文件。 `--voice-draft 文件路径` 只生成草稿，`--voice-run 文件路径` 会直接执行，请只使用自己确认过的录音。可在这些参数前加 `--page 公开游戏网址` 和 `--evidence`。后者把本局开始画面、结算画面和分数存到本机 `~/.openskydive/recordings/`。文件输入不打开麦克风。
 
 命令行也可用 `openskydive play URL 目标分数`。支持基于点击控制高度、穿越空隙或跟随目标的场景。自动模式最多尝试三局，读不到结算结果时停止。
 
