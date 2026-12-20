@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, lstatSync } from 'node:fs'
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  lstatSync,
+  realpathSync,
+} from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +14,13 @@ import { randomUUID } from 'node:crypto'
 export const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const skill = fileURLToPath(new URL('../skills/openskydive/SKILL.md', import.meta.url))
 export function serverConfig() {
+  // Pin a stable Homebrew path across upgrades, only for a matching keg.
+  const cellar = cli.match(/^(.+)\/Cellar\/openskydive\/[^/]+\/libexec\/runtime\/src\/cli\.mjs$/)
+  if (cellar) {
+    const command = join(cellar[1], 'opt/openskydive/bin/openskydive')
+    if (existsSync(command) && realpathSync(command) === resolve(dirname(cli), '../../openskydive'))
+      return { command, args: ['mcp'] }
+  }
   return { command: process.execPath, args: [cli, 'mcp'] }
 }
 export function dshPatch(config = serverConfig()) {
@@ -22,12 +37,17 @@ export function install(host, cwd, dryRun = false) {
   const names = {
     codex: '.codex/config.toml',
     claude: '.mcp.json',
+    trae: '.trae/mcp.json',
     opencode: 'opencode.json',
     dsh: '.dsh/openskydive.patch.yml',
   }
-  if (!Object.hasOwn(names, host)) throw Error('Choose --codex, --claude, --opencode or --dsh')
+  if (!Object.hasOwn(names, host)) throw Error('Choose --codex, --claude, --trae, --opencode or --dsh')
   const path = join(root, names[host])
-  const dest = join(root, host === 'claude' ? '.claude' : '.agents', 'skills/openskydive/SKILL.md')
+  const dest = join(
+    root,
+    ['trae', 'claude'].includes(host) ? '.' + host : '.agents',
+    'skills/openskydive/SKILL.md',
+  )
   for (const file of [path, dest]) {
     for (let p = file; p !== root; p = dirname(p)) {
       if (lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink())
@@ -54,15 +74,20 @@ export function install(host, cwd, dryRun = false) {
     if (before && before !== next) throw Error('Existing DSH patch differs')
   } else {
     const data = JSON.parse(before || '{}')
-    const key = host === 'claude' ? 'mcpServers' : 'mcp'
+    const key = host === 'opencode' ? 'mcp' : 'mcpServers'
     const entry =
-      host === 'claude'
-        ? { type: 'stdio', ...config }
-        : { type: 'local', command: [config.command, ...config.args], enabled: true }
+      host === 'opencode'
+        ? { type: 'local', command: [config.command, ...config.args], enabled: true }
+        : host === 'trae'
+          ? config
+          : { type: 'stdio', ...config }
     const section = (data[key] ??= {})
     if (Array.isArray(data) || Array.isArray(section) || !section || typeof section !== 'object')
       throw Error('Expected object config')
-    if (Object.hasOwn(section, 'openskydive') && JSON.stringify(section.openskydive) !== JSON.stringify(entry))
+    if (
+      Object.hasOwn(section, 'openskydive') &&
+      JSON.stringify(section.openskydive) !== JSON.stringify(entry)
+    )
       throw Error('Existing OpenSkydive server differs')
     section.openskydive = entry
     next = JSON.stringify(data, null, 2) + '\n'

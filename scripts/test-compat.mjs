@@ -1,3 +1,4 @@
+import pkgInfo from '../package.json' with { type: 'json' }
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,7 +8,7 @@ import { PluginHost } from '../src/runtimes.mjs'
 const root = await mkdtemp(join(tmpdir(), 'openskydive-host-'))
 const host = new PluginHost(root, () => {}, resolve('bin/OpenSkydive.app/Contents/Resources'))
 const name = 'dsh-openskydive'
-const pkg = resolve(process.argv[2] ?? name + '-1.0.1.tgz')
+const pkg = resolve(process.argv[2] ?? name + '-' + pkgInfo.version + '.tgz')
 try {
   assert.ok((await host.change(pkg)).some((p) => p.name === name))
   const link = await host.open()

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import pkgInfo from '../package.json' with { type: 'json' }
 import { readFileSync } from 'node:fs'
 import { cases, score } from './bench.mjs'
 import { listLogs, readLog } from './journal.mjs'
@@ -27,11 +28,12 @@ function motionReceipt(status,completed,ms) {
   finally{memory.close()}
 }
 async function main() {
+  if (op === '--version' || op === '-v') return console.log(pkgInfo.version)
   if (!op || ['-h', 'help', '--help'].includes(op))
     return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
 openskydive doctor | mcp | local JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
-openskydive install [--codex|--claude|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
+openskydive install [--codex|--claude|--trae|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
 openskydive play URL SCORE [--audio] [--demo] [--once] [--evidence]

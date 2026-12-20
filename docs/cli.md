@@ -6,12 +6,23 @@ CLI 和 MCP 共用原生执行器与本地模型。宿主 Agent 负责理解对�
 
 ## 安装与窗口
 
-在 macOS 14 以上使用 Node 22.19+。本机推理使用 Apple Silicon。源码构建需要 Xcode 命令行工具。
+适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器、音频和向量检索助手已预编译，无需拉取源码或安装 Xcode。 [按宿主查看安装命令](plugins.md)
+
+Homebrew 自带 Node.js 运行环境。
 
 ```sh
-npm ci
-npm run build
-npm install -g "./$(npm pack --ignore-scripts --silent)"
+brew install aninstein/tap/openskydive
+```
+
+也可以用 npm 直接安装 GitHub 发行包，需要 Node.js 22.19+。
+
+```sh
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-1.1.0.tgz
+```
+
+如需本地模型，运行以下命令。
+
+```sh
 openskydive install
 openskydive config
 ```
@@ -99,10 +110,11 @@ openskydive install --codex
 |---|---|---|
 | `--codex` | `.codex/config.toml` | 在已信任项目重新开启会话 |
 | `--claude` | `.mcp.json` | 在 Claude Code 内确认项目 MCP |
+| `--trae` | `.trae/mcp.json` | 在 TRAE IDE 中确认项目 MCP |
 | `--opencode` | `opencode.json` | 重启后检查 `opencode mcp list` |
 | `--dsh` | `.dsh/openskydive.patch.yml` | 启动时传 `--profile sdk --patch .dsh/openskydive.patch.yml` |
 
-安装器在项目中放置[调用说明](../skills/openskydive/SKILL.md)，Claude 使用 `.claude/skills`，其余使用 `.agents/skills`。也可自行注册 `openskydive mcp`，通过 stdio 使用同名工具。查看 `openskydive schema` 获取参数。
+安装器在项目中放置[调用说明](../skills/openskydive/SKILL.md)，Claude 使用 `.claude/skills`，TRAE 使用 `.trae/skills`，其余使用 `.agents/skills`。也可自行注册 `openskydive mcp`，通过 stdio 使用同名工具。查看 `openskydive schema` 获取参数。
 
 可以把下面的任务交给主 Agent。
 
@@ -124,7 +136,7 @@ openskydive install --codex
 
 ## 实时系统音频
 
-运行 `npm run build` 构建音频助手。仅在明确请求时分析本机系统输出，其他应用的声音也可能被识别，请先暂停无关播放和通知。使用 macOS 屏幕录制权限，不启用麦克风，不保存原始音频。
+发行包已包含音频助手。仅在明确请求时分析本机系统输出，其他应用的声音也可能被识别，请先暂停无关播放和通知。使用 macOS 屏幕录制权限，不启用麦克风，不保存原始音频。
 
 ```sh
 openskydive listen 10
@@ -148,7 +160,7 @@ MCP 使用 `{"op":"listen","audio":true,"seconds":10}` 获取这段时间的事�
 <details>
 <summary>命令用法与参数</summary>
 
-`openskydive motion` 在独立的 Chrome 临时窗口中运行。需要主屏可见、辅助功能和屏幕录制权限。先用 `npm run build` 构建原生助手。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
+`openskydive motion` 在独立的 Chrome 临时窗口中运行。需要主屏可见、辅助功能和屏幕录制权限。仅在你有权控制的公开页面上运行，操作会移动系统鼠标。按 Esc、点击、滚动或切换前台窗口可中断，终端也可以按 Ctrl+C。
 
 例如，以下命令在本地测试页上跟随从窗口中心附近开始移动的蓝色色块，只移动指针。
 

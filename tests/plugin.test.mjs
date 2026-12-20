@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTool, apply } from '../src/index.mjs'
+import { createTool, apply, adaptTool } from '../src/dsh.mjs'
 import { resolveActions } from '../src/actions.mjs'
 import { Bridge, executable } from '../src/bridge.mjs'
 import { execFileSync } from 'node:child_process'
@@ -39,6 +39,19 @@ test('DSH registers both the tool and the skill', () => {
   apply(ctx)
   assert.deepEqual(registered,['openskydive','openskydive'])
 })
+test('DSH extends the panel without bypassing input blocks, audio consent or cooperative turns', async () => {
+  const ctx = { on(){}, effect(){}, get: () => ({blocked: {get: () => true}}) }
+  const turns = new WeakMap()
+  const tool = adaptTool(ctx, {coop:{turns}}, fixture().tool)
+  for (const op of ['assistant','flow','local','play','listen','memory','strategy','web','report'])
+    assert.ok(tool.parameters.properties.op.enum.includes(op))
+  const call = args => tool.execute(args, {agent,signal})
+  await assert.rejects(call({op:'play', mode:'control',url:'https://example.org'}), /DSH 已禁止/)
+  await assert.rejects(call({op:'listen'}), /audio consent/)
+  turns.set(agent, {})
+  await assert.rejects(call({op:'memory'}), /assist/)
+})
+
 test('guide rejects edits, stale frames, duplicate sessions and foreign agents', async () => {
   const {call,calls} = fixture()
   await call(start)

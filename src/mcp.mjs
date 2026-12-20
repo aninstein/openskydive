@@ -1,3 +1,4 @@
+import pkgInfo from '../package.json' with { type: 'json' }
 import { createInterface } from 'node:readline'
 import { createEngine } from './engine.mjs'
 
@@ -25,7 +26,7 @@ export async function serveMcp(input = process.stdin, output = process.stdout, e
       const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
       return ok({
         protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
-        serverInfo: { name: 'openskydive', version: '1.0.1' },
+        serverInfo: { name: 'openskydive', version: pkgInfo.version },
         capabilities: { tools: {} },
       })
     }

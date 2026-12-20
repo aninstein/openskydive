@@ -60,7 +60,7 @@ test('host questions invalidate the current frame and keep context local', async
 })
 
 test('agent registration is project scoped, repeatable and preserves conflicts', (t) => {
-  for (const host of ['claude', 'codex', 'opencode', 'dsh']) {
+  for (const host of ['claude', 'codex', 'opencode', 'dsh', 'trae']) {
     const root = temp(t)
     const plan = install(host, root, true)
     assert.deepEqual(readdirSync(root), [])

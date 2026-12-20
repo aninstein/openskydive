@@ -186,6 +186,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
   ctx.on('agent/turn-stopping', ({ agent }) => { if (agent === session?.agent) return stop() })
   ctx.effect(() => () => stop())
   return {
+    isActive: () => busy || !!session,
     name: 'openskydive', parameters, description, execute,
     output: {
       schema: { type: 'object' },
@@ -198,7 +199,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
   }
 }
 
-export function apply(ctx) {
+export function apply(ctx, options = {}) {
   const board = new EmbeddedBoard({blocked:()=>ctx.get('cuaInputPreference')?.blocked.get() ?? false})
   registerPanel(ctx,board)
   ctx.on('agent/inbox/claimed',event=>board.coop.claim(event))
@@ -207,7 +208,7 @@ export function apply(ctx) {
   ctx.on('agent/disposed',event=>board.coop.finish(event,'stopped'))
   ctx.on('agent/status',event=>{if(event.status==='idle')board.coop.finish(event,'stopped')})
   const tool = createTool(ctx, undefined, board)
-  ctx.tools.register(tool)
+  ctx.tools.register(options.adapt ? options.adapt(ctx, board, tool) : tool)
   ctx.inject(['commands'], scope => scope.commands?.register({
     definitionId: name, name:'sky', description:'打开 OpenSkydive 任务管理和语音控制',
     recordInput:false,

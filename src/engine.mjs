@@ -8,9 +8,9 @@ import { automatic, Experience } from './experience.mjs'
 import { createTool } from './index.mjs'
 import { prepareStep } from './vision.mjs'
 
-export function createEngine(makeBridge, { browser = () => new BrowserRun({makeBridge}), display = presentResult, memory = new StrategyMemory() } = {}) {
+export function createEngine(makeBridge, { get = () => undefined, browser = () => new BrowserRun({makeBridge}), display = presentResult, memory = new StrategyMemory() } = {}) {
   const agent = { session: { id: randomUUID() } }
-  const tool = createTool({ on() {}, effect() {}, get() {} }, makeBridge, { coop: { turns: new WeakMap() } })
+  const tool = createTool({ on() {}, effect() {}, get }, makeBridge, { coop: { turns: new WeakMap() } })
   const { goal, mode, frame, actions, ocr, until, model, rounds } = tool.parameters.properties
   const properties = {
     op: { type: 'string', enum: ['status', 'listen', 'play', 'local', 'strategy', 'memory', 'start', 'observe', 'act', 'watch', 'ask', 'stop', 'web', 'log', 'report'] },

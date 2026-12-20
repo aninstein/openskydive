@@ -31,23 +31,33 @@
 
 ## 快速开始
 
-需要 Apple Silicon Mac、macOS 14 或更新版本、Xcode 命令行工具、Node.js 22.19+ 和 npm。
+适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器、音频和向量检索助手已预编译，无需拉取源码或安装 Xcode。
 
-### 从源码安装
+### 安装宿主插件
+
+在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-plugins-1.1.0.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.1.0/dsh-openskydive-1.1.0.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
+
+### 安装 CLI
+
+Homebrew 自带 Node.js 运行环境。
 
 ```sh
-git clone https://github.com/aninstein/openskydive.git
-cd openskydive
-npm ci
-npm run build
-npm install -g "./$(npm pack --ignore-scripts --silent)"
+brew install aninstein/tap/openskydive
 ```
 
-安装完成后，选择以下一种接入方式。首次配置会下载 Qwen3-VL 4B 和运行环境，需要数 GB 磁盘空间。两种方式复用同一份文件。运行 `openskydive settings` 可检查屏幕录制和辅助功能权限。
+也可以用 npm 直接安装 GitHub 发行包，需要 Node.js 22.19+。
+
+```sh
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-1.1.0.tgz
+```
+
+安装后运行 `openskydive doctor` 检查权限。需要本地视觉模型时再运行 `openskydive install`，首次下载 Qwen3-VL 4B 和运行环境需要数 GB 空间。仅使用宿主规划时可在项目安装命令后加 `--no-model`。
+
+[下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.1.0) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
 
 ### 接入 MCP
 
-[从源码安装](#从源码安装)后，在终端切换到项目根目录。以 Codex 为例，执行以下命令注册 MCP 服务、安装[项目指令](skills/openskydive/SKILL.md)并检查环境。
+安装 CLI 后，在终端切换到项目根目录。以 Codex 为例，执行以下命令注册 MCP 服务、安装[项目指令](skills/openskydive/SKILL.md)并检查环境。
 
 ```sh
 openskydive install --codex
@@ -55,7 +65,7 @@ openskydive doctor
 openskydive settings
 ```
 
-第一条命令可加 `--dry-run` 预览变更。使用 Claude Code、OpenCode 或 DSH 时，将 `--codex` 分别换成 `--claude`、`--opencode` 或 `--dsh`。其他支持标准输入输出的 MCP 客户端可直接启动 `openskydive mcp`。[查看各宿主的启动方式](docs/cli.md#主-agent-接入)
+第一条命令可加 `--dry-run` 预览变更。使用 Claude Code、TRAE IDE、OpenCode 或 DSH 时，将 `--codex` 分别换成 `--claude`、`--trae`、`--opencode` 或 `--dsh`。其他支持标准输入输出的 MCP 客户端可直接启动 `openskydive mcp`。[查看各宿主的启动方式](docs/cli.md#主-agent-接入)
 
 重新打开项目会话，准备一个带搜索框的网页，向智能体发送以下请求。
 
@@ -63,7 +73,7 @@ openskydive settings
 
 ### 使用 CLI
 
-[从源码安装](#从源码安装)后，在终端执行以下命令准备本地模型并检查权限。已配置 MCP 时可跳过这一步。
+安装 CLI 后，在终端执行以下命令准备本地模型并检查权限。已配置 MCP 时可跳过这一步。
 
 ```sh
 openskydive install

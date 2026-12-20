@@ -6,12 +6,23 @@ CLI and MCP share a native worker and local vision models. The host agent manage
 
 ## Installation and windows
 
-Use macOS 14 or later with Node.js 22.19+. Local inference requires Apple Silicon. Install Xcode Command Line Tools to build from source. In the core repository, run these commands.
+Requires an Apple Silicon Mac with macOS 14 or later. The native executor, audio and embedding helpers come prebuilt. No source checkout or Xcode required. [Installation commands by host](plugins.md)
+
+The Homebrew package includes Node.js.
 
 ```sh
-npm ci
-npm run build
-npm install -g "./$(npm pack --ignore-scripts --silent)"
+brew install aninstein/tap/openskydive
+```
+
+Alternatively, install the GitHub release with npm and Node.js 22.19+.
+
+```sh
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-1.1.0.tgz
+```
+
+For local vision, run the following commands.
+
+```sh
 openskydive install
 openskydive config
 ```
@@ -101,10 +112,11 @@ openskydive install --codex
 | --- | --- | --- |
 | `--codex` | `.codex/config.toml` | Reopen a session in the trusted project |
 | `--claude` | `.mcp.json` | Confirm project MCP in Claude Code |
+| `--trae` | `.trae/mcp.json` | Approve project MCP in TRAE IDE |
 | `--opencode` | `opencode.json` | Restart and check `opencode mcp list` |
 | `--dsh` | `.dsh/openskydive.patch.yml` | Launch with `--profile sdk --patch .dsh/openskydive.patch.yml` |
 
-The installer puts [instructions](../skills/openskydive/SKILL.md) in `.claude/skills` for Claude and `.agents/skills` for other hosts. You can register `openskydive mcp` yourself and call the tool over stdio. Run `openskydive schema` for parameters.
+The installer puts [instructions](../skills/openskydive/SKILL.md) in `.claude/skills` for Claude, `.trae/skills` for TRAE and `.agents/skills` for other hosts. You can register `openskydive mcp` yourself and call the tool over stdio. Run `openskydive schema` for parameters.
 
 Try this request with your agent.
 
@@ -126,7 +138,7 @@ List records with `openskydive logs`, read one with `openskydive logs LOG_ID` an
 
 ## Real-time system audio
 
-Run `npm run build` to include the audio helper. OpenSkydive only listens when requested. It analyzes system output locally, including sounds from other apps. Pause unrelated playback and notifications first. The helper uses macOS Screen Recording access, leaves the microphone off and discards raw samples.
+The release includes the audio helper. OpenSkydive only listens when requested. It analyzes system output locally, including sounds from other apps. Pause unrelated playback and notifications first. The helper uses macOS Screen Recording access, leaves the microphone off and discards raw samples.
 
 ```sh
 openskydive listen 10
@@ -150,7 +162,7 @@ MCP accepts `{"op":"listen","audio":true,"seconds":10}` for a bounded event list
 <details>
 <summary>Command usage and options</summary>
 
-Run `npm run build` and grant screen recording and accessibility access on the Mac. `openskydive motion` opens a temporary Chrome profile on the main display and controls the system pointer. Use it only on pages you are authorized to control. Esc, manual clicks, scrolling, a focus change or Ctrl+C interrupt control. With `--arm`, press Enter once to start after loading and again to dismiss the result.
+Grant screen recording and accessibility access on the Mac. `openskydive motion` opens a temporary Chrome profile on the main display and controls the system pointer. Use it only on pages you are authorized to control. Esc, manual clicks, scrolling, a focus change or Ctrl+C interrupt control. With `--arm`, press Enter once to start after loading and again to dismiss the result.
 
 ```sh
 openskydive motion '{"url":"http://127.0.0.1:8000/","mode":"follow","anchor":[0.5,0.5],"color":"#1347cb","radius":0.035,"seconds":12}' --arm

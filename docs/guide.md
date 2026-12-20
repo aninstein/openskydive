@@ -6,14 +6,14 @@
 
 需要 macOS 14 或更新版本、已初始化的 DeepSeek Harness。推荐 Apple Silicon。发行包内含 arm64 和 x86_64 通用程序，已在 Apple Silicon 测试。OpenSkydive 0.3.1 已在独立测试配置中验证 Desktop 0.3.0-rc.3、Web 0.3.0-rc.3 和 Web 0.1.1-rc.2 的内嵌入口和模型列表。只在需要本机规划时下载 Ollama 和模型。
 
-在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-1.0.1.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
+在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-1.1.0.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
 
 ```sh
 # Desktop，使用应用自带的 CLI
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-1.0.1.tgz"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-1.1.0.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-1.1.0.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。

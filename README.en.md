@@ -31,23 +31,33 @@ This regression test ran Qwen3-VL 4B locally with simulated controls and page tr
 
 ## Get started
 
-You need an Apple Silicon Mac, macOS 14 or later, Xcode Command Line Tools, Node.js 22.19+ and npm.
+Requires an Apple Silicon Mac with macOS 14 or later. The native executor, audio and embedding helpers come prebuilt. No source checkout or Xcode required.
 
-### Install from source
+### Install a host plugin
+
+Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-plugins-1.1.0.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.1.0/dsh-openskydive-1.1.0.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
+
+### Install the CLI
+
+The Homebrew package includes Node.js.
 
 ```sh
-git clone https://github.com/aninstein/openskydive.git
-cd openskydive
-npm ci
-npm run build
-npm install -g "./$(npm pack --ignore-scripts --silent)"
+brew install aninstein/tap/openskydive
 ```
 
-Choose one of the two setup paths below. The first setup downloads Qwen3-VL 4B and its runtime, which need several GB of disk space. Both paths reuse the same files. Use `openskydive settings` to check Screen Recording and Accessibility permissions.
+Alternatively, install the GitHub release with npm and Node.js 22.19+.
+
+```sh
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.1.0/openskydive-1.1.0.tgz
+```
+
+Run `openskydive doctor` to check access. For local vision, `openskydive install` downloads Qwen3-VL 4B and its runtime once (several GB). Add `--no-model` to project setup to use host planning without the download.
+
+[Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.1.0) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
 
 ### Set up MCP
 
-After [installing from source](#install-from-source), switch to the root of the project where you use Codex. Run these commands to register the MCP server, install [project instructions](skills/openskydive/SKILL.md) and check the environment.
+After installing the CLI, switch to the root of the project where you use Codex. Run these commands to register the MCP server, install [project instructions](skills/openskydive/SKILL.md) and check the environment.
 
 ```sh
 openskydive install --codex
@@ -55,7 +65,7 @@ openskydive doctor
 openskydive settings
 ```
 
-Add `--dry-run` to the first command to preview changes. For Claude Code, OpenCode or DSH, replace `--codex` with `--claude`, `--opencode` or `--dsh`. Other MCP clients that support stdio can launch `openskydive mcp`. [Host setup guide](docs/cli.en.md#connect-an-agent)
+Add `--dry-run` to the first command to preview changes. For Claude Code, TRAE IDE, OpenCode or DSH, replace `--codex` with `--claude`, `--trae`, `--opencode` or `--dsh`. Other MCP clients that support stdio can launch `openskydive mcp`. [Host setup guide](docs/cli.en.md#connect-an-agent)
 
 Reopen the project session, open a page with a search box and ask your agent to try this task.
 
@@ -63,7 +73,7 @@ Reopen the project session, open a page with a search box and ask your agent to 
 
 ### Use the CLI
 
-After [installing from source](#install-from-source), prepare the local model and check permissions. Skip this setup if you already configured MCP.
+After installing the CLI, prepare the local model and check permissions. Skip this setup if you already configured MCP.
 
 ```sh
 openskydive install

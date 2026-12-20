@@ -1,6 +1,6 @@
 {
   "name": "openskydive",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "OpenSkydive · macOS desktop control for CLI and MCP agents with local vision models and a native control panel",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -15,32 +15,28 @@
     "cordis.patch.yml",
     "src",
     "brand",
-    "native/*.swift",
-    "scripts/*.*",
     "bin/compat/OpenSkydive.app",
     "bin/compat/openskydive-embed",
     "bin/compat/openskydive-audio",
-    "native/Info.plist",
-    "native/Freefall",
     "docs/Spacedive-LICENSE",
     "docs/EdgeGlow-LICENSE",
+    "native/Freefall/LICENSE",
+    "docs/sqlite-vec-LICENSE",
     "docs/guide.md",
     "docs/cli.md",
     "docs/benchmarks.md",
     "docs/benchmarks",
     "docs/agent-workflows.md",
-    "docs/media/result-panel.png",
     "docs/window-states.md",
-    "docs/media/float-*.png",
-    "docs/media/permissions.gif",
-    "docs/media/running-task.png",
     "NOTICE.md",
-    "ui",
     "dist/client.js",
-    "skills"
+    "skills",
+    "README.en.md",
+    "docs/cli.en.md",
+    "docs/plugins.md"
   ],
   "exports": {
-    ".": "./src/index.mjs",
+    ".": "./src/dsh.mjs",
     "./package.json": "./package.json",
     "./client": "./dist/client.js"
   },
@@ -77,17 +73,23 @@
     "build:personal": "bash scripts/build-personal.sh",
     "pack:compat": "npm run build && node scripts/pack-compat.mjs",
     "test:app": "node scripts/test-app.mjs",
-    "build:lite": "bash scripts/build-personal.sh --lite"
+    "build:lite": "bash scripts/build-personal.sh --lite",
+    "prepack": "node scripts/check-native.mjs",
+    "release:pack": "npm run build && node scripts/release.mjs",
+    "release:test": "node scripts/smoke-release.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
   },
-  "private": true,
   "bin": {
     "openskydive": "src/cli.mjs"
   },
   "dependencies": {
     "playwright-core": "1.66.1",
     "sqlite-vec": "0.1.9"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   }
 }
