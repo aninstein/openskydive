@@ -24,7 +24,6 @@ export function pack(name, destination) {
     const [{ filename, files }] = JSON.parse(result)
     for (const binary of [
       'OpenSkydive.app/Contents/MacOS/OpenSkydive',
-      'openskydive-embed',
       'openskydive-audio',
     ]) {
       if (!files.some((f) => f.path === 'bin/compat/' + binary && f.mode & 0o111))

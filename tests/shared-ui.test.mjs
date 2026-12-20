@@ -1,11 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DesktopLink} from '../src/desktop-link.mjs'
-import {migrate} from '../src/library.mjs'
 
 function profile(t) {
   const dir=mkdtempSync(join(tmpdir(),'opensky-ui-'))
@@ -35,7 +34,11 @@ test('agent commands and task controls stay with their originating queue',t=>{
   const control=new AbortController(), seen=[], forwarded=[]
   t.after(()=>control.abort())
   const link=new DesktopLink(m=>seen.push(m),control.signal,()=>null)
-  link.start=()=>true
+  link.start=()=>assert.fail('agent launch must be explicit')
+  assert.equal(link.route({op:'ask'}),true)
+  assert.ok(seen.at(-1).agentError)
+  link.child={}
+  link.stop=()=>{}
   link.sendAgent=c=>forwarded.push(c)
   const base={jobs:[{id:'cli',created:2}],model:'vision',held:false}
   link.publish(base)
@@ -59,18 +62,6 @@ test('agent commands and task controls stay with their originating queue',t=>{
   assert.equal(seen.at(-1).harness.vision,'new')
   assert.deepEqual(seen.at(-1).harness.models,['shared'])
   assert.deepEqual(seen.at(-1).harness.skills,['agent'])
-})
-
-test('first Desktop migration copies legacy data once without merging existing profiles',t=>{
-  const dir=profile(t), personal=join(dir,'Personal'), desktop=join(dir,'Desktop')
-  mkdirSync(personal)
-  writeFileSync(join(personal,'tasks.json'),'[{"id":"previous"}]')
-  migrate(desktop)
-  assert.equal(readFileSync(join(desktop,'tasks.json'),'utf8'),'[{"id":"previous"}]')
-  writeFileSync(join(desktop,'tasks.json'),'[]')
-  migrate(desktop)
-  assert.equal(readFileSync(join(desktop,'tasks.json'),'utf8'),'[]')
-  assert.equal(readFileSync(join(personal,'tasks.json'),'utf8'),'[{"id":"previous"}]')
 })
 
 test('CLI vision preference wins over legacy Desktop selections',t=>{

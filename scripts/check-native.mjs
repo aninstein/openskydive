@@ -3,7 +3,7 @@ import { accessSync, constants } from 'node:fs'
 import pkg from '../package.json' with { type: 'json' }
 
 const app = 'bin/compat/OpenSkydive.app'
-for (const path of [app, 'bin/compat/openskydive-audio', 'bin/compat/openskydive-embed']) {
+for (const path of [app, 'bin/compat/openskydive-audio']) {
   const binary = path === app ? path + '/Contents/MacOS/OpenSkydive' : path
   accessSync(binary, constants.X_OK)
   exec('lipo', [binary, '-verify_arch', 'arm64', 'x86_64'])

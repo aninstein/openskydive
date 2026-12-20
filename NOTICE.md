@@ -20,6 +20,4 @@ The optional compatibility build retains the original DSH package identifier `ds
 
 The full edition additionally carries the unmodified Ollama Qwen3-VL 4B Instruct layers, including the Apache 2.0 license. Other model downloads are optional. Review the license on the model's own page before redistributing its weights. Neither desktop archive nor any weights, personal data or runtime installation are tracked in this repository.
 
-The CLI and MCP use [sqlite-vec](https://github.com/asg017/sqlite-vec) by Alex Garcia under its MIT or Apache license. macOS supplies the NaturalLanguage models locally.
-
-The standalone plugin pack and Homebrew bottle include Node.js (see NODE-LICENSE), Playwright Core (license and notices in runtime/node_modules/playwright-core), and [sqlite-vec 0.1.9](docs/sqlite-vec-LICENSE). The [release tag](https://github.com/aninstein/openskydive/releases) links each distribution to the corresponding source.
+The standalone plugin pack and Homebrew bottle include Node.js (see NODE-LICENSE) and Playwright Core (license and notices in runtime/node_modules/playwright-core). The [release tag](https://github.com/aninstein/openskydive/releases) links each distribution to the corresponding source.

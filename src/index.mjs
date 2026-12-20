@@ -6,10 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Bridge, doctor } from './bridge.mjs'
 import { actionSchema, matched, resolveActions } from './actions.mjs'
 import { catalog, checkModel, selectedModel } from './models.mjs'
-import { prepare, ready, withModel, withLazyModel } from './ollama.mjs'
+import { prepare, ready, withModel } from './ollama.mjs'
 import { EmbeddedBoard, registerPanel } from './embedded.mjs'
 import { flow } from './flow.mjs'
-import { runStrategy } from './strategies.mjs'
 import { runLocal } from './local.mjs'
 
 export const name = 'dsh-openskydive'
@@ -94,10 +93,8 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (args.rounds !== undefined && (!Number.isInteger(args.rounds) || args.rounds < 1 || args.rounds > 12)) throw new Error('步数应为 1–12')
     if (op === 'watch' && !until?.trim()) throw new Error('请指定等待文字')
     if ((starting || op === 'prepare') && session) throw new Error('请先结束已有会话')
-    const strategy = exec.strategy
-    const needsVision = strategy?.steps.some(s=>s.controller==='vision')
-    const plan=op==='local' && !strategy && direct({goal,mode,until})
-    if (op === 'local' && !plan && (!strategy || needsVision) && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
+    const plan=op==='local' && direct({goal,mode,until})
+    if (op === 'local' && !plan && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
     const preference = ctx.get('cuaInputPreference')
     if (mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
     busy = true
@@ -130,13 +127,10 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           }
           return state
         }
-        const play=api=>strategy
-          ? runStrategy({bound:strategy,goal,model,api,signal:bounded,send:localSend,
-              turn:()=>current.bridge.turn?.signal,video:exec.video && needsVision})
-          : runLocal(api,localSend,{model,goal,mode,until,experience:exec.experience,video:exec.video,turn:()=>current.bridge.turn?.signal,
-              rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer},bounded)
-        const serve=exec.experience ? withLazyModel : withModel
-        const result=await (strategy && !needsVision ? play() : serve(bounded,play))
+        const result=await withModel(bounded,api=>runLocal(api,localSend,{
+          model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,
+          rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer
+        },bounded))
         return exec.video ? {...result,video} : result
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined

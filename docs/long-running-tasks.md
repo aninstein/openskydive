@@ -24,7 +24,7 @@
 |---|---|
 | [TaskQueue](../src/tasks.mjs) 与 [Assistant](../src/assistant.mjs) | 单队列只有一个 active，三档为 3、15、45 分钟。重启把 queued/running 标为 interrupted，非 done 可能暂停后续队列。保留短作业行为，在外层管理长任务。 |
 | [executePlan](../src/workflow.mjs) | 已要求验证回执才能前进，plan.commit 是闭包。持久化版本化的步骤描述和回执，恢复时重建执行计划，不保存闭包。 |
-| [History](../src/library.mjs) 与 [原生服务](../native/Service.swift) | runs.sqlite 保存桌面执行和 trace，原生层检查锁屏并用 flock 独占桌面。长任务有独立事务库，保留原有输入保护。 |
+| [History](https://github.com/aninstein/openskydive-desktop/blob/main/agent/library.mjs) 与 [原生服务](../native/Service.swift) | runs.sqlite 保存桌面执行和 trace，原生层检查锁屏并用 flock 独占桌面。长任务有独立事务库，保留原有输入保护。 |
 | [CLI daemon](../src/daemon.mjs) 与 [MCP](../src/mcp.mjs) | 每个 CLI run 的服务空闲 180 秒退出。MCP 绑定 stdio 生命周期。注册后立即返回持久任务 ID，连接断开不取消已提交的等待。 |
 | Desktop 仓的 `src/sessions.mjs`、`src/dsh.mjs` | 已有 threads、receipts、session/resume，切换会话会清除内存密钥，pending 会阻止切换。等待与当前桌面回执分开，不能依赖当前选中的线程或仍在内存的 key。 |
 

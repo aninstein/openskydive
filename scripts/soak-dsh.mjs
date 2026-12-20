@@ -1,7 +1,7 @@
 // SDK loads the real plugin. A loopback Messages adapter lets the installed
 // local model select intent and summarize the final receipt without a cloud key.
 // Arguments: extracted node_modules, test spec JSON, maximum wait (seconds).
-import { infer } from '../src/personal.mjs'
+import { infer } from '../src/inference.mjs'
 import { advise } from '../src/scheduler/advisor.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'

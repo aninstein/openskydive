@@ -32,7 +32,7 @@ export async function advise(spec, generate) {
 export async function localAdvice(spec, signal) {
   const { ready } = await import('../ollama.mjs')
   const { selectedModel } = await import('../models.mjs')
-  const { infer } = await import('../personal.mjs')
+  const { infer } = await import('../inference.mjs')
   const model = selectedModel()
   if (!ready(model)) return { decision: 'review', reason: 'local-model-unavailable' }
   try {

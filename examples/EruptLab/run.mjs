@@ -1,5 +1,5 @@
 // A restricted tool environment for OpenSkydive's local model. Never attach to a user tab.
-import { infer } from '../../src/personal.mjs'
+import { infer } from '../../src/inference.mjs'
 import { selectedModel } from '../../src/models.mjs'
 import { BrowserRun } from '../../src/browser.mjs'
 import { chromium } from 'playwright-core'

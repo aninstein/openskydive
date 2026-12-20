@@ -104,9 +104,12 @@ final class Accounts: ObservableObject {
     prepare(profile, action: e.action, retry: job)
   }
   private let key = "openskydive.accounts"
-  init() {
+  // The shared shell must not read agent profiles until Desktop attaches.
+  func loadForDesktop() {
     let defaults = UserDefaults.standard
     let current = defaults.data(forKey: key)
+      ?? defaults.persistentDomain(forName:desktopBundle)?[key] as? Data
+      ?? defaults.persistentDomain(forName:sharedBundle+".personal")?[key] as? Data
     // Import account metadata once. Credentials remain in the original app's Keychain.
     if let bytes = current ?? defaults.persistentDomain(forName: "io.github.aninstein.myskydive")?["myskydive.accounts"] as? Data,
       let records = try? JSONDecoder().decode([Account].self, from: bytes)

@@ -73,19 +73,6 @@ function optionsFor(text, mode) {
   return ['vision', 'read', 'guide']
 }
 
-// Cache only successful controller sequences, never old values or pointer coordinates.
-export class PlanMemory {
-  entries = new Map()
-  suggest(slots) {
-    return this.entries.get(slots.map((s) => s.allowed.join('/')).join('|'))
-  }
-  remember(slots, choices) {
-    const key = slots.map((s) => s.allowed.join('/')).join('|')
-    this.entries.set(key, choices.slice())
-    if (this.entries.size > 64) this.entries.delete(this.entries.keys().next().value)
-  }
-}
-
 // Ask the planner for exact spans on compound requests without explicit boundaries.
 // Never use generated commands or a reconstructed version of the user's text.
 async function segment(goal, api, model, signal) {

@@ -88,7 +88,7 @@ final class AssistantModel: ObservableObject {
   @Published var compact = false
   @Published var fullScreen = false
   var toggleFullScreen: () -> Void = {}
-  let sites = Accounts()
+  @Published var sites = Accounts()
   @Published var target: Account?
   var operation: String? {
     if question.range(of: "沉淀|保存|生成|提炼|固化|删除|清理|修改|写入|重启", options: .regularExpression) != nil {
@@ -114,7 +114,7 @@ final class AssistantModel: ObservableObject {
   @Published var agentAvailable = false
   @Published var agentRunning = false
   @Published var chatModel: String?
-  @Published var routeToAgent = UserDefaults.standard.bool(forKey:"float.agent")
+  @Published var routeToAgent = false
   var usesAgent: Bool { agentAvailable && routeToAgent }
   @Published var section = "tasks" {
     didSet {
@@ -821,7 +821,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   @objc private func showMini() {
-    if model.usesAgent && !model.agentRunning { model.emit("agentOpen") }
     suppressed = false
     UserDefaults.standard.set(false,forKey:"float.closed")
     keepMini = true
@@ -1060,18 +1059,22 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           if let page = flags["navigate"] as? String { self.openRequested("--" + page) }
           if let available = flags["agentAvailable"] as? Bool {
             self.model.agentAvailable = available
-            self.companion.agentAvailable = available || self.model.routeToAgent
-            if available && self.model.miniVisible && self.model.routeToAgent && !self.model.agentRunning { self.model.emit("agentOpen") }
+            self.companion.agentAvailable = available
+            self.model.routeToAgent = available && UserDefaults.standard.bool(forKey:"float.agent")
+            if available { self.model.sites.loadForDesktop() }
             self.companion.onLiveStart = available ? { [weak self] in self?.model.startLive() } : nil
           }
           if let running = flags["agentRunning"] as? Bool {
             self.model.agentRunning = running
             if !running {
               self.model.personal = PersonalState()
-              if flags["agentError"] == nil {
-                self.model.routeToAgent = false
-                UserDefaults.standard.set(false,forKey:"float.agent")
-              }
+              self.model.chatModel = nil
+              self.model.sites = Accounts()
+              self.model.target = nil
+              self.model.skill = ""
+              self.model.used = []
+              self.model.note = nil
+              self.model.draft = nil
               self.model.endCall()
               if ["chat","memory","skills","plugins","env","keys"].contains(self.model.section) { self.model.section = "settings" }
             }

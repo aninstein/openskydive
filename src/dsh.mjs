@@ -1,19 +1,17 @@
 import {deferredIntent} from './scheduler/policy.mjs'
 import { apply as registerPanelTool } from './index.mjs'
 import { createEngine } from './engine.mjs'
-import { StrategyMemory } from './strategies.mjs'
 
 export { name, inject, createTool } from './index.mjs'
 
 // Keep DSH's embedded panel, attachments, flow and one-shot assist authorizations.
-// Other operations use the same controllers and memory as the stdio server.
+// Other operations use the same controllers as the stdio server.
 export function apply(ctx) {
   registerPanelTool(ctx, { adapt: adaptTool })
 }
 
 export function adaptTool(ctx, board, native) {
-  const memory = new StrategyMemory()
-  const engine = createEngine(undefined, { memory, get: (key) => ctx.get(key) })
+  const engine = createEngine(undefined, { get: (key) => ctx.get(key) })
   const shared = engine.definition.inputSchema.properties
   const original = native.parameters.properties
   const operations = new Set(original.op.enum)
@@ -38,13 +36,7 @@ export function adaptTool(ctx, board, native) {
       if (agent === owner) return stop()
     })
   }
-  ctx.effect(() => async () => {
-    try {
-      await stop()
-    } finally {
-      memory.close()
-    }
-  })
+  ctx.effect(() => stop)
 
   return {
     ...native,

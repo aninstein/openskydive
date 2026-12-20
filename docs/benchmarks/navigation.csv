@@ -1,5 +1,0 @@
-suite,revision,zh_positive,zh_correct,zh_wrong,zh_no_click,zh_negative,zh_false_accept,zh_top1,zh_top3,zh_top16,zh_filtered_positive,zh_reviewed,zh_model_calls,en_positive,en_correct,en_wrong,en_no_click,en_negative,en_false_accept,en_top1,en_top3,en_top16,en_filtered_positive,en_reviewed,en_model_calls,retrieval_p50_ms,retrieval_p95_ms,first_ms,warm_n,warm_p50_ms,warm_p95_ms
-base,93182d4,20,19,0,1,10,0,13,18,20,1,25,47,20,17,0,3,10,0,9,16,19,0,28,48,2.65,3.91,972,52,110.75,116.77
-holdout,93182d4,20,15,0,5,10,0,15,18,20,3,26,46,20,17,0,3,10,0,17,17,20,0,30,54,2.75,4.65,973,55,112.11,144.29
-spoken,93182d4,20,15,0,5,10,0,13,17,20,2,26,43,20,17,0,3,10,0,14,17,20,0,28,50,3.21,4.22,970,53,112.19,143.98
-varied,93182d4,10,6,0,4,6,0,6,8,10,1,13,23,10,7,0,3,6,0,6,9,10,0,15,25,2.88,4.15,976,27,103.37,110.99

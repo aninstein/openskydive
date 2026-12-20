@@ -98,7 +98,7 @@ try {
   run('tar', '-xzf', join(out, `openskydive-plugins-${version}.tar.gz`))
   await check(join(plugin, 'openskydive'))
   for (const path of [join(home, 'npm/lib/node_modules/openskydive'), join(plugin, 'runtime')]) {
-    for (const item of ['OpenSkydive.app', 'openskydive-embed', 'openskydive-audio'])
+    for (const item of ['OpenSkydive.app', 'openskydive-audio'])
       run('codesign', '--verify', '--deep', '--strict', join(path, 'bin/compat', item))
   }
   if (process.argv.includes('--hosts')) {

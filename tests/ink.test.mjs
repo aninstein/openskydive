@@ -1,11 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync} from 'node:fs'
-import {join} from 'node:path'
-import {tmpdir} from 'node:os'
 import {setImmediate as tick} from 'node:timers/promises'
 import {inkIntent,planInk,longest} from '../src/ink.mjs'
-import {Personal} from '../src/personal.mjs'
 import {runDuplex} from '../src/duplex.mjs'
 
 const goal='请在屏幕上用动画讲解最长递增子序列，给代码划线'
@@ -34,22 +30,6 @@ test('chart payloads require matching finite data and labels',async()=>{
   const prepare=fields=>planInk('请在桌面画饼图，甲60，乙20，丙20',async()=>JSON.stringify({...good,...fields}))
   assert.deepEqual(await prepare({}),{kind:'pie',...good})
   for(const data of [[1,2],[-1,2,3],[1,2,null],[1,2,1e20]])await assert.rejects(prepare({data}))
-})
-
-test('chat delivers a single plan, invalidated generation cannot reopen a closed board',async t=>{
-  const folder=mkdtempSync(join(tmpdir(),'sky-ink-'))
-  const wait=Promise.withResolvers(),plans=[]
-  const p=new Personal(folder,()=>{},()=>[],(_,signal,run)=>run(()=>wait.promise))
-  t.after(()=>{p.close();rmSync(folder,{recursive:true,force:true})})
-  p.drawInk=v=>plans.push(v)
-  const pending=p.handle({op:'ask',text:goal})
-  await tick()
-  await p.handle({op:'ask',text:'关闭画板'})
-  wait.resolve(answer)
-  await pending
-  assert.deepEqual(plans,[{kind:'close'}])
-  await p.handle({op:'ask',text:goal,spoken:true})
-  assert.equal(plans[1].kind,'lis')
 })
 
 test('only final live speech generates a board for the current epoch',async()=>{

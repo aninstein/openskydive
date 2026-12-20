@@ -10,7 +10,7 @@ Use `openskydive config board` to adjust opacity, `openskydive board explain "�
 
 ## Installation and windows
 
-Requires an Apple Silicon Mac with macOS 14 or later. The native executor, audio and embedding helpers come prebuilt. No source checkout or Xcode required. [Installation commands by host](plugins.md)
+Requires an Apple Silicon Mac with macOS 14 or later. The native executor and audio helper come prebuilt. No source checkout or Xcode required. [Installation commands by host](plugins.md)
 
 The Homebrew package includes Node.js.
 
@@ -154,7 +154,7 @@ openskydive play "$GAME_URL" 100 --audio --once --evidence
 
 Add `--demo` to show the native panel during play (MCP `play` accepts `"demo":true`). With audio enabled, arrows introduce the controls. A fading line connects confirmed clicks. After grading, OpenSkydive looks for a unique performance replay button, clicks it once and listens without generating further input. A separate screen recorder is required for video.
 
-**Learning.** The indigo panel shows what the model is analyzing. While learning, clicks go through to the page and are also shared as examples. Use the microphone button for on-device teaching, or speak in an active voice session. The planner rechecks the latest screen after a demonstration and discards superseded plans. Only the last eight examples are kept for this task. No voice transcript or teaching coordinates are written to long-term memory. This phase also runs for initial local visual control planning after a memory miss and in real-time voice planning. Instant actions and verified reuse skip it. During game execution manual input stops automation.
+**Learning.** The indigo panel shows what the model is analyzing. While learning, clicks go through to the page and are also shared as examples. Use the microphone button for on-device teaching, or speak in an active voice session. The planner rechecks the latest screen after a demonstration and discards superseded plans. Only the last eight examples are kept for this task. No voice transcript or teaching coordinates are written to long-term memory. This phase also runs for initial local visual control planning and in real-time voice planning. Instant actions skip it. During game execution manual input stops automation.
 
 `listen` streams one JSON event per onset for 1–60 seconds. Events include relative time in milliseconds, peak RMS, frequency in Hz, MIDI note and periodicity confidence. A transient can have a null pitch. The detector uses a 60 ms window and works best with isolated single notes. Chords, continuous melodies and mixed sources can give ambiguous results.
 
@@ -191,26 +191,12 @@ On macOS 26+ with Chinese speech assets, launch Desktop with `--voice-draft FILE
 
 Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.
 
-## Automatic local memory
+## Task context
 
-Use `local` with a stable source, authorized mode and the request in plain language. Omit `until` unless you know the exact new label. Local visual steps in CLI workflows share this behavior. Native start/act/watch sessions learn on explicit stop. Start alone never replays actions. Only verified, single-app navigation using unique controls is promoted. Disable automatic memory with `"memory":false` at start or `OPENSKYDIVE_NO_MEMORY=1`. Keep private names and data out of goals, receipts and labels. Unspecialized text can persist verbatim.
+CLI and MCP accept task-specific facts in `context` and a new, visible receipt in `until`. The host manages conversation context. Task logs, schedules and model settings persist independently. Neither interface learns from previous actions or reads or writes personal agent memory.
 
-Working memory tracks the current observation and up to 12 steps. The latest 1,000 episodes contain outcome metadata. SQLite stores verified procedures and indexes goals, controls and receipts. The local model can recognize paraphrases and reuse a saved procedure with its original checks. Paraphrases verified against a supplied receipt are cached by fingerprint. A failed replay suspends that strategy. The calling agent receives a handoff and must check progress before planning remaining work. Never retry uncertain input. Use `openskydive memory` or MCP `op=memory` for statistics. See [memory behavior and boundaries](cli.md#日常任务如何积累经验).
+Open Desktop to add the agent to the shared window. Ending the agent hides these controls and preserves existing data.
 
-### Retrieval and confidence
+## Local video
 
-A `high` result used an exact template or a verified alias bound to the same controls. A `medium` result required local intent review. With an explicit receipt the model chooses among up to three matching options. Without it, the model chooses from up to 16 destinations and independently checks the function of the selected control or path. Each decision uses one token and requires token scores from the local runtime. Only a successful replay with an independently supplied `until` promotes a new alias. A `low` result requires the host to check progress and replan. The levels describe the available evidence. They have no calibrated probability attached. A new task with no applicable procedure follows the normal task path.
-
-Each process caches up to 128 entries and checks SQLite for changes from other connections. FTS5 indexes Chinese bigrams and English stems. On a miss, sqlite-vec ranks stored templates by cosine distance in the same app, source and model version. Rank fusion combines the candidate lists. The macOS NaturalLanguage helper uses local sentence and word vectors separately for Chinese and English. It starts on demand and exits after 15 idle seconds. Text search remains available without vectors. Run `npm run build:embed` to build the helper alone.
-
-Use `openskydive memory` to inspect retrieval status. A query can backfill up to 16 embeddings. Use `openskydive memory --index` or MCP `{"op":"memory","index":true}` while idle to populate the rest. Forgetting a plan also removes its text and vector entries. Frame and pointer loops perform no memory queries.
-
-Run `node scripts/bench-memory.mjs` for timings on 1,000 synthetic plans. Run `node scripts/bench-recall.mjs` for candidate ranking, append `--model` for local review or `--receipts` to supply exact expected outcomes. Choose `--holdout` for office tasks, `--spoken` for conversational requests or `--varied` for different control and destination labels. Controls and UI transitions are simulated.
-
-## Reusable strategies and local video
-
-Call `openskydive strategy JSON` or MCP `op=strategy` with the current goal and stable source. Default is preview. Only use `mode=control` with explicit user authorization. On `needs-host-plan` the calling agent supplies a strategy with the same goal template, foreground bundle ID, initial anchor label and up to 12 ordered steps. Each uses a controller (click, scrollUp, scrollDown or vision), target and a newly visible exact label in until. Vision selects one current control locally. See [the example](cli.md#宿主设计策略与本地复用).
-
-Fully verified templates persist in `~/.openskydive/strategies/`. Keep sensitive data out of all literals. Use one quoted `"{value}"` slot in the template and `{value}` in the corresponding labels. Reuse the same source and change the quoted value on later calls. Stop and inspect after any partial result. Pass only `forget` with the returned strategy ID to remove it.
-
-Local and strategy vision can receive up to two recent thumbnails from the same active window before the current image. Only the current observation authorizes input. The native helper samples changed frames for this local adapter. No stream frames are returned to the host. Pass `"video":false` for single-image models.
+Local vision can receive up to two recent thumbnails from the same active window before the current image. Only the current observation authorizes input. The native helper samples changed frames for this local adapter. No stream frames are returned to the host. Pass `"video":false` for single-image models.

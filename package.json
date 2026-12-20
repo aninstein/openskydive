@@ -17,12 +17,10 @@
     "src",
     "brand",
     "bin/compat/OpenSkydive.app",
-    "bin/compat/openskydive-embed",
     "bin/compat/openskydive-audio",
     "docs/Spacedive-LICENSE",
     "docs/EdgeGlow-LICENSE",
     "native/Freefall/LICENSE",
-    "docs/sqlite-vec-LICENSE",
     "docs/guide.md",
     "docs/cli.md",
     "docs/screen-ink.md",
@@ -59,7 +57,6 @@
   },
   "scripts": {
     "build": "npm run build:client && bash scripts/build.sh",
-    "build:embed": "bash scripts/build-embed.sh",
     "build:audio": "bash scripts/build-audio.sh",
     "test:float": "node scripts/test-float.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -87,8 +84,7 @@
   },
   "dependencies": {
     "croner": "10.0.1",
-    "playwright-core": "1.66.1",
-    "sqlite-vec": "0.1.9"
+    "playwright-core": "1.66.1"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

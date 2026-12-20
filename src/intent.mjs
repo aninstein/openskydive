@@ -77,18 +77,8 @@ const sites=new Map(Object.entries({
   'youtube':'www.youtube.com','苹果官网':'www.apple.com','openai':'openai.com'
 }))
 const polite=/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*(?:先)?\s*/u
-const trim=goal=>goal.trim().replace(polite,'').replace(/[。！!，,]+$/u,'').trim()
+export const trim=goal=>goal.trim().replace(polite,'').replace(/[。！!，,]+$/u,'').trim()
 const connect=/^[\s，,。]*(?:然后|并且|接着|再帮我|之后|并|再)?[，,\s]*(?:帮我)?/u
-const stopWords=/^(?:停|停止|停下|停一下|停下来|等一下|等等|取消|取消当前任务|停止当前任务|别动|先停|先暂停|别说了|算了|不要了)$/u
-export function chatTurn(raw) {
-  const text=raw.trim()
-  const corrected=/^(?:不对|说错了|换成|改成|改为|停一下|等一下|别动)[，,。\s]*(?:改成|换成|改为)?\s*/u
-  const next=text.replace(corrected,'')
-  const correction=next!==text
-  if(!next || stopWords.test(trim(next)))return {stop:true}
-  return {correction,text:correction && direct({mode:'control',goal:'打开'+next})?'打开'+next:next}
-}
-
 export function webPlan(goal){
   const text=trim(goal)
   const app=text.match(/^(?:打开|启动|用|使用|在|切到|切换到)?\s*(?:一下|下)?(?:那个|这个)?\s*(浏览器|谷歌浏览器|Safari|Google Chrome|Chrome|Edge|火狐浏览器)(?:里|上|中)?/iu)

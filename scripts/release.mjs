@@ -117,9 +117,9 @@ function bundleNode() {
   exec('tar', ['-xzf', file, '-C', tmp, dist + '/bin/node', dist + '/LICENSE'])
   cpSync(join(tmp, dist, 'bin/node'), join(plugin, 'node'))
   cpSync(join(tmp, dist, 'LICENSE'), join(plugin, 'NODE-LICENSE'))
-  for (const dep of [...Object.keys(pkg.dependencies), 'sqlite-vec-darwin-arm64']) {
+  for (const dep of Object.keys(pkg.dependencies)) {
     const dir = join('node_modules', dep)
-    const expected = pkg.dependencies[dep] ?? pkg.dependencies['sqlite-vec']
+    const expected = pkg.dependencies[dep]
     if (JSON.parse(readFileSync(join(dir, 'package.json'))).version !== expected)
       throw Error('Run npm ci before packaging')
     cpSync(dir, join(runtime, dir), { recursive: true })

@@ -5,12 +5,10 @@ import { accessSync, constants, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { selectedModel } from './models.mjs'
 
 const active = job => ['queued','running'].includes(job.state)
 const desktopOps = new Set(['ask','clearChat','remember','forget','editMemory','stopChat','interruptChat',
   'liveText','duplex','environment','chatModel','modelRemove'])
-const support = join(homedir(),'Library/Application Support/OpenSkydive')
 
 export function findDesktop(home=homedir()) {
   const name = 'OpenSkydive Desktop.app'
@@ -35,18 +33,7 @@ export class DesktopLink {
     this.send=send
     this.discover=discover
     this.signal=signal
-    const sync=setInterval(()=>this.discoverChange(),2500)
-    sync.unref()
-    signal.addEventListener('abort',()=>{
-      clearInterval(sync)
-      this.stop()
-    },{once:true})
-  }
-  discoverChange(force=false) {
-    const root=this.discover()
-    if (!force && root===this.root) return
-    this.root=root
-    this.send({agentAvailable:!!root || !!this.child,chatModel:selectedModel(join(support,'Desktop/model.json'))})
+    signal.addEventListener('abort',()=>this.stop(),{once:true})
   }
   // Merge only for display. Each worker persists and cancels its own jobs.
   publish(message,agent=false) {
@@ -80,7 +67,7 @@ export class DesktopLink {
       return false
     }
     if (this.child) return true
-    this.discoverChange()
+    this.root=this.discover()
     if (!this.root) {
       this.send({agentError:'未找到兼容的 Desktop，请从应用程序打开新版 OpenSkydive Desktop。',show:true})
       return false
@@ -103,16 +90,16 @@ export class DesktopLink {
       if (this.panel) this.send({panelEvent:'closed',id:this.panel})
       this.child=this.remote=this.extension=this.panel=undefined
       this.busy=false
-      this.send({agentRunning:false,...(!this.stopping && {agentError:'个人助理已断开，请重新打开对话。未重放任何任务。'})})
+      this.send({agentAvailable:false,agentRunning:false,...(!this.stopping && {agentError:'个人助理已断开，请重新打开对话。未重放任何任务。'})})
       this.stopping=false
-      this.discoverChange()
+      this.root=undefined
       if (this.base) this.publish(this.base)
       if (this.library) this.publish({harness:this.library})
     })
     this.sendAgent({op:'ready'})
     if (this.preferences) this.sendAgent(this.preferences)
     if (this.base?.held) this.sendAgent({op:'hold'})
-    this.send({agentRunning:true})
+    this.send({agentAvailable:true,agentRunning:true})
     return true
   }
   stop() {
@@ -140,8 +127,9 @@ export class DesktopLink {
       else this.stop()
       return true
     }
-    if (op==='agentOpen' || op==='desktopOpen') {
-      if (this.start() && op==='desktopOpen') this.send({desktopOpen:true})
+    if (op==='agentOpen') return true
+    if (op==='desktopOpen') {
+      if (this.start()) this.send({desktopOpen:true})
       return true
     }
     if (op==='panel' && command.action==='preferences') this.preferences=command
@@ -154,7 +142,8 @@ export class DesktopLink {
       return true
     }
     if (!desktopOps.has(op) && !/^(session|skill|plugin)/.test(op)) return false
-    if (this.start()) this.sendAgent(op==='chatModel'?{op:'select',id}:command)
+    if (this.child && !this.stopping) this.sendAgent(op==='chatModel'?{op:'select',id}:command)
+    else this.send({agentError:'请先打开 OpenSkydive Desktop。'})
     return true
   }
 }

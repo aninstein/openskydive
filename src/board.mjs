@@ -99,7 +99,7 @@ export function boardRequest(args){
 }
 export async function explainBoard(text,signal,model=selectedModel()){
   if(!ready(model))throw Error('请在模型页准备本机模型后再讲解')
-  const {infer}=await import('./personal.mjs')
+  const {infer}=await import('./inference.mjs')
   const goal=inkIntent(text)?text:'在屏幕上讲解'+text
   return infer({model},signal,g=>planInk(goal,g))
 }

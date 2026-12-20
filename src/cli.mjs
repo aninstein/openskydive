@@ -15,24 +15,14 @@ import { createEngine } from './engine.mjs'
 import { callBoard } from './board.mjs'
 import { serveMcp } from './mcp.mjs'
 import { startRun, daemon, runCommand } from './daemon.mjs'
-import { automatic } from './experience.mjs'
-import { StrategyMemory } from './strategies.mjs'
 import { install } from './install.mjs'
 
 const [op, ...args] = process.argv.slice(2)
 const print = (data) => console.log(JSON.stringify(data))
-// Persist only the outcome, after the realtime controller releases the pointer.
-function motionReceipt(status,completed,ms) {
-  if(!automatic({}))return
-  const memory=new StrategyMemory()
-  try{memory.episode({route:op,status,completed,ms})}
-  catch{console.error('Task memory unavailable')}
-  finally{memory.close()}
-}
 async function main() {
   if (op === '--version' || op === '-v') return console.log(pkgInfo.version)
   if (!op || ['-h', 'help', '--help'].includes(op))
-    return console.log(`openskydive config | store | settings | float | desktop | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
+    return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
 openskydive config board | board open|status|save|close
 openskydive board explain "GOAL" | board show JSON | board config [JSON]
 openskydive doctor | mcp | local JSON | start JSON
@@ -42,7 +32,7 @@ openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]
 openskydive play URL SCORE [--audio] [--demo] [--once] [--evidence]
 openskydive listen SECONDS
-openskydive workflow JSON [--plan-only] | strategy JSON | memory [--index]
+openskydive workflow JSON [--plan-only]
 openskydive background status|preview|enable|disable | task run -- PROGRAM [ARG ...]
 openskydive task decide|auto|wait|plan JSON | task list | task status|check|pause|resume|cancel|history|follow TASK_ID
 openskydive connector put JSON | connector list | schedule put|preview JSON | event emit|serve JSON
@@ -58,9 +48,9 @@ openskydive bench [review.json] | schema`)
       const {task}=await import('./scheduler/client.mjs')
       return print(await task(args[1]?'decide':'auto',{...payload.wait,goal:payload.goal}))
     }
-    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','memory','source'].includes(k)))throw Error('Unknown workflow option')
-    const {goal,mode='guide',controllers:host,video=true,memory=true,source=''}=payload
-    if(typeof memory!=='boolean'||typeof source!=='string'||source.length>120)throw Error('Invalid workflow memory options')
+    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','source'].includes(k)))throw Error('Unknown workflow option')
+    const {goal,mode='guide',controllers:host,video=true,source=''}=payload
+    if(typeof source!=='string'||source.length>120)throw Error('Invalid workflow source')
     if(typeof video!=='boolean')throw Error('Expected boolean video option')
     const {selectedModel}=await import('./models.mjs')
     const {withModel}=await import('./ollama.mjs')
@@ -76,9 +66,7 @@ openskydive bench [review.json] | schema`)
         const build=api=>planTasks({goal,mode,model,signal,host,api})
         return print(host?await build():await withModel(signal,build))
       }
-      const experienceStore=automatic({memory})?new StrategyMemory():undefined
-      try{return print(await runDesktop({goal,mode,model,host,video,experienceStore,source,kind:'conversation',limit:24},signal))}
-      finally{experienceStore?.close()}
+      return print(await runDesktop({goal,mode,model,host,video,source,kind:'conversation',limit:24},signal))
     } finally {process.off('SIGINT',cancel)}
   }
   if (op === 'listen') {
@@ -107,8 +95,6 @@ openskydive bench [review.json] | schema`)
         report:(phase,info)=>console.error(JSON.stringify({phase,...info})),
         save:evidence?(n,stage,png)=>writeFile(evidence+'/'+n+'-'+stage+'.png',png,{mode:0o600}):undefined
       })
-      motionReceipt(result.reached?'game-verified':'unverified',
-        result.trials.reduce((n,t)=>n+t.completed,0),result.trials.reduce((n,t)=>n+t.durationMs,0))
       return print({...result,evidence})
     } finally { process.off('SIGINT',cancel) }
   }
@@ -133,7 +119,6 @@ openskydive bench [review.json] | schema`)
         ready:armed ? active => pause('Ready. Press Enter to start, Ctrl+C to cancel.\n', active) : undefined,
         finished:armed ? active => pause('Control stopped. Press Enter to close the window.\n', active) : undefined,
       })
-      motionReceipt(outcome.status,outcome.completed,outcome.durationMs)
       return print(outcome)
     } finally {
       terminal?.close()
@@ -152,7 +137,8 @@ openskydive bench [review.json] | schema`)
   }
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
-  if (['config', 'store', 'settings', 'float', 'desktop'].includes(op)) {
+  if (op === 'desktop' && process.send) return openUI('desktop')
+  if (['config', 'store', 'settings', 'float'].includes(op)) {
     return openUI(op==='config' && args[0]==='board' ? 'board-settings' : op)
   }
   if (op === 'models') {
@@ -187,19 +173,6 @@ openskydive bench [review.json] | schema`)
   if (op === 'bench') return print(args.length ? score(JSON.parse(readFileSync(args[0],'utf8'))) : cases())
   if (op === 'logs') return print(args.length ? readLog(args[0],Number(args[1] ?? 0)) : listLogs())
   const engine = createEngine()
-  if (op === 'memory'){
-    if(!args.length)return print(await engine.call({op}))
-    if(args.length!==1 || args[0]!=='--index')throw Error('Expected memory [--index]')
-    return print(await engine.call({op,index:true}))
-  }
-  if (op === 'strategy') {
-    if(args.length!==1)throw Error('Expected strategy JSON')
-    const abort=new AbortController()
-    const cancel=()=>abort.abort()
-    process.once('SIGINT',cancel)
-    try { return print(await engine.call({...JSON.parse(args[0]),op},abort.signal)) }
-    finally { process.off('SIGINT',cancel); await engine.stop() }
-  }
   if (op === 'report') return print(await engine.call({...JSON.parse(args[0] || '{}'),op}))
   if (op === 'web') {
     const existing = args.length > 1
@@ -210,6 +183,8 @@ openskydive bench [review.json] | schema`)
   if (op === 'doctor' || (op === 'status' && !args.length)) return print(await engine.call({ op: 'status' }))
   if (op === 'local' || op === 'start') {
     const request = { ...JSON.parse(args[0] || '{}'), op }
+    if(op==='local') for(const key of Object.keys(request))
+      if(!Object.hasOwn(engine.definition.inputSchema.properties,key)) throw Error('Invalid field: '+key)
     if(op==='local'&&(request.spec||(await import('./scheduler/policy.mjs')).deferredIntent(request.goal))){
       const {task}=await import('./scheduler/client.mjs')
       return print(await task('auto',{...request.spec,goal:request.goal}))

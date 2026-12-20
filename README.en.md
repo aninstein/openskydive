@@ -17,21 +17,11 @@
 - **[Set up MCP](#set-up-mcp)** to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
 - **[Use the CLI](#use-the-cli)** to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
 
-Both interfaces share local navigation memory. When you rephrase a familiar request, the local model can select a verified procedure and check the result. If reuse fails, OpenSkydive pauses that procedure and returns progress to the caller for replanning.
-
-## Navigation benchmark
-
-<img src="docs/benchmarks/navigation.en.png" width="900" alt="Correct reuse and median review time by scenario. Everyday tasks 90%, office tasks 80%, spoken requests 80%, map navigation 65%.">
-
-A request like “Show the remaining charge” gives OpenSkydive a goal without naming the destination page. It selects a saved procedure and verifies the result after clicking. **It correctly reused a procedure for 113 of 140 requests in Chinese and English.** It made no click on the other 27 and no false selection across 72 separate requests that called for abstention.
-
-This regression test ran Qwen3-VL 4B locally with simulated controls and page transitions. The medians include retrieval, model review and simulated feedback after warm-up. First review took about 0.97 seconds. Timings exclude speech recognition and actions in real apps.
-
-[**Full HTML report**](docs/benchmarks/report.html#en) · [Data CSV](docs/benchmarks/navigation.csv) · [Benchmark script](scripts/bench-recall.mjs)
+CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context. Open [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop) for the personal agent, persistent memory and skill management.
 
 ## Get started
 
-Requires an Apple Silicon Mac with macOS 14 or later. The native executor, audio and embedding helpers come prebuilt. No source checkout or Xcode required.
+Requires an Apple Silicon Mac with macOS 14 or later. The native executor and audio helper come prebuilt. No source checkout or Xcode required.
 
 ### Install a host plugin
 
@@ -87,7 +77,7 @@ Open a page with a search box. Run the command below in Terminal and switch back
 openskydive local '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
 ```
 
-An arrow should point to the search box without changing its contents. Run `openskydive schema` to inspect the available parameters or `openskydive memory` to check [local memory](docs/cli.en.md#automatic-local-memory).
+An arrow should point to the search box without changing its contents. Run `openskydive schema` to inspect the available parameters.
 
 ## LiveClick · 15 mouse challenges
 

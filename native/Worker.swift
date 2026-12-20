@@ -31,7 +31,7 @@ func importPreferences() {
         if let cloud = legacy[old] as? Bool { legacy[key] = cloud ? "doubao" : "system" }
     }
     for key in ["autoSpeak","speaker","moss.voice","speech.input","speech.output","speech.board",
-                "float.style","float.shortcut","float.closed","edgeGlowEnabled","openskydive.accounts"] {
+                "float.style","float.shortcut","float.closed","edgeGlowEnabled"] {
         if existing[key] == nil, let value = legacy[key] { defaults.set(value,forKey:key) }
     }
     if existing["float.agent"] == nil && FileManager.default.fileExists(atPath:

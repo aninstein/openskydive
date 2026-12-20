@@ -3,7 +3,7 @@
 export async function reason(t, signal) {
   const { selectedModel } = await import('../models.mjs')
   const { ready } = await import('../ollama.mjs')
-  const { infer } = await import('../personal.mjs')
+  const { infer } = await import('../inference.mjs')
   const model = selectedModel()
   if (!ready(model)) throw Error('No local model')
   const schema = {

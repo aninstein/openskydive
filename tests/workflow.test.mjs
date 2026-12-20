@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clauses, planTasks, executePlan, PlanMemory, gameRequest } from '../src/workflow.mjs'
+import { clauses, planTasks, executePlan, gameRequest } from '../src/workflow.mjs'
 import { liveGame } from '../src/live-game.mjs'
 import { runDuplex } from '../src/duplex.mjs'
 import { nextTrial, playGame } from '../src/motion-auto.mjs'
@@ -10,30 +10,6 @@ import { setImmediate as tick } from 'node:timers/promises'
 const signal = new AbortController().signal
 const task = { goal: '打开计算器，然后打开备忘录，接着标出新建按钮', mode: 'control', signal }
 const reply = (data) => Response.json({ message: { content: JSON.stringify(data) } })
-test('plan uses the original text, stops on uncertainty, caches only a verified sequence', async () => {
-  const memory = new PlanMemory()
-  const prompts = []
-  const api = async (path, data) => {
-    prompts.push(JSON.parse(data.messages[1].content))
-    return reply({ step1: 'quick', step2: 'quick', step3: 'guide' })
-  }
-  const plan = await planTasks({ ...task, memory, api })
-  const partial = await executePlan(plan, signal, async (step, i) => ({
-    status: i ? 'unverified' : 'opened',
-    completed: 1,
-  }))
-  assert.equal(partial.results.length, 2)
-  assert.equal(memory.entries.size, 0)
-  const result = await executePlan(plan, signal, async (step) => ({
-    status: step.mode === 'guide' ? 'marked' : 'opened',
-    completed: 1,
-  }))
-  assert.equal(result.completed, 3)
-  const similar = await planTasks({ ...task, goal: task.goal.replace('计算器', '微信'), memory, api })
-  assert.deepEqual(prompts[1].previousSuccessfulControllers, ['quick', 'quick', 'guide'])
-  assert.equal(similar.steps[0].goal, '打开微信')
-  assert(!JSON.stringify([...memory.entries]).includes('计算器'))
-})
 test('host plans cannot add an action, raise permission or execute quoted text', async () => {
   assert.equal(clauses('标出“打开然后发送”按钮').length, 1)
   assert.equal(clauses('如果找到，然后打开计算器').length, 1)

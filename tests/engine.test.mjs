@@ -39,7 +39,7 @@ test('host questions invalidate the current frame and keep context local', async
       },
     }
   })
-  const start = await call({ op: 'start', memory:false, goal: 'Inspect', source: 'skill v1', context: 'blue' })
+  const start = await call({ op: 'start', goal: 'Inspect', source: 'skill v1', context: 'blue' })
   assert.equal(start.source, 'skill v1')
   assert.equal(calls[0].context, undefined)
   const action = (kind, frame = '1', target = 'Details') =>
@@ -54,7 +54,7 @@ test('host questions invalidate the current frame and keep context local', async
   assert.deepEqual(calls.at(-1).actions, [{ kind: 'mark', x: 100, y: 100 }])
   await call({ op: 'stop' })
   await assert.rejects(call({ op: 'observe' }))
-  await call({ op: 'start', memory:false, mode: 'control', goal: 'Inspect' })
+  await call({ op: 'start', mode: 'control', goal: 'Inspect' })
   await assert.rejects(action('click', '5', 'Delete'), /接管/)
   await call({ op: 'stop' })
 })

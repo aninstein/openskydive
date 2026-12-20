@@ -43,13 +43,14 @@ test('DSH extends the panel without bypassing input blocks, audio consent or coo
   const ctx = { on(){}, effect(){}, get: () => ({blocked: {get: () => true}}) }
   const turns = new WeakMap()
   const tool = adaptTool(ctx, {coop:{turns}}, fixture().tool)
-  for (const op of ['assistant','flow','local','play','listen','memory','strategy','web','report'])
+  for (const op of ['assistant','flow','local','play','listen','web','report'])
     assert.ok(tool.parameters.properties.op.enum.includes(op))
   const call = args => tool.execute(args, {agent,signal})
   await assert.rejects(call({op:'play', mode:'control',url:'https://example.org'}), /DSH 已禁止/)
   await assert.rejects(call({op:'listen'}), /audio consent/)
   turns.set(agent, {})
-  await assert.rejects(call({op:'memory'}), /assist/)
+  for (const op of ['memory','strategy']) assert.ok(!tool.parameters.properties.op.enum.includes(op))
+  await assert.rejects(call({op:'web'}), /assist/)
 })
 
 test('guide rejects edits, stale frames, duplicate sessions and foreign agents', async () => {

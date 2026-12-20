@@ -370,14 +370,15 @@ struct HarnessView: View {
           setting("bubble.left","个人助理",model.agentRunning ? "结束助理后，悬浮窗、CLI 和 MCP 仍可使用。" : "打开对话时启动，沿用 Desktop 会话和记忆。") {
             Button(model.agentRunning ? "结束助理" : "打开对话") {
               if model.agentRunning { model.emit("agentClose") } else { model.section = "chat" }
-            }.disabled(model.listening || model.connecting || !model.personal.status.isEmpty || model.running != nil)
+            }.disabled(model.listening || model.connecting || !model.personal.status.isEmpty || model.running != nil || !model.question.isEmpty)
+              .help(model.question.isEmpty ? "只结束 Desktop 个人助理" : "请先处理对话草稿")
           }
         }
         Divider().padding(.leading, 66)
         setting("folder", "本机数据", "查看本机模型偏好和任务看板记录。") {
           Menu("在 Finder 中查看") {
             let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-            ForEach(["dsh-openskydive","OpenSkydive","OpenSkydive/Desktop","OpenSkydive/Personal"],id:\.self) { path in
+            ForEach(model.agentAvailable ? ["dsh-openskydive","OpenSkydive","OpenSkydive/Desktop","OpenSkydive/Personal"] : ["dsh-openskydive","OpenSkydive"],id:\.self) { path in
               let url = support.appendingPathComponent(path)
               if FileManager.default.fileExists(atPath:url.path) {
                 Button(["dsh-openskydive":"视觉模型与任务","OpenSkydive":"共享配置",

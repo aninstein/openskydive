@@ -1,5 +1,5 @@
 // No business accounts. Evaluate the router with the installed local model.
-import { infer } from '../src/personal.mjs'
+import { infer } from '../src/inference.mjs'
 import { advise } from '../src/scheduler/advisor.mjs'
 
 const cases = [

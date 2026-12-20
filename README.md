@@ -17,21 +17,11 @@
 - **[接入 MCP](#接入-mcp)**，让 Codex、Claude Code 等智能体规划任务，调用 OpenSkydive 操作 Mac。
 - **[使用 CLI](#使用-cli)**，从终端或脚本直接执行任务。可以先试试用箭头标出搜索框，暂不点击。
 
-两种方式共用本地导航记忆。换个说法提出相似请求时，本地模型可以选择已验证的操作路径并核对结果。复用失败时，OpenSkydive 会暂停这条路径，把进度交回调用方重新规划。
-
-## 自然语言导航评测
-
-<img src="docs/benchmarks/navigation.zh.png" width="900" alt="四组导航的正确复用率与复核耗时。常用导航 90%，办公导航 80%，播放器口语请求 80%，地图导航 65%。">
-
-用户只说「看看剩余电量」，无需指定结果页名称。OpenSkydive 从已验证的操作中选择路径，点击后核对页面。**140 条中英文请求中，113 条正确复用，27 条未点击。** 另外 72 条应放弃复用的请求中，误选 0 条。
-
-本机 Qwen3-VL 4B 在模拟界面上完成回归测试。表中耗时为模型预热后的中位数，包含检索、本地判断和模拟回执。首次复核约 0.97 秒。计时不含语音识别和真实应用操作。
-
-[**完整 HTML 报告**](docs/benchmarks/report.html#zh) · [评测数据 CSV](docs/benchmarks/navigation.csv) · [测试方法与复现](docs/benchmarks.md#自然语言导航评测)
+CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上下文由调用方管理。需要个人助理、长期记忆或技能管理时，打开 [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop)。
 
 ## 快速开始
 
-适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器、音频和向量检索助手已预编译，无需拉取源码或安装 Xcode。
+适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器和音频助手已预编译，无需拉取源码或安装 Xcode。
 
 ### 安装宿主插件
 
@@ -39,7 +29,7 @@
 
 ### 共享悬浮窗和设置
 
-CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。安装 [Desktop](https://github.com/aninstein/openskydive-desktop) 后，在同一窗口里可以使用对话、记忆、技能和环境。详见[安装与数据保留](docs/desktop-integration.md)。
+CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。打开 [Desktop](https://github.com/aninstein/openskydive-desktop) 后，在同一窗口里可以使用对话、记忆、技能和环境。详见[安装与数据保留](docs/desktop-integration.md)。
 
 ### 安装 CLI
 
@@ -91,7 +81,7 @@ openskydive settings
 openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索框"}'
 ```
 
-箭头应指向搜索框，框内文字保持不变。运行 `openskydive schema` 查看可用参数，或用 `openskydive memory` 查看[本地记忆](docs/cli.md#日常任务如何积累经验)。
+箭头应指向搜索框，框内文字保持不变。运行 `openskydive schema` 查看可用参数。
 
 ## LiveClick · 15 道鼠标挑战
 

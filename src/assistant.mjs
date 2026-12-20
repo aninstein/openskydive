@@ -1,7 +1,7 @@
 import { boardConfig, boardRequest, explainBoard } from './board.mjs'
 import { inkIntent } from './ink.mjs'
-import { Experience } from './experience.mjs'
-import { planTasks, executePlan, PlanMemory, gameRequest } from './workflow.mjs'
+import { taskPanel } from './task-panel.mjs'
+import { planTasks, executePlan, gameRequest } from './workflow.mjs'
 import { playGame } from './motion-auto.mjs'
 import { gameReceipt } from './live-game.mjs'
 import { DesktopLink } from './desktop-link.mjs'
@@ -23,8 +23,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
-import { withModel, withLazyModel, ready } from './ollama.mjs'
-import { market,catalog, defaultModel, selectModel, selectedModel, visionSettings } from './models.mjs'
+import { withModel, ready } from './ollama.mjs'
+import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
@@ -56,11 +56,6 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
         report:phase=>trace(phase==='result'?'verify':'plan',{step:index+1}),
         trace:()=>{if(blocked())throw Error('DSH 已禁止系统输入')}})
       result=gameReceipt(data)
-      if(job.experienceStore){
-        try{job.experienceStore.episode({route:'workflow',status:result.status,completed:result.completed,
-          ms:data.trials.reduce((n,t)=>n+t.durationMs,0)})}
-        catch{result.memory={status:'unavailable'}}
-      }
       onAnswer?.(result.answer)
       count(1,'click')
     } else {
@@ -75,22 +70,7 @@ export async function runDesktop(job, signal, progress = () => {}, blocked = () 
   return {...run.results.at(-1),...run}
 }
 
-async function runStep(job,...args) {
-  if(!job.experienceStore)return runDesktopStep(job,...args)
-  const experience=new Experience(job.experienceStore,{...job,rounds:job.limit},'workflow')
-  try {
-    const task={...job,experience}
-    const result=await runDesktopStep(task,...args)
-    job.logId=task.logId
-    const learned=experience.finish(result,!args[0].aborted)
-    if(learned)result.memory=learned
-    return result
-  }catch(error){
-    experience.finish({status:'interrupted'},false)
-    throw error
-  }
-}
-async function runDesktopStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
+async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
   const log = journal()
   job.logId = log.info.logId
   log.write('begin',{route:'desktop'})
@@ -148,7 +128,7 @@ async function runDesktopStep(job,signal,progress,blocked,submitted,onAnswer,tra
     if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
     else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
     else if(plan)result=await runRoutine(plan,send,combined)
-    else result=job.remote?await run(null):await (job.experience ? withLazyModel : withModel)(combined,run)
+    else result=job.remote?await run(null):await withModel(combined,run)
     if((search||lesson) && result.answer)onAnswer?.(result.answer)
     if (launching) {
       if (result.completed>0) progress(result.completed,'open')
@@ -182,37 +162,22 @@ export function localSubmission({op,goal,mode,until,remote}) {
 }
 
 // The panel initiates queue operations. DSH receives no task history or screenshots.
-export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal,Workspace,entry, dataDirectory } = {}) {
+export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, entry, dataDirectory } = {}) {
   const ui = transport ?? spawn(binary, ['--assistant', ...(entry ? ['--'+entry] : []), ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
-  const dir = dataDirectory ?? join(homedir(),'Library/Application Support',Personal?'OpenSkydive/Desktop':'dsh-openskydive')
+  const dir = dataDirectory ?? join(homedir(),'Library/Application Support','dsh-openskydive')
   const settings = join(dir,'model.json')
-  let personal, liveBridge, preferences, panelJob, cardReceipt
-  function connectPanel(job, bridge) {
-    panelJob = job.id
-    liveBridge = bridge
-    bridge.preferences = preferences
-    bridge.onPanel = ({mode, panel, paused, question, waiting}) => {
-      if(liveBridge !== bridge) return
-      if(panel) preferences = {...panel, recording:preferences?.recording ?? false, hidden:preferences?.hidden ?? false}
-      write({panelEvent:mode, id:job.id, panel:preferences, paused, question, waiting})
-    }
-    bridge.closed.then(()=>{
-      if(liveBridge !== bridge) return
-      liveBridge = panelJob = undefined
-      write({panelEvent:'closed',id:job.id})
-    })
-  }
+  let cardReceipt
   // Submission belongs to this native UI action only. Never persist or inherit it on retry.
   const localSubmissions = new WeakSet()
   let queue
-  const plans = new PlanMemory()
   let preparing = false, download, syncing = false
   const send = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
-  const desktop = !demo && !Personal && !transport ? new DesktopLink(send,lifetime.signal) : null
+  const desktop = !demo && !transport ? new DesktopLink(send,lifetime.signal) : null
   const write = desktop ? message=>desktop.publish(message) : send
+  const panel=taskPanel(write)
   let boardControl, lastConfig
   function syncBoard(patch) {
     try {
@@ -238,7 +203,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       let inkPlan
       if(command==='explain'){
         write({boardPreparing:true})
-        inkPlan=await explainBoard(goal,active,workspace?.vision??model)
+        inkPlan=await explainBoard(goal,active,model)
       }else if(command==='show')inkPlan={kind:'scene',scene:JSON.stringify(scene),speech:speech??[]}
       else inkPlan={kind:command}
       active.throwIfAborted()
@@ -250,11 +215,9 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       }
     }
   }
-  const workspace=Workspace?new Workspace(dir,write,lifetime.signal,visionSettings):null
   let model = demo ? defaultModel : selectedModel(settings)
   const update = (state, error = '') => {
-    personal?.desktopUpdate?.(state.jobs)
-    write({ ...state, error, ready: ready(model), model, models:(workspace?market:catalog).map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
+    write({ ...state, error, ready: ready(model), model, models:catalog.map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
   }
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   let snapshot
@@ -267,7 +230,6 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   }
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
-    personal?.close()
     queue?.stop()
     await queue?.idle
     resolve()
@@ -284,9 +246,8 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       if (command.op === 'cardReceipt') return cardReceipt?.(command)
       if (queue && desktop?.route(command)) return
       if (command.op === 'ready' && !queue) {
-        if (!demo && !Personal) {
+        if (!demo) {
           cardReceipt = serveCards(write,lifetime.signal,board,navigate=>{
-            desktop?.discoverChange()
             if(navigate==='desktop') desktop?.route({op:'desktopOpen'})
             else write({navigate})
           })
@@ -296,19 +257,17 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           lifetime.signal.addEventListener('abort',()=>clearInterval(timer),{once:true})
         }
         queue = new TaskQueue({
-          storage:workspace?.storage,file:demo||workspace ? null : join(dir,'tasks.json'),
+          file:demo ? null : join(dir,'tasks.json'),
           run: demo?.run ?? ((job,signal,progress,trace) => {
-            if(job.execution)return workspace.execute(job,signal,progress,trace)
             const local = localSubmissions.has(job)
             // A complete launch or browser search doesn't need to load the vision planner.
             const run = local && personalPlan(job) && !searchTask(job.goal) && !lessonPlan(job.goal) ? runStep : runDesktop
-            return run(job,signal,progress,blocked,!!Personal || local,
-              answer=>{if(Personal)job.answer=answer;else write({taskAnswer:answer,id:job.id})},
-              trace,lesson=>write({lesson}),bridge=>connectPanel(job,bridge))
+            return run(job,signal,progress,blocked,local,
+              answer=>write({taskAnswer:answer,id:job.id}),
+              trace,lesson=>write({lesson}),bridge=>panel.connectPanel(job,bridge))
           }), update
         })
-        if(!Personal && !demo) {
-          desktop?.discoverChange(true)
+        if(!demo) {
           if(entry==='desktop')desktop?.route({op:'desktopOpen'})
           publishModels()
           // A CLI pull/use may finish while the settings window is already open.
@@ -324,39 +283,8 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           sync.unref()
           lifetime.signal.addEventListener('abort',()=>clearInterval(sync),{once:true})
         }
-        if(Personal){
-          personal=new Personal(dir,write,()=>queue.jobs)
-          personal.drawInk=plan=>write({inkPlan:plan})
-          personal.interrupt=async()=>{
-            for(const queued of queue.jobs.filter(j=>j.state==='queued' && personal.pending.has(j.id)))queue.command({op:'cancel',id:queued.id})
-            const current=queue.jobs.find(j=>j.state==='running' && personal.pending.has(j.id))
-            if(current){
-              queue.command({op:'cancel',id:current.id})
-              await queue.idle
-            }
-          }
-          personal.desktop=(goal,cmd,input)=>{
-            if(blocked())return {error:'系统输入已禁用'}
-            if(queue.held)return {error:'任务队列已暂停，请在任务看板继续'}
-            if(queue.active && !queue.jobs.some(j=>j.state==='running' && personal.pending.has(j.id)))return {error:'桌面正在执行其他任务'}
-            const lesson=lessonPlan(goal)
-            const mode=annotationIntent(goal)?'guide':searchTask(goal)?'control':lesson?(lesson.demo?'control':'guide'):
-              /^(?:请|帮我)?(?:读一下屏幕|看看屏幕)/u.test(goal)?'read':'control'
-            const modelID=workspace?.vision??model
-            if(!formPlan(goal)&&!searchTask(goal)&&!personalPlan({goal,mode})&&!ready(modelID))return {error:'请在模型页准备本机视觉模型'}
-            // A chat model selection does not authorize sending screen data to it.
-            const id=queue.add({goal,mode,model:modelID,kind:'conversation',sessionId:personal.sessionId})
-            Object.defineProperty(queue.jobs.find(j=>j.id===id),'planMemory',{value:plans,configurable:true})
-            // Keep contextual references in RAM, out of run storage and UI snapshots.
-            if(input)Object.defineProperty(queue.jobs.find(j=>j.id===id),'context',{value:{
-              history:input.history.slice(-6), preferences:input.preferences, skills:input.skills
-            },configurable:true})
-            return {id}
-          }
-        }
-        if(workspace)void workspace.init(personal,queue,refresh)
         started.resolve('opened')
-        if(!demo&&!Personal){
+        if(!demo){
           const {task,installed}=await import('./scheduler/client.mjs')
           if(installed())void task('list').then(({tasks})=>write({deferred:tasks})).catch(()=>{})
         }
@@ -397,8 +325,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
             message=result.message
             if(result.ok) {
               refresh()
-              if(workspace)workspace.publish()
-              else publishModels()
+              publishModels()
             }
           }
         } catch { message='未能更新 Ollama 商店，继续使用上次可用的列表。' }
@@ -407,35 +334,15 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         const {task,installed}=await import('./scheduler/client.mjs')
         if(installed())await task('wake')
       } else if(command.op==='background'&&!demo){
-        if(personal)await personal.background.control(command.command,command.spec)
-        else {
-          const {task}=await import('./scheduler/client.mjs')
-          if(!['list','pause','resume','cancel','check'].includes(command.command))throw Error('不支持的后台操作')
-          if(command.command!=='list')await task(command.command,command.spec)
-          write({deferred:(await task('list')).tasks})
-        }
+        const {task}=await import('./scheduler/client.mjs')
+        if(!['list','pause','resume','cancel','check'].includes(command.command))throw Error('不支持的后台操作')
+        if(command.command!=='list')await task(command.command,command.spec)
+        write({deferred:(await task('list')).tasks})
       } else if(command.op==='panel'){
-        if(command.action==='preferences'){
-          preferences=command.panel
-          if(liveBridge) liveBridge.preferences=preferences
-          liveBridge?.panel(preferences.recording?'recording':'muted')
-        } else if(command.id===panelJob && ['show','pause','resume','hide','answer'].includes(command.action)){
-          liveBridge?.panel(command.action,command.note)
-        }
-      } else if(personal && command.op==='liveText'){
-        if(!liveBridge?.liveText(command.text))refresh('请在实时协作开始或继续后再发送')
-      } else if(personal && command.op==='interruptChat'){
-        await personal.handle({op:'stopChat'})
-        await personal.interrupt()
-      } else if(personal?.sessionCommand && command.op.startsWith('session')) {
-        await personal.sessionCommand(command)
-      } else if(workspace && /^(skill|plugin|model|environment|ask)/.test(command.op) && (await workspace.handle(command))!==false) {
-        return
-      } else if(personal && ['ask','clearChat','remember','forget','editMemory','stopChat'].includes(command.op)) {
-        await personal.handle({...command,model})
-      } else if(!workspace && !demo && command.op==='modelStop') {
+        panel.control(command)
+      } else if(!demo && command.op==='modelStop') {
         download?.abort()
-      } else if(!workspace && !demo && ['modelInstall','modelVerify','prepare'].includes(command.op)) {
+      } else if(!demo && ['modelInstall','modelVerify','prepare'].includes(command.op)) {
         if(preparing)return
         const id=command.id||model
         preparing=true
@@ -449,40 +356,17 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         } catch(e) { message=download.signal.aborted?'下载或校验已停止':'未完成 · '+e.message.slice(0,160) }
         finally { preparing=false;download=null;refresh();publishModels('',message) }
       } else if (command.op === 'select' && !preparing && !demo) {
-        if(!ready(command.id) || (!workspace && !catalog.some(m=>m.id===command.id)))throw Error('Unsupported model')
+        if(!ready(command.id) || !catalog.some(m=>m.id===command.id))throw Error('Unsupported model')
         model = selectModel(command.id,settings)
-        if(!workspace)publishModels()
+        publishModels()
         refresh()
-      } else if(workspace && command.op==='prepare'){
-        await workspace.handle({op:'modelInstall',id:model})
       } else if (queue && !demo) {
-        if (command.op==='duplex' && Personal && workspace && !blocked()) {
-          if (!ready(workspace.vision)) return refresh('请先准备本地视觉模型')
-          if (queue.active || queue.held) return refresh('请先结束当前任务并解除队列暂停')
-          const id=queue.startLive(workspace.vision,personal.sessionId)
-          const live=queue.jobs.find(j=>j.id===id)
-          Object.defineProperties(live,{
-            planMemory:{value:plans,configurable:true},
-            recall:{value:text=>({preferences:personal.lookup(text,'个人',false).slice(0,3).map(m=>m.text.slice(0,520))}),configurable:true}
-          })
-          if (command.evidence === true)
-            Object.defineProperty(queue.jobs.find(j=>j.id===id),'evidence',{value:true,configurable:true})
-          if (typeof command.voiceDraft==='string'){
-            const job=queue.jobs.find(j=>j.id===id)
-            Object.defineProperties(job,{
-              voiceDraft:{value:command.voiceDraft,configurable:true},
-              voiceRun:{value:command.voiceRun===true,configurable:true},
-              page:{value:command.page,configurable:true}
-            })
-          }
-          return
-        }
-        if (!Personal && ['floatTask','voiceTask'].includes(command.op)) {
+        if (['floatTask','voiceTask'].includes(command.op)) {
           const busy = queue.active || queue.held
           if(busy && command.op==='floatTask')return refresh('请先结束当前任务并解除队列暂停')
           const job = localSubmission(command)
           if(job.mode==='control' && blocked())return refresh('DSH 已禁止系统输入')
-          const submitted = !busy && !job.remote && preferences?.review === false
+          const submitted = !busy && !job.remote && panel.preferences?.review === false
           if(!job.remote && !direct(job) && !(submitted && personalPlan(job)) && !ready(model))
             return refresh('请先下载本地模型')
           const id = queue.add({...job,model})
@@ -490,9 +374,8 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           return
         }
         if (command.op === 'add') {
-          const vision=workspace?.vision??model
+          const vision=model
           if (!direct(command) && !(command.mode==='control' && formPlan(command.goal)) && !command.remote && !ready(vision)) return refresh('请先下载本地模型')
-          if(Personal){command.kind='conversation'; command.sessionId=personal.sessionId}
           command.model = vision
         }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')

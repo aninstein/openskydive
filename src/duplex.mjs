@@ -1,4 +1,4 @@
-import { planTasks, executePlan, PlanMemory, verified } from './workflow.mjs'
+import { planTasks, executePlan, verified } from './workflow.mjs'
 import { learnPlan } from './learning.mjs'
 import { liveGame } from './live-game.mjs'
 import {runSearch} from './web-task.mjs'
@@ -141,7 +141,7 @@ export async function runDuplex(api,bridge,send,job,signal,progress,trace) {
   let displayPending=false
   const vision=new Perception(api,job.model,signal,()=>{displayPending=true;wake()})
   const turns=new SpeechTurns()
-  const memory=job.planMemory??new PlanMemory()
+  const memory=job.planMemory
   let active, queued, complete, stopped, lastResult, count=0, earlyStatus
   const wake=()=>complete?.()
   const finish=status=>{stopped=status;active?.abort();wake()}

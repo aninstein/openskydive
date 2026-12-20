@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p bin
-bash scripts/build-embed.sh
 bash scripts/build-audio.sh
 build=$(mktemp -d ./bin/build.XXXXXXXX)
 trap 'rm -rf "$build"' EXIT
