@@ -47,9 +47,13 @@ final class Service {
     private let display = Display(CGMainDisplayID())
     private var live: LiveScreen?
     private var feedStartup: Task<Void,Error>?
+#if DESKTOP_HELPER
     private var conversation: LiveConversation?
     private var liveMotion: MotionSession?
     private var motionEpoch: Int?
+#else
+    private let conversation: Never? = nil
+#endif
     private var lastObservation = -Double.infinity
     private var liveEnabled = false
     private var videoEnabled = false
@@ -82,7 +86,9 @@ final class Service {
                     if req.op=="panel" {
                         self.bar?.receive(req.mode ?? "",note:req.note)
                     } else if req.op=="liveText" {
+#if DESKTOP_HELPER
                         self.conversation?.typed(req.goal ?? "")
+#endif
                     } else {
                         guard !self.handlingRequest else { throw Failure("上一项操作尚未结束") }
                         self.handlingRequest = true
@@ -263,7 +269,9 @@ final class Service {
                     guard let self, let feed, self.live === feed, self.frame != nil,
                           let base = self.observedRevision, seq > base, !self.obsolete else { return }
                     self.obsolete = true
+#if DESKTOP_HELPER
                     self.conversation?.stopPlayback()
+#endif
                     if self.bar?.teaching == nil { reply(["event":"sceneChanged"]) }
                 }
             }
@@ -275,6 +283,7 @@ final class Service {
         }
     }
 
+#if DESKTOP_HELPER
     private func startConversation(_ request: Request) async throws -> JSON {
         guard request.submitted==true, request.mode=="control", request.local==true,
               request.remote==nil, request.realtime==true, request.image==true,
@@ -318,6 +327,7 @@ final class Service {
         catch { return ["status":"voice-unavailable"] }
         return ["status":"listening"]
     }
+#endif
 
     private func takeImage() async throws -> (CGImage, LiveScreen.Frame?) {
         if liveEnabled {
@@ -377,7 +387,9 @@ final class Service {
     }
 
     private func verify() throws {
+#if DESKTOP_HELPER
         try conversation?.check(bar?.commandEpoch)
+#endif
         try requireDesktop()
         guard display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id),
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
@@ -399,7 +411,9 @@ final class Service {
         if delay > 0 { try await Task.sleep(for:.seconds(delay)) }
         try await panel.waitUntilResumed()
         lastObservation = ProcessInfo.processInfo.systemUptime
+#if DESKTOP_HELPER
         try conversation?.check(request.epoch)
+#endif
         try requireDesktop()
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
@@ -471,7 +485,9 @@ final class Service {
         if panel.paused || generation != panel.generation {
             return try await observe(request, panel)
         }
+#if DESKTOP_HELPER
         try conversation?.check(request.epoch)
+#endif
         try requireDesktop()
         if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
         if let win {
@@ -508,10 +524,12 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+#if DESKTOP_HELPER
         if request.op == "gamePage", request.submitted == true, Bundle.main.bundleIdentifier == desktopBundle {
             try requireDesktop()
             return ["url": try currentPublicPage()]
         }
+#endif
         if request.op == "webStart" {
             guard let origin=request.goal, let url=URL(string:origin), let scheme=url.scheme,
                   ["https","http"].contains(scheme), url.host != nil, url.user == nil,
@@ -538,6 +556,7 @@ final class Service {
             panel.show(note)
             return ["status":"ready","speed":panel.delay<60 ? 0.5 : panel.delay>160 ? 1.35 : 1.0]
         }
+#if DESKTOP_HELPER
         if request.op=="duplex" { return try await startConversation(request) }
         if let session=conversation, let panel=bar {
             if request.op == "liveMotionEnd", request.epoch == motionEpoch {
@@ -606,6 +625,7 @@ final class Service {
             default: throw Failure("无效的实时请求")
             }
         }
+#endif
         if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
             return try await PrivacyAccess.handle(request)
         }
@@ -778,7 +798,9 @@ final class Service {
                     for _ in 0..<24 {
                         try await Task.sleep(for:.milliseconds(100))
                         if panel.paused || panel.feedback != nil {break}
+#if DESKTOP_HELPER
                         try conversation?.check(request.epoch)
+#endif
                     }
                 } else if conversation == nil { try await Task.sleep(for: .milliseconds(3200)) }
             }
@@ -826,10 +848,12 @@ struct OpenSkydive {
             return
         }
         app.setActivationPolicy(.accessory)
+#if DESKTOP_HELPER
         if Bundle.main.bundleIdentifier == desktopBundle && !CommandLine.arguments.contains("--service") && !CommandLine.arguments.contains("--motion") {
             do { try launchDesktop() } catch { NSAlert(error:error).runModal(); exit(1) }
             return
         }
+#endif
         if CommandLine.arguments.contains("--assistant") {
             importPreferences()
             let assistant = AssistantHost()

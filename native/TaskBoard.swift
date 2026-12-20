@@ -1,22 +1,5 @@
 import SwiftUI
 
-struct TraceEvent: Decodable, Identifiable {
-  let seq, step: Int
-  let title, phase, detail: String
-  let at: Double
-  let end: Double?
-  var id: Int { seq }
-  var tint: Color {
-    switch phase {
-    case "act", "start": return .cyan
-    case "plan": return Color(red: 0.74, green: 0.65, blue: 1)
-    case "verify", "done": return lime
-    case "repair", "interrupted", "review": return .orange
-    default: return faded
-    }
-  }
-}
-
 private enum Lane: Int, CaseIterable {
   case queued, running, review, done
   var name: String { ["待执行", "执行中", "待处理", "已完成"][rawValue] }
@@ -160,7 +143,7 @@ private struct TraceSheet: View {
         Text(job.goal).font(.system(size: 16, weight: .medium)).lineLimit(2).help(job.goal)
         HStack {
           Text("#" + job.root.prefix(8)).monospaced()
-          Text(job.execution?.account ?? job.remote?.model ?? job.model)
+          Text((model.extra?.perform("taskTitle", ["id":job.id]) as? String) ?? job.remote?.model ?? job.model)
           Text(job.modeName)
           Text("\(job.completed) 步")
           Spacer()
@@ -188,15 +171,8 @@ private struct TraceSheet: View {
                 LazyVStack(spacing: 0) {
                   ForEach(job.trace ?? []) { event in
                     HStack {
-                      if model.agentAvailable && event.phase == "act" {
-                        Toggle(
-                          "",
-                          isOn: Binding(
-                            get: { steps.contains(event.seq) },
-                            set: { v in
-                              if v { steps.insert(event.seq) } else { steps.remove(event.seq) }
-                            })
-                        ).labelsHidden().help("沉淀所选步骤")
+                      if event.phase == "act" {
+                        model.widget("step", ["number":event.seq, "selection":$steps])
                       }
                       eventRow(event, job: job, now: now)
                     }.id(event.id)
@@ -209,15 +185,7 @@ private struct TraceSheet: View {
             }
           }
         }
-        if let e = job.execution {
-          Text(
-            [e.name, e.engine ?? "", e.skill ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-          ).foregroundStyle(faded)
-        }
-        if let id = job.instance {
-          Text("实例 " + id + (job.released == true ? " · 已回收" : " · 请核对回收状态")).textSelection(
-            .enabled)
-        }
+        model.widget("taskDetail", ["id":job.id])
         if let answer = job.answer {
           ScrollView { Text(answer).textSelection(.enabled) }.frame(maxHeight: 126)
         }
@@ -231,35 +199,14 @@ private struct TraceSheet: View {
               selected = nil
               model.emit("remove", id: job.id)
             }
-            if model.agentAvailable && job.duplex != true {
-              Button("沉淀技能") {
-                selected = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                  reply(["op": "skillDraft", "id": job.id, "range": Array(steps)])
-                }
-              }
-              Button("保存经验") {
-                selected = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                  model.note = Note(
-                    text: job.goal + " · " + (job.trace?.last?.detail ?? job.detail),
-                    scope: model.scope, kind: "经验", source: job.id)
-                }
-              }
+            if job.duplex != true {
+              model.widget("task", ["id": job.id, "steps":Array(steps), "selection":$selected])
             }
-            if job.execution == nil && job.duplex != true {
+            if job.duplex != true && model.extra?.perform("customRetry", ["id":job.id]) as? Bool != true {
               Button("重新执行") {
                 selected = nil
                 model.emit("retry", id: job.id)
                 if !model.data.held && model.running == nil { model.hide() }
-              }
-            } else if job.execution != nil {
-              Button((job.failedHosts ?? []).isEmpty ? "重新授权" : "重试失败目标") {
-                selected = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                  model.sites.rerun(job)
-                  if model.sites.selected == nil { model.section = "env" }
-                }
               }
             }
           }

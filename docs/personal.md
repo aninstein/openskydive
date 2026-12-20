@@ -95,4 +95,4 @@ SSH 密码保存在系统钥匙串。Kerberos 使用系统票据，按 kinit 打
 - [nanobot 的执行循环](https://github.com/HKUDS/nanobot/blob/main/nanobot/agent/loop.py)和[工具加载](https://github.com/HKUDS/nanobot/blob/main/nanobot/agent/tools/loader.py)展示了如何让多种入口共用工具。
 - [CowAgent 的桌面工具](https://github.com/zhayujie/CowAgent/blob/master/agent/tools/computer/computer_tool.py)将打开应用、读取控件、截图、操作与检查结果串起来。[聊天渠道](https://github.com/zhayujie/CowAgent/blob/master/channel/channel_factory.py)另行接入。
 - 还参考了 [OpenClaw](https://github.com/openclaw/openclaw) 的 Mac 交互、[Hermes Agent](https://hermesagent.com/docs/user-guide/features/memory) 的持久记忆和 [DeerFlow](https://github.com/bytedance/deer-flow) 的工具分工。上述框架均非运行依赖。
-- 本项目的 [SwiftUI 界面](../native/Personal.swift)、[语音](../native/PersonalVoice.swift)、[模型与记忆](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs)、[桌面执行](../src/local.mjs)通过本机进程管道协作。模型只能从预设工具中选择，对话工具没有任意命令执行接口。
+- 本项目的 [SwiftUI 界面](https://github.com/aninstein/openskydive-desktop/blob/main/native/Personal.swift)、[语音](../native/SpeechOutput.swift)、[模型与记忆](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs)、[桌面执行](../src/local.mjs)通过本机进程管道协作。模型只能从预设工具中选择，对话工具没有任意命令执行接口。

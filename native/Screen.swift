@@ -2,12 +2,6 @@ import AppKit
 import ScreenCaptureKit
 import Vision
 
-typealias JSON = [String: Any]
-struct Failure: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-}
-
 struct Display {
     let id: CGDirectDisplayID
     let bounds: CGRect

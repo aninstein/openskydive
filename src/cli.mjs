@@ -197,7 +197,7 @@ openskydive bench [review.json] | schema`)
 }
 async function openUI(entry) {
   const acknowledge=()=>{
-    if (entry==='desktop' && process.connected) process.send({sharedUI:1})
+    if (entry==='desktop' && process.connected) process.send({sharedUI:2})
   }
   if(await focusAssistant(entry))return acknowledge()
   const app=launchAssistant({entry})

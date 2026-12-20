@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import AVFoundation
 import Speech
@@ -88,4 +89,62 @@ extension PrivacyAccess {
             NSWorkspace.shared.open(url)
         }
     }
+}
+
+struct PermissionSettings: View {
+  @Environment(\.dismiss) private var dismiss
+  @State private var states: [String: String] = [:]
+  private let names = [
+    "accessibility": "辅助功能", "screen": "屏幕录制", "microphone": "麦克风", "speech": "语音识别",
+  ]
+  private func check() {
+    states = Dictionary(
+      uniqueKeysWithValues: PrivacyAccess.allCases.map { ($0.rawValue, $0.state) })
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      HStack {
+        Text("权限检查").font(.title2.bold())
+        Spacer()
+        Button("刷新", action: check)
+        Button("完成") { dismiss() }
+      }
+      Text(SpeechSource.localAnalyzer
+        ? "听写只需麦克风。读屏需要屏幕录制，控制鼠标键盘需要辅助功能。"
+        : "本机听写需要麦克风和语音识别，云端听写仅需麦克风。读屏用屏幕录制，控制鼠标键盘还需要辅助功能。")
+        .fixedSize(horizontal: false, vertical: true)
+      ForEach(PrivacyAccess.allCases, id: \.rawValue) { access in
+        HStack {
+          Text(names[access.rawValue] ?? access.rawValue)
+          Spacer()
+          if access == .speech && SpeechSource.localAnalyzer {
+            Label("本机听写无需单独授权",systemImage:"checkmark.circle").foregroundStyle(.secondary)
+          } else if states[access.rawValue] == "allowed" {
+            Label("已允许", systemImage: "checkmark.circle").foregroundStyle(.green)
+          } else {
+            Button("请求授权") {
+              Task {
+                await access.prompt()
+                check()
+              }
+            }
+          }
+          if access != .speech || !SpeechSource.localAnalyzer {
+            Button("系统设置 ↗") {
+              access.openSettings()
+            }
+          }
+        }
+      }
+      if states["screen"]=="missing" || states["accessibility"]=="missing" {
+        Text("请先点请求授权。如需手动添加，点下方路径，在访达中将选中的应用拖到对应权限列表。无需搜索脚本文件。")
+          .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Button(Bundle.main.bundlePath){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
+          .buttonStyle(.link).lineLimit(2)
+      }
+    }.padding(26).frame(width: 500).onAppear(perform: check)
+      .onReceive(
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+      ) { _ in check() }
+  }
 }

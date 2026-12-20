@@ -1,8 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {setImmediate as tick} from 'node:timers/promises'
 import {inkIntent,planInk,longest} from '../src/ink.mjs'
-import {runDuplex} from '../src/duplex.mjs'
 
 const goal='请在屏幕上用动画讲解最长递增子序列，给代码划线'
 const answer=JSON.stringify({speech:['初始长度是一。','前面必须更小。','不正确的转移','答案是八。'],script:'openApp()'})
@@ -30,23 +28,4 @@ test('chart payloads require matching finite data and labels',async()=>{
   const prepare=fields=>planInk('请在桌面画饼图，甲60，乙20，丙20',async()=>JSON.stringify({...good,...fields}))
   assert.deepEqual(await prepare({}),{kind:'pie',...good})
   for(const data of [[1,2],[-1,2,3],[1,2,null],[1,2,1e20]])await assert.rejects(prepare({data}))
-})
-
-test('only final live speech generates a board for the current epoch',async()=>{
-  const bridge={},requests=[]
-  const send=async r=>{requests.push(r);return {status:'listening'}}
-  const run=runDuplex(async()=>Response.json({message:{content:answer}}),bridge,send,
-    {duplex:true,model:'local',limit:10},AbortSignal.timeout(4000),()=>{},()=>{})
-  await tick()
-  const speech={epoch:5,event:'speech',text:goal}
-  bridge.onLive(speech)
-  await tick()
-  assert.equal(requests.length,1)
-  bridge.onLive({...speech,final:true})
-  await tick()
-  bridge.onLive({event:'end'})
-  await run
-  assert.equal(requests.filter(r=>r.op==='liveInk').length,1)
-  assert.equal(requests.at(-1).epoch,5)
-  assert.equal(requests.at(-1).inkPlan.kind,'lis')
 })

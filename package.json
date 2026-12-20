@@ -1,6 +1,6 @@
 {
   "name": "openskydive",
-  "openskydiveUI": 1,
+  "openskydiveUI": 2,
   "version": "1.1.0",
   "description": "OpenSkydive · macOS desktop control for CLI and MCP agents with local vision models and a native control panel",
   "type": "module",

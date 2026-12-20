@@ -28,7 +28,7 @@
 | 聊天 | [Personal](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs) 以模型服务指纹和 scope 区分，取最近 8 条消息，每条最多 400 字符。UI 取全局最近 60 条。显式记忆有 SQLite、FTS、置顶、过期和云端过滤。本机自动选一个 Skill，正文最多 2200 字符 | scope 不能区分同项目下的两个对话。看得到历史、记忆或“已引用”也不能证明执行用了它 |
 | 路由 | [runAgent](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs) 最多两轮，计算或查任务后只允许回答。明确桌面请求直接跳过聊天模型。模型决定用桌面时也只传用户原话，防止模型改写授权 | 不能完成“查知识 → 操作 → 看回执 → 补查 → 修正”的循环。需要独立传递已解析的业务参数，同时保留原授权 |
 | 桌面 | [入队](../src/assistant.mjs#L134) 只给 goal、mode、model、kind。[任务队列](../src/tasks.mjs#L51) 未绑定业务会话。[视觉调用](../src/local.mjs#L19) 使用当前画面、任务内最近动作、纠正及部分近期观察 | 能连续操作单个目标，下一条指令里的“那笔”“还是刚才的条件”失去指代对象。增加步数和聊天窗口长度都修不到交接点 |
-| 语音和回执 | [实时输入](../src/duplex.mjs#L187) 以分句目标驱动执行。短时画面描述只服务感知。[desktopUpdate](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs) 通过内存 Map 配对一条聊天回执。[trace](../src/trace.mjs) 已有观察、动作、修复和验证事件 | 需要把同一会话的文本、语音、任务、工具结果关联起来。重启可找回任务记录，原内存关联已丢失 |
+| 语音和回执 | [实时输入](https://github.com/aninstein/openskydive-desktop/blob/main/agent/duplex.mjs#L187) 以分句目标驱动执行。短时画面描述只服务感知。[desktopUpdate](https://github.com/aninstein/openskydive-desktop/blob/main/agent/personal.mjs) 通过内存 Map 配对一条聊天回执。[trace](../src/trace.mjs) 已有观察、动作、修复和验证事件 | 需要把同一会话的文本、语音、任务、工具结果关联起来。重启可找回任务记录，原内存关联已丢失 |
 | 插件 | [协同授权](../src/cooperate.mjs) 绑定本轮、精确消息、接收模型和一次领取，5 分钟失效。[assist](../src/embedded.mjs#L32) 使用面板预先确定的子任务。[flow](../src/flow.mjs#L57) 虽用当前路由和 sessionId，只构造目标与画面的单次模型输入 | 这是现有接入选择。DSH 主会话已经可以走 [start → observe → act](../src/index.mjs#L117)，逐步按已有知识做决定。要重新评估的是频繁回传屏幕、授权与延迟 |
 | 兼容层 | [当前运行时](https://github.com/aninstein/openskydive-desktop/blob/main/agent/runtimes.mjs) 以隔离 HOME、DSH_HOME 和 cwd 启动 web profile。原生对话调用的仍是 Personal | 能安装插件、能打开市场、原生会话能调用插件，需要分别验收 |
 

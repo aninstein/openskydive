@@ -167,9 +167,7 @@ final class Controls: NSObject, NSWindowDelegate {
     var onResume: ((String) -> Void)?
     var onEnd: (() -> Void)?
     var onHome: (() -> Void)?
-    var agentAvailable = false
-    var onAgentChoice: ((Bool) -> Void)?
-    var onLiveStart: (() -> Void)?
+    var extraMenu: ((NSMenu,Bool)->Void)?
     var onPreferences: ((PanelPreferences) -> Void)?
     var pauseChanged: ((Bool) -> Void)?
     var onMicrophone: (() -> Void)?
@@ -460,6 +458,7 @@ final class Controls: NSObject, NSWindowDelegate {
         focusDraft()
     }
 
+    #if DESKTOP_HELPER
     func configureLive() {
         setRecording(true)
         title("实时协作")
@@ -467,16 +466,19 @@ final class Controls: NSObject, NSWindowDelegate {
         announce.toolTip = "用系统声音朗读看屏答案和执行结果，建议佩戴耳机"
         resize()
     }
+    #endif
 
     func cancelPreview() {
         if previewing { previewing = false; resolve(.confirmation) }
     }
 
+    #if DESKTOP_HELPER
     func pauseLive() {
         guard !paused else {return}
         cancelPreview()
         pauseForCorrection()
     }
+    #endif
 
     private func icon(_ button:NSButton,_ name:String,_ label:String,_ tint:NSColor = .labelColor) {
         let symbol = NSImage(systemSymbolName:name,accessibilityDescription:label)
@@ -857,13 +859,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private func moreMenu() -> NSMenu {
         let menu = NSMenu()
         if home && !homeBusy && pending == nil {
-            if agentAvailable && !recording && submitting == nil {
-                let choices = NSMenu()
-                let agent = sharedDefaults.bool(forKey:"float.agent")
-                add(choices,"直接执行",#selector(changeAgent(_:)),checked:!agent)
-                add(choices,"个人助理",#selector(changeAgent(_:)),checked:agent,tag:1)
-                menu.addItem(withTitle:"新指令交给",action:nil,keyEquivalent:"").submenu = choices
-            }
+            if !recording && submitting == nil { extraMenu?(menu,true) }
             let board = add(menu,linkedToBoard ? "关闭画板" : "打开屏幕画板",#selector(toggleBoard))
             board.image = NSImage(systemSymbolName:"pencil.and.scribble",accessibilityDescription:nil)
         }
@@ -884,20 +880,18 @@ final class Controls: NSObject, NSWindowDelegate {
         if !recent.isEmpty && pending == nil { add(menu,"最近指令",#selector(recall)) }
         add(menu,ball ? "打开输入栏" : "收为悬浮球",#selector(toggleBall))
         if !homeBusy && !recording && submitting == nil {
-            if onLiveStart != nil { add(menu,"实时协作 · 持续看屏",#selector(beginConversation)) }
+            extraMenu?(menu,false)
         }
         if onHome != nil { add(menu,"打开主窗口",#selector(openHome)) }
         menu.addItem(.separator())
         add(menu,"关闭悬浮窗",#selector(closeFloat))
         return menu
     }
-    @objc private func changeAgent(_ sender:NSMenuItem) { onAgentChoice?(sender.tag == 1) }
     @objc private func recall() {
         if ball { toggleBall() }
         composer.value = recent
         focusDraft()
     }
-    @objc private func beginConversation() { onLiveStart?() }
     @objc private func showMore() {
         moreMenu().popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)
     }

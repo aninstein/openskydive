@@ -2,73 +2,6 @@ import Combine
 import Darwin
 import SwiftUI
 
-let lime = Color(red: 0.19, green: 0.40, blue: 0.92)
-let page = Color(nsColor: .textBackgroundColor)
-let rail = Color(
-  nsColor: NSColor(name: nil) { a in
-    a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      ? NSColor(white: 0.15, alpha: 1) : NSColor(srgbRed: 0.965, green: 0.97, blue: 0.98, alpha: 1)
-  })
-let faded = Color.secondary
-let rule = Color.primary.opacity(0.10)
-
-struct Job: Identifiable, Decodable {
-  let id, goal, model, kind, mode, until, state, result: String
-  let answer, traceId, retryOf: String?
-  let duplex: Bool?
-  struct Execution: Decodable {
-    let name, account, action, profile: String
-    let engine, skill: String?
-  }
-  let execution: Execution?
-  let instance: String?
-  let failedHosts: [String]?
-  let released: Bool?
-  let trace: [TraceEvent]?
-  let started, ended: Double?
-  let remote: OnlineReference?
-  let limit, completed: Int
-  let created: Double
-  var active: Bool { state == "running" || state == "queued" }
-  var label: String {
-    [
-      "running": "执行中", "queued": "等待中", "done": "已完成", "review": "待核对",
-      "cancelled": "已取消", "interrupted": "已中断",
-    ][state] ?? state
-  }
-  var detail: String {
-    if result.hasPrefix("API ") { return result }
-    if result == "online-failed" { return "检查在线配置或模型回复" }
-    return [
-      "marked": "已标注", "matched": "已匹配回执", "model-reports-done": "模型报告完成",
-      "live-ended": "实时协作已结束", "voice-unavailable": "请检查本机普通话听写和语音权限",
-      "need-access": "请检查辅助功能和屏幕录制",
-      "repeat-blocked": "拦截重复操作",
-      "timeout": "已超时", "step-limit": "达到步数上限", "blocked": "模型停止", "no-screen": "无法读取屏幕",
-      "restarted": "上次会话未完成", "unverified": "未找到回执", "interrupted": "请核对现场",
-      "stopped-or-failed": "执行中止",
-    ][result] ?? ""
-  }
-}
-struct ModelChoice: Identifiable, Decodable {
-  let id, name, size: String
-  let vision: Bool?
-  let bench, repo, path, backend: String?
-  let weightsOnly: Bool?
-  let ready: Bool
-}
-struct Snapshot: Decodable {
-  var models: [ModelChoice] = []
-  var model = ""
-  var selected: ModelChoice? { models.first { $0.id == model } }
-  var jobs: [Job] = []
-  var held = false
-  var ready = false
-  var preparing = false
-  var blocked = false
-  var error = ""
-}
-
 @MainActor
 final class AssistantModel: ObservableObject {
   @Published var data = Snapshot()
@@ -80,190 +13,31 @@ final class AssistantModel: ObservableObject {
   @Published var catalogMessage = ""
   var catalogBusy: Bool { !library.busy.isEmpty || !catalogProgress.isEmpty }
 
-  @Published var draft: Draft?
-  @Published var note: Note?
-  @Published var skill = ""
-  @Published var scope = "个人"
-  @Published var used: [String] = []
   @Published var compact = false
   @Published var fullScreen = false
   var toggleFullScreen: () -> Void = {}
-  @Published var sites = Accounts()
-  @Published var target: Account?
-  var operation: String? {
-    if question.range(of: "沉淀|保存|生成|提炼|固化|删除|清理|修改|写入|重启", options: .regularExpression) != nil {
-      return nil
-    }
-    let check = [
-      ("磁盘|存储空间|硬盘|disk", "disk"), ("内存|memory", "memory"), ("系统版本|系统信息", "system"),
-      ("系统时间", "clock"), ("当前身份", "identity"), ("运行状态|负载", "health"),
-    ]
-    if let pair = check.first(where: {
-      question.range(of: $0.0, options: [.regularExpression, .caseInsensitive]) != nil
-    }) {
-      return pair.1
-    }
-    if skill == "disk-check" { return "disk" }
-    if skill.hasPrefix("self-evolving-"), let op = skill.split(separator: "-").dropFirst(2).first,
-      ["disk", "health", "memory", "clock", "system", "identity"].contains(String(op))
-    {
-      return String(op)
-    }
-    return nil
-  }
-  @Published var agentAvailable = false
-  @Published var agentRunning = false
-  @Published var chatModel: String?
-  @Published var routeToAgent = false
-  var usesAgent: Bool { agentAvailable && routeToAgent }
+  @Published var extra: WindowExtension?
+  var activity:JSON { extra?.activity ?? [:] }
+  var listening:Bool { activity["listening"] as? Bool == true }
+  var connecting:Bool { activity["connecting"] as? Bool == true }
+  var phase:String { activity["status"] as? String ?? "" }
+  var routed:Bool { activity["routed"] as? Bool == true }
   @Published var section = "tasks" {
     didSet {
-      if section != "chat" && (listening || connecting) { autoRevealMini() }
-      if agentAvailable && ["chat","memory","skills","plugins","env","keys"].contains(section) { emit("agentOpen") }
+      if section != extra?.pages.first?.first && (listening || connecting) { autoRevealMini() }
     }
   }
-  @Published var personal = PersonalState()
-  @Published var question = ""
-  // The call belongs to the chat window, not to a model turn or desktop job.
-  let call = StreamingVoice()
-  var chatOutput: (JSON)->Void = reply
-  @Published var listening = false
-  @Published var connecting = false
-  @Published var caption = ""
-  @Published var lesson = ""
-  private var connection: Task<Void,Never>?
-  private var interrupted = false
-  private var overlap = false
-
-  func toggleCall() {
-    if connecting || listening { endCall(); return }
-    guard transcript == nil, running?.duplex != true else {return}
-    reader.stop()
-    notice = ""
-    connecting=true
-    connection = Task { [weak self] in
-      guard let self else { return }
-      defer { if !Task.isCancelled { self.connecting=false } }
-      for permission in [PrivacyAccess.microphone,.speech] {
-        await permission.prompt()
-        guard !Task.isCancelled else { return }
-        guard permission.state=="allowed" else {
-          self.notice = "语音对话需要麦克风和语音识别权限"
-          self.permissions = true
-          return
-        }
-      }
-      do {
-        try self.call.start()
-        self.listening = true
-      } catch { self.notice=error.localizedDescription }
-    }
-  }
-
-  func endCall() {
-    if listening {ScreenInk.shared.close()}
-    connection?.cancel()
-    connection=nil
-    connecting=false
-    call.stop()
-    caption=""
-    listening=false
-    reader.stop()
-  }
-
-  func receiveWords(_ text:String, final:Bool) {
-    guard listening else {return}
-    let phrase=text.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
-    guard !phrase.isEmpty else {return}
-    if ["结束通话","挂断电话","结束语音","停止监听","关闭麦克风","结束协作"].contains(phrase) {
-      endCall()
-      return
-    }
-    if overlap {
-      caption = final ? "" : "已打断朗读，请再说一次"
-      return
-    }
-    if phrase.range(of:"^[嗯呃额啊唔哦]+$",options:.regularExpression) != nil {
-      if final { caption="" }
-      return
-    }
-    caption=final ? "" : text
-    let stop=["停","停一下","停止","停止当前任务","取消","等一下","别动","别说了","算了"].contains(phrase)
-    let correction = ["不对","改成","改为","换成","说错了","停一下","等一下","别动"].contains { phrase.hasPrefix($0) }
-    if !interrupted && (stop || correction) {
-      interrupted=true
-      chatOutput(["op":"interruptChat"])
-    }
-    guard final, !stop else {return}
-    guard text.utf16.count<=1500 else {notice="这句话过长，请分段重说";return}
-    // Preserve any unfinished keyboard draft. Continuous speech stays local.
-    if panelQuestion && !correction { panelAction("answer",note:text); return }
-    sendChat(text, spoken:true)
-  }
-
-  func sendChat(_ text:String, spoken:Bool) {
-    ScreenInk.shared.interrupt()
-    reader.stop()
-    var payload:JSON=["op":"ask","text":text,"skill":skill,"scope":scope,"spoken":spoken]
-    if let session = personal.sessions {payload["sessionId"]=session.current}
-    if let online, !spoken {payload["remote"]=online.fields}
-    personal.status="正在思考"
-    notice=""
-    chatOutput(payload)
-  }
-
+  var output:(JSON)->Void = reply
+  let stream = StreamingVoice()
+  var pendingPermission:Task<Void,Never>?
   @Published var speechSettings = false
   @Published var permissions = false
   let reader = Reader()
   var voiceHint: String {
     SpeechSource.input != .system ? SpeechSource.input.title + " · 点停止上传" : "本机听写 · 停顿提交"
   }
-  var canAsk: Bool {
-    transcript == nil
-      && question.utf16.count <= 1500
-      && !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-  }
-  func ask() {
-    guard canAsk else { return }
-    reader.stop()
-    if panelQuestion {
-      panelAction("answer",note:question)
-      question=""
-      return
-    }
-    if running?.duplex==true {
-      reply(["op":"liveText","text":question])
-      question=""
-      return
-    }
-    if let target,
-      question.range(
-        of: "(?:沉淀|保存|生成|提炼|固化).{0,10}(?:技能|skills?)",
-        options: [.regularExpression, .caseInsensitive]) == nil
-    {
-      guard let action = operation else {
-        notice = "此环境支持磁盘、内存、系统版本、系统时间、当前身份及运行状态检查。普通对话请切回「对话」。"
-        return
-      }
-      sites.prepare(target, action: action, skill: skill)
-      return
-    }
-    sendChat(question,spoken:false)
-    question = ""
-  }
   func speak(_ text: String) {
     reader.speak(text) { [weak self] in self?.notice = $0 }
-  }
-  func accept(_ state: PersonalState) {
-    let responding = !personal.status.isEmpty
-    personal = state
-    if responding, state.status.isEmpty, let item = state.messages.last, item.role == "assistant",
-      !skipInkReceipt,
-      item.desktop == nil, transcript == nil, caption.isEmpty, UserDefaults.standard.bool(forKey: "autoSpeak")
-    {
-      speak(item.text)
-    }
-    if state.status.isEmpty {skipInkReceipt=false}
   }
   @Published var boardBackground=5
   @Published var boardElements=15
@@ -274,41 +48,10 @@ final class AssistantModel: ObservableObject {
     if let elements {boardElements=elements}
     reply(["op":"boardSettings","background":boardBackground,"elements":boardElements])
   }
-  var skipInkReceipt=false
   func showInk(_ plan:InkPlan,id:String?=nil) {
     reader.stop()
     if !["close","save"].contains(plan.kind) {hide()}
     do {try ScreenInk.shared.show(plan,id:id)} catch {notice="画板启动失败";show()}
-  }
-  func startLive() {
-    guard running == nil, !data.held, !data.blocked, transcript == nil, target == nil else { return }
-    guard library.models.contains(where: { $0.id == library.vision && $0.ready && $0.vision == true }) else {
-      notice = "请在模型页安装并选择本机视觉模型"
-      return
-    }
-    guard !connecting && !listening else { return }
-    connecting = true
-    connection = Task { [weak self] in
-      guard let self else { return }
-      defer { if !Task.isCancelled { self.connecting = false } }
-      for permission in [PrivacyAccess.microphone, .speech] where permission.state == "missing" {
-        guard !Task.isCancelled else {return}
-        await permission.prompt()
-      }
-      guard !Task.isCancelled, self.running == nil, !self.data.held, !self.data.blocked,
-            self.transcript == nil, self.target == nil, !self.listening else {return}
-      self.beginLiveIfAuthorized()
-    }
-  }
-  private func beginLiveIfAuthorized() {
-    guard PrivacyAccess.allCases.allSatisfy({ $0.state == "allowed" }) else {
-      notice = "实时协作需要下列四项权限。授权后再点「实时协作」开始。"
-      permissions = true
-      return
-    }
-    reader.stop()
-    notice = ""
-    reply(["op":"duplex"])
   }
   @Published var query = ""
   @Published var goal = ""
@@ -336,7 +79,7 @@ final class AssistantModel: ObservableObject {
     guard let job = running, !panelPaused, !panelWaiting else { return false }
     return job.duplex != true || panelJob == job.id
   }
-  var edgeGlowBusy: Bool { taskAnimating || !personal.status.isEmpty }
+  var edgeGlowBusy: Bool { taskAnimating || !phase.isEmpty }
   var panelQuestion = false
   func panelAction(_ action:String, note:String = "") {
     guard let panelJob else {return}
@@ -347,18 +90,6 @@ final class AssistantModel: ObservableObject {
   var revealCard: (FloatingCard) -> Void = { _ in }
   var dismissMini: () -> Void = {}
   init() {
-    call.onset = { [weak self] in
-      guard let self else {return}
-      self.interrupted=false
-      self.overlap=self.reader.recentlySpeaking || ScreenInk.shared.audible
-      ScreenInk.shared.interrupt()
-      self.reader.stop()
-    }
-    call.words = { [weak self] text,final in self?.receiveWords(text,final:final) }
-    call.failed = { [weak self] in
-      self?.endCall()
-      self?.notice="本机听写中断，请检查麦克风与普通话听写。"
-    }
     voice.changed = { [weak self] partial, problem in
       self?.transcript = partial
       self?.notice = problem
@@ -376,14 +107,7 @@ final class AssistantModel: ObservableObject {
     case .stop: if let job = running { emit("cancel", id: job.id) }
     case .discard: break
     case .task(let text, let length):
-      if agentAvailable && section == "chat" && length == nil {
-        section = "chat"
-        show()
-        let draft = !question.isEmpty
-        question += (draft ? " " : "") + text
-        if !draft { ask() }
-        return
-      }
+      if length == nil, extra?.perform("dictation", ["text":text]) as? Bool == true { return }
       section = "tasks"
       let draft = !goal.isEmpty || !receipt.isEmpty
       goal += (goal.isEmpty ? "" : " ") + text
@@ -403,17 +127,14 @@ final class AssistantModel: ObservableObject {
     reply(["op": op, "id": id])
   }
   func submitFloating(_ text:String) -> String? {
-    guard running == nil, personal.status.isEmpty else { return "请等当前任务结束后再发送" }
+    guard running == nil, phase.isEmpty else { return "请等当前任务结束后再发送" }
     guard transcript == nil, !connecting else { return "请先结束当前语音输入" }
-    if routeToAgent {
-      guard agentAvailable else { return "个人助理不可用，请打开 Desktop 或改为直接执行" }
-      return sendFloatingMessage(text)
-    }
+    if routed { return extra?.perform("submit", ["text":text]) as? String }
     guard !data.held else {return "请先在任务看板继续队列"}
     guard mode != "control" || !data.blocked else {return "系统输入已禁用"}
     var payload:JSON = ["op":"floatTask","mode":mode,"goal":text,"until":""]
     if let online { payload["remote"] = online.fields }
-    chatOutput(payload)
+    output(payload)
     return nil
   }
 
@@ -441,21 +162,17 @@ struct Mic: View {
   @ObservedObject var model: AssistantModel
   var body: some View {
     let active = model.transcript != nil
-    let calling = model.listening || model.connecting
     let uploading = model.voice.recordingCloud
     Button {
       model.reader.stop()
-      if model.agentAvailable && (model.section=="chat" || model.listening || model.connecting) && !active {
-        model.toggleCall()
-      } else { model.voice.toggle() }
+      if model.listening || model.connecting { _ = model.extra?.perform("stopVoice",[:]) }
+      else { model.voice.toggle() }
     } label: {
-      Image(systemName: calling ? "phone.down.fill" : uploading ? "stop.fill" : active ? "xmark" : "waveform")
+      Image(systemName: uploading ? "stop.fill" : active ? "xmark" : "waveform")
         .font(.system(size: 16, weight: .medium)).foregroundStyle(Color.white)
-        .frame(width: 34, height: 34).background(calling || active ? Color.red : lime, in: Circle())
-    }.buttonStyle(.plain).disabled(
-      model.running?.duplex == true
-    ).help(calling ? "结束语音对话" : model.agentAvailable && model.section=="chat" && !active ? "持续语音对话 · 本机听写，明确指令会操作桌面" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
-      .accessibilityLabel(calling ? "结束语音对话" : model.agentAvailable && model.section=="chat" && !active ? "开始语音对话" : uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
+        .frame(width: 34, height: 34).background(active ? Color.red : lime, in: Circle())
+    }.buttonStyle(.plain).disabled(model.running?.duplex == true)
+      .accessibilityLabel(uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
   }
 }
 
@@ -486,7 +203,7 @@ private struct Board: View {
       }
       HStack(spacing: 12) {
         Picker("模式", selection: $model.mode) {
-          if model.agentAvailable { Text("只读屏幕").tag("read") }
+          model.widget("modes")
           Text("仅指引").tag("guide")
           Text("允许操作").tag("control")
         }.labelsHidden().frame(width: 112)
@@ -511,8 +228,8 @@ private struct Board: View {
   var body: some View {
     HStack(spacing: 0) {
       SideMenu(model: model)
-      if model.section == "chat" {
-        PersonalView(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+      if model.extra?.pages.contains(where:{$0.first == model.section}) == true {
+        model.widget("page").id(model.section).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if model.section != "tasks" {
         HarnessView(model: model).id(model.section)
       } else {
@@ -553,17 +270,7 @@ private struct Board: View {
     .background { ConfigurationBackground().ignoresSafeArea() }
     .foregroundStyle(.primary).tint(configurationTint)
     .onChange(of: scheme, initial: true) { Brand.setDockIcon(scheme) }
-    .modifier(
-      AccountSheets(
-        selection: { text in
-          model.section = "chat"
-          model.target = nil
-          model.question += (model.question.isEmpty ? "" : "\n") + text
-          model.notice = "已带回所选文字，尚未发送。请先检查是否包含敏感信息。"
-        }, sites: model.sites)
-    )
-    .sheet(item: $model.draft) { EditSkill(model: model, draft: $0) }
-    .sheet(item: $model.note) { EditNote(note: $0) }
+    .background { model.widget("sheets") }
     .sheet(isPresented: $model.permissions) { PermissionSettings().configurationSheet() }
     .sheet(isPresented: $model.speechSettings) {
       CLISpeechSettings().configurationSheet()
@@ -592,7 +299,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var suppressed = UserDefaults.standard.bool(forKey:"float.closed")
   private var lastJob:String?
   private var queuedCard:FloatingCard?
-  private var awaitingReply:Int?
   private var floatingJob:String?
   private var taskAnswer:String?
   private var thread:String?
@@ -639,9 +345,32 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     status.menu = menu
   }
-  @objc private func chat() {
+  private func attach(_ root:String) {
+    do {
+      if model.extra == nil {
+        let factory = try WindowLoader.load(root)
+        model.extra = factory.init { [weak self] key,args in
+          guard let self else {return nil}
+          switch key {
+          case "pending": return self.companion.submitting
+          case "ack": self.companion.acknowledge(error:args["error"] as? String ?? ""); return nil
+          default: return self.model.service(key,args)
+          }
+        }
+      }
+      reply(["op":"windowReady"])
+    } catch {
+      reply(["op":"windowFailed"])
+      model.notice = error.localizedDescription
+      companion.notice(model.notice)
+      generalSettings()
+    }
+  }
+
+  private func openExtension() {
+    guard let page = model.extra?.pages.first?.first else { return }
     model.voice.cancel()
-    model.section = "chat"
+    model.section = page
     show()
   }
   @objc private func boardSettings() {
@@ -668,7 +397,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     updates?.cancel()
     edgeGlow.stop()
     model.voice.cancel()
-    model.endCall()
+    _ = model.extra?.perform("stopVoice",[:])
     // Closing the native process closes the worker pipe and cancels the queue.
   }
   private func publishPreferences() {
@@ -689,14 +418,15 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   private func syncMini() {
-    if thread != model.personal.sessions?.current {
+    let state = model.activity
+    let currentThread = state["thread"] as? String
+    if thread != currentThread {
       if thread != nil {
         companion.clearCard()
         queuedCard = nil
-        awaitingReply = nil
         floatingJob = nil
       }
-      thread = model.personal.sessions?.current
+      thread = currentThread
     }
     let active = model.listening || model.transcript != nil
     if recording != active {
@@ -706,36 +436,30 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     if let run = model.running { lastJob = run.id }
     guard model.panelJob == nil else { return }
-    let last = model.personal.messages.last
-    let preview = model.usesAgent && last?.role == "assistant" ? last?.text ?? "" : ""
-    let current = model.running?.goal ?? (model.personal.status.isEmpty ? nil : model.personal.messages.last(where:{$0.role=="user"})?.text)
-    let detail = [model.transcript ?? "",model.caption,model.personal.status,
+    let preview = state["preview"] as? String ?? ""
+    let current = model.running?.goal ?? (state["goal"] as? String)
+    let detail = [model.transcript ?? "",state["caption"] as? String ?? "",model.phase,
                   model.connecting ? "正在连接…" : "",active ? "正在听" : "",model.running?.label ?? ""]
                   .first(where:{!$0.isEmpty}) ?? ""
     let ended = model.data.jobs.first { $0.id == lastJob && !$0.active }
     if ended != nil { lastJob = nil }
-    let stopped = last?.role == "notice" && last?.text == "已停止"
+    let stopped = state["stopped"] as? Bool == true
     let completion = ended.map { job in
       job.result == "user-stopped" || job.state == "cancelled" ? "已停止" :
         [job.label,job.detail].filter{!$0.isEmpty}.joined(separator:" · ")
     } ?? ""
-    var history:[String] = []
-    companion.contextTitle = model.usesAgent ? model.floatingContext : "新任务"
-    if model.usesAgent { history = model.personal.sessions?.steps ?? [] }
-    var warning = model.data.error.isEmpty ? model.personal.warning : model.data.error
-    if last?.role == "notice", !stopped, model.personal.status.isEmpty { warning = last?.text ?? "" }
+    companion.contextTitle = state["context"] as? String ?? "新任务"
+    let history = state["history"] as? [String] ?? []
+    var warning = model.data.error.isEmpty ? state["warning"] as? String ?? "" : model.data.error
     if ended?.state == "review" || (ended?.state == "interrupted" && ended?.result != "user-stopped") {
       warning = completion
     }
     companion.setIdle(current ?? "", detail:detail, preview:current == nil ? (ended?.answer ?? preview) : "",
-                      busy:model.running != nil || !model.personal.status.isEmpty,
+                      busy:model.running != nil || !model.phase.isEmpty,
                       completion:completion,error:warning,history:history,stopped:stopped)
-    guard model.running == nil, model.personal.status.isEmpty, standalone == nil else { return }
-    if let id = awaitingReply, let last, last.id != id, last.role != "user" {
-      awaitingReply = nil
-      if last.role == "assistant", !last.text.isEmpty, !suppressed, !companion.ball {
-        queuedCard = FloatingCard(title:"最新回复",summary:last.text)
-      }
+    guard model.running == nil, model.phase.isEmpty, standalone == nil else { return }
+    if let answer = model.extra?.perform("completion",[:]) as? String, !suppressed, !companion.ball {
+      queuedCard = FloatingCard(title:"最新回复",summary:answer)
     }
     if let id = floatingJob, let job = model.data.jobs.first(where:{$0.id == id && !$0.active}) {
       floatingJob = nil
@@ -754,7 +478,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
   private func stopMicrophone() {
     if model.voice.active { model.voice.cancel() }
-    if model.listening || model.connecting { model.endCall() }
+    if model.listening || model.connecting { _ = model.extra?.perform("stopVoice",[:]) }
   }
 
   private func panelEvent(_ event:String, _ flags:JSON) {
@@ -784,7 +508,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       model.panelQuestion = false
       model.miniVisible = false
       if !suppressed && (keepMini || !window.isVisible || model.listening) { showMini() }
-    case "home" where id == model.panelJob: if model.usesAgent { chat() } else { tasks() }
+    case "home" where id == model.panelJob: if model.routed { openExtension() } else { tasks() }
     case "microphone" where id == model.panelJob: stopMicrophone()
     case "hide" where id == model.panelJob: closeMini()
     case "stop" where id == model.panelJob: model.emit("cancel",id:id)
@@ -834,7 +558,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
   @objc private func closeMini() {
     queuedCard = nil
-    awaitingReply = nil
+    _ = model.extra?.perform("dismiss",[:])
     floatingJob = nil
     suppressed = true
     UserDefaults.standard.set(true,forKey:"float.closed")
@@ -925,24 +649,20 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.onCancelTask = { [weak self] in
       guard let self else {return}
       if let job = self.model.running { self.model.emit("cancel",id:job.id) }
-      else if self.model.agentRunning { self.model.emit("stopChat") }
+      else { _ = self.model.extra?.perform("stop",[:]) }
     }
     companion.onHide = { [weak self] in self?.closeMini() }
     companion.onHome = { [weak self] in
-      if self?.model.usesAgent == true { self?.chat() } else { self?.tasks() }
+      if self?.model.routed == true { self?.openExtension() } else { self?.tasks() }
     }
-    companion.onAgentChoice = { [weak self] useAgent in
-      self?.model.routeToAgent = useAgent
-      UserDefaults.standard.set(useAgent,forKey:"float.agent")
-      self?.companion.agentAvailable = self?.model.agentAvailable == true || useAgent
-      if useAgent { self?.model.emit("agentOpen") }
-    }
+    companion.extraMenu = { [weak self] menu,primary in self?.model.extra?.menu(menu,primary) }
     companion.onMicrophone = { [weak self] in self?.stopMicrophone() }
     companion.onPreferences = { [weak self] _ in self?.publishPreferences() }
     companion.resize()
     updates = model.objectWillChange.sink { [weak self] _ in
       DispatchQueue.main.async {
         guard let self else { return }
+        _ = self.model.extra?.perform("refresh",[:])
         self.syncMini()
       }
     }
@@ -1008,8 +728,8 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     DispatchQueue.global().async {
       guard let line = readLine() else { exit(0) }
       Task { @MainActor in
+        self.model.extra?.receive(Data(line.utf8))
         if let data = try? JSONDecoder().decode(Snapshot.self, from: Data(line.utf8)) {
-          let wasLive = self.model.running?.duplex == true
           if let value = self.companion.submitting {
             if !data.error.isEmpty { self.companion.acknowledge(error:data.error) }
             else if let created = data.jobs.first(where:{ job in
@@ -1017,74 +737,25 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }) { self.floatingJob = created.id; self.taskAnswer = nil; self.companion.acknowledge() }
           }
           self.model.data = data
-          if self.model.running == nil { self.model.lesson="" }
-          if let run = self.model.running, run.duplex == true, run.trace?.last?.phase == "listen",
-            self.model.notice != "实时协作中" {
-            self.model.notice = "实时协作中"
-          }
-          if wasLive && self.model.running?.duplex != true {
-            let last = data.jobs.last { $0.duplex == true }
-            self.model.notice = last?.trace?.last?.detail ?? "实时协作已结束"
-            if last?.result == "voice-unavailable" || last?.result == "need-access" {
-              self.show()
-              self.model.permissions = true
-            }
-          }
           if !data.error.isEmpty { self.show() }
         } else if let event = try? JSONDecoder().decode(InkEvent.self, from: Data(line.utf8)) {
-          if !self.model.personal.status.isEmpty {self.model.skipInkReceipt=true}
+          _ = self.model.extra?.perform("ink",[:])
           self.model.showInk(event.inkPlan,id:event.cardId)
         } else if let event = try? JSONDecoder().decode(DeferredUpdate.self, from: Data(line.utf8)) {
           self.model.deferred = event.deferred
-        } else if let state = try? JSONDecoder().decode(PersonalEvent.self, from: Data(line.utf8)) {
-          if let value = self.companion.submitting {
-            if !state.personal.warning.isEmpty { self.companion.acknowledge(error:state.personal.warning) }
-            else if let message = state.personal.messages.last(where:{$0.role == "user"}),
-                    message.text == value, message.id != self.model.personal.messages.last(where:{$0.role == "user"})?.id {
-              self.awaitingReply = message.id
-              self.companion.acknowledge()
-            }
-          }
-          self.model.accept(state.personal)
         } else if let event = try? JSONDecoder().decode(LibraryEvent.self, from: Data(line.utf8)) {
           self.model.library = event.harness
-          if !event.harness.skills.contains(where: {
-            $0.name == self.model.skill && $0.enabled == true
-          }) {
-            self.model.skill = ""
-          }
         } else if let event = try? JSONDecoder().decode(VisionStoreEvent.self, from: Data(line.utf8)) {
           self.model.visionStore = event.store
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
           if let page = flags["navigate"] as? String { self.openRequested("--" + page) }
-          if let available = flags["agentAvailable"] as? Bool {
-            self.model.agentAvailable = available
-            self.companion.agentAvailable = available
-            self.model.routeToAgent = available && UserDefaults.standard.bool(forKey:"float.agent")
-            if available { self.model.sites.loadForDesktop() }
-            self.companion.onLiveStart = available ? { [weak self] in self?.model.startLive() } : nil
-          }
-          if let running = flags["agentRunning"] as? Bool {
-            self.model.agentRunning = running
-            if !running {
-              self.model.personal = PersonalState()
-              self.model.chatModel = nil
-              self.model.sites = Accounts()
-              self.model.target = nil
-              self.model.skill = ""
-              self.model.used = []
-              self.model.note = nil
-              self.model.draft = nil
-              self.model.endCall()
-              if ["chat","memory","skills","plugins","env","keys"].contains(self.model.section) { self.model.section = "settings" }
-            }
-          }
-          if let name = flags["chatModel"] as? String { self.model.chatModel = name }
+          if let root = flags["attachWindow"] as? String { self.attach(root) }
+          if flags["detachWindow"] as? Bool == true { self.model.detachExtension() }
           if flags["desktopOpen"] as? Bool == true {
-            self.chat()
+            self.openExtension()
             if !self.suppressed && !self.model.miniVisible { self.showMini() }
           }
-          if let error = flags["agentError"] as? String {
+          if let error = flags["windowError"] as? String {
             self.model.notice = error
             self.companion.acknowledge(error:error)
             self.companion.notice(error)
@@ -1128,27 +799,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
           }
           if let event=flags["panelEvent"] as? String { self.panelEvent(event,flags) }
-          if let lesson=flags["lesson"] as? String { self.model.lesson=lesson }
-          if let draft = flags["draft"] as? String {
-            self.companion.acknowledge()
-            self.model.personal.status = ""
-            self.model.section = "skills"
-            self.model.draft = Draft(
-              text: draft, source: flags["source"] as? String ?? "",
-              task: flags["task"] as? String ?? "", external: flags["source"] != nil)
-            self.show()
-          }
-          if let used = flags["used"] as? [String] { self.model.used = used }
-          if let view = flags["view"] as? String {
-            self.model.section = view
-            self.model.question = ""
-            self.model.query = ""
-          }
-          if let link = flags["compat"] as? String, let url = URL(string: link),
-            url.scheme == "http", url.host == "127.0.0.1", url.port != nil
-          {
-            self.model.sites.compat = url
-          }
           if flags["show"] as? Bool == true { self.show() }
           #if SHOWCASE
             if flags["finish"] as? Bool == true {

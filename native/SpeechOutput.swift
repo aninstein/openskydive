@@ -100,39 +100,3 @@ final class Reader {
         }
     }
 }
-
-struct SpeechSettings:View {
-    @AppStorage("cloudASR") var asr = false
-    @AppStorage("cloudTTS") var tts = false
-    @AppStorage("speaker") var speaker = Doubao.speaker
-    @AppStorage("autoSpeak") var autoSpeak = false
-    @State private var key = ""
-    @State private var message = ""
-    @Environment(\.dismiss) var dismiss
-    var body:some View {
-        VStack(alignment:.leading,spacing:18) {
-            HStack { Text("语音设置").font(.title2.bold()); Spacer(); Button("完成") { dismiss() } }
-            Text("语音对话持续在本机听写，点挂断结束。豆包识别仅用于单次听写。")
-            Toggle("自动朗读新的助理回复",isOn:$autoSpeak)
-            Divider()
-            Text("豆包语音 · 可选").font(.headline)
-            Toggle("使用豆包识别（录音文件识别极速版）",isOn:$asr)
-            Toggle("使用豆包朗读（语音合成 2.0）",isOn:$tts)
-            Text("开启后，识别会在点停止时上传本次录音，朗读会上传回复文字。服务可能计费，失败时不会自动切换服务。")
-                .foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
-            HStack { Link("购买语音服务 ↗",destination:Doubao.purchase); Link("管理 API Key ↗",destination:Doubao.keys) }
-            TextField("音色 ID",text:$speaker)
-            SecureField("粘贴新 API Key，更换时重新保存",text:$key)
-            HStack {
-                Button("保存到钥匙串") {
-                    do { try SpeechSource.doubao.setKey(key); key = ""; message = "已保存" } catch { message = error.localizedDescription }
-                }.disabled(key.isEmpty)
-                Button("删除密钥") {
-                    do { try SpeechSource.doubao.setKey(nil); key = ""; asr = false; tts = false; message = "已删除" }
-                    catch { message = error.localizedDescription }
-                }
-                Text(message).foregroundStyle(.secondary)
-            }
-        }.padding(26).frame(width:510).textFieldStyle(.roundedBorder)
-    }
-}

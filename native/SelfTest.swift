@@ -67,20 +67,6 @@ import Security
     guard SimpleArithmetic("128*36-608")?.answer=="4000", SimpleArithmetic("100*100")?.answer=="10000", SimpleArithmetic("2/0")==nil,
           SimpleArithmetic("2+3;open")==nil, SimpleArithmetic("12.5-1")?.answer=="11.5" else {throw Failure("calculator")}
     try testEdgeGlow()
-    let dialog=AssistantModel()
-    var spoken=[String]()
-    dialog.chatOutput={ if let text=$0["text"] as? String {spoken.append(text)} }
-    dialog.listening=true
-    dialog.question="保留草稿"
-    dialog.receiveWords("嗯",final:true)
-    dialog.receiveWords("打开",final:false)
-    dialog.receiveWords("打开计算器",final:true)
-    dialog.receiveWords("看看屏幕",final:true)
-    guard dialog.listening,dialog.question=="保留草稿",spoken==["打开计算器","看看屏幕"] else {throw Failure("continuous speech")}
-    dialog.ask()
-    guard dialog.listening,spoken.last=="保留草稿" else {throw Failure("typed while listening")}
-    dialog.receiveWords("结束通话",final:true)
-    guard !dialog.listening else {throw Failure("hang up")}
     var motion=CursorMotion()
     motion.fly(from:.zero,to:CGPoint(x:300,y:200),at:5)
     guard motion.position(5) == .zero, motion.position(6)==CGPoint(x:300,y:200),
@@ -222,15 +208,7 @@ import Security
     guard home.expanded,home.composer.value == "不要丢失" else {throw Failure("rejected draft")}
     let model = AssistantModel()
     var payload:JSON = [:]
-    model.chatOutput = { payload = $0 }
-    model.agentAvailable = true
-    model.routeToAgent = true
-    model.personal.sessions = DesktopSessions(current:"a",list:[.init(id:"a",title:"当前项目",engine:"local",workspace:"")],
-                                            steps:[],connected:false)
-    guard model.submitFloating("测试") == nil, payload["sessionId"] as? String == "a",
-          payload["op"] as? String == "ask",model.floatingContext == "当前项目" else {throw Failure("desktop session")}
-    model.personal.status = ""
-    model.routeToAgent = false
+    model.output = { payload = $0 }
     do {
         model.data.ready = true
         guard model.submitFloating("测试") == nil, payload["goal"] as? String == "测试",
@@ -355,11 +333,6 @@ private func testOnlineAndVoice() throws {
     glow.update(enabled:false,busy:true)
     glow.update(enabled:true,busy:false)
     guard glow.windows.isEmpty, !model.edgeGlowBusy else { throw Failure("idle edge glow") }
-    model.listening = true
-    guard !model.edgeGlowBusy else { throw Failure("edge glow during passive listening") }
-    model.personal.status = "正在思考"
-    guard model.edgeGlowBusy else { throw Failure("missing thinking glow") }
-    model.personal.status = ""
     func job(_ duplex:Bool) throws -> Job {
         let fields:JSON = ["id":"check","goal":"查看","model":"","kind":"conversation","mode":"control",
                            "until":"","state":"running","result":"","duplex":duplex,"limit":96,"completed":0,"created":0]

@@ -17,7 +17,7 @@
 - **[Set up MCP](#set-up-mcp)** to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
 - **[Use the CLI](#use-the-cli)** to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
 
-CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context. Open [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop) for the personal agent, persistent memory and skill management.
+CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context. Open [OpenSkydive Desktop](https://github.com/aninstein/openskydive-desktop) for the personal agent, persistent memory and skill management. Desktop supplies these views as a separate module loaded into the existing window. The CLI and MCP package excludes the module and the agent runtime.
 
 ## Get started
 

@@ -2,11 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { clauses, planTasks, executePlan, gameRequest } from '../src/workflow.mjs'
 import { liveGame } from '../src/live-game.mjs'
-import { runDuplex } from '../src/duplex.mjs'
 import { nextTrial, playGame } from '../src/motion-auto.mjs'
 import { calibrate, image, readScore } from '../src/motion-vision.mjs'
-import { defaultModel } from '../src/models.mjs'
-import { setImmediate as tick } from 'node:timers/promises'
 const signal = new AbortController().signal
 const task = { goal: '打开计算器，然后打开备忘录，接着标出新建按钮', mode: 'control', signal }
 const reply = (data) => Response.json({ message: { content: JSON.stringify(data) } })
@@ -69,40 +66,6 @@ test('automatic calibration handles a different scene, rejects ungrounded boxes 
     null
   )
 })
-test('real-time voice mode plans after the final utterance and dispatches in order', async () => {
-  const calls = []
-  const bridge = { turn: new AbortController() }
-  const api = async () => {
-    calls.push('planning')
-    return reply({ step1: 'quick', step2: 'quick' })
-  }
-  const run = runDuplex(
-    api,
-    bridge,
-    async (req) => {
-      if (req.op === 'duplex') return { status: 'listening' }
-      if (req.op === 'liveOpen') {
-        calls.push(req.goal)
-        return { status: 'opened', completed: 1 }
-      }
-      return {}
-    },
-    { duplex: true, model: defaultModel, limit: 12, goal: '实时协作' },
-    signal,
-    () => {},
-    () => {}
-  )
-  await tick()
-  bridge.onLive({ event: 'onset', epoch: 1 })
-  bridge.onLive({ event: 'speech', epoch: 1, text: '打开计算器然后', final: false })
-  await tick()
-  assert.equal(calls.length, 0)
-  bridge.onLive({ event: 'speech', epoch: 1, text: '打开计算器然后打开备忘录', final: true })
-  await tick()
-  bridge.onLive({ event: 'end' })
-  assert.equal((await run).completed, 2)
-  assert.deepEqual(calls, ['planning', '计算器', '备忘录'])
-})
 test('spoken sequencing, compound search and explicit visual receipts are preserved', async () => {
   assert.deepEqual(clauses('打开计算器，再打开备忘录，最后标出搜索框'), [
     '打开计算器',
@@ -133,37 +96,4 @@ test('semantic segmentation must preserve the request, never inject a command', 
   const r = await planTasks({ goal, signal, api })
   assert.equal(r.steps.length, 1)
   assert.equal(r.steps[0].goal, goal)
-})
-test('a new voice epoch cancels pending planning without replaying steps', async () => {
-  const bridge = { turn: new AbortController() }
-  const pending = Promise.withResolvers()
-  const calls = []
-  let signal1
-  const api = async (_, body, s) => {
-    signal1 = s
-    return pending.promise
-  }
-  const run = runDuplex(
-    api,
-    bridge,
-    async (req) => {
-      if (req.op === 'duplex') return { status: 'listening' }
-      calls.push(req.op)
-      return {}
-    },
-    { duplex: true, model: defaultModel, limit: 12, goal: '实时协作' },
-    signal,
-    () => {},
-    () => {}
-  )
-  await tick()
-  bridge.onLive({ event: 'speech', epoch: 1, text: '打开计算器然后打开备忘录', final: true })
-  await tick()
-  bridge.onLive({ event: 'onset', epoch: 2 })
-  assert(signal1.aborted)
-  pending.resolve(reply({ step1: 'quick', step2: 'quick' }))
-  await tick()
-  bridge.onLive({ event: 'end' })
-  await run
-  assert(!calls.includes('liveOpen'))
 })

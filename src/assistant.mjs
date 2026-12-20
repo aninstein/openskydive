@@ -25,7 +25,6 @@ import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, ready } from './ollama.mjs'
 import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
-import { runDuplex } from './duplex.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
@@ -110,7 +109,7 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
       } finally { await browser.close() }
     }
     if(job.duplex && submitted && !job.remote && job.mode==='control') {
-      const result = await withModel(combined,api=>runDuplex(api,bridge,send,job,combined,progress,trace))
+      const result = await withModel(combined,api=>job.runDuplex(api,bridge,send,job,combined,progress,trace))
       log.write('result',result)
       return result
     }
@@ -222,10 +221,10 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   let snapshot
   const signature = (id,items) => JSON.stringify([id,items,catalogWarning,catalogUpdatedAt])
-  const publishModels = (busy='',message='',items=choices(!!desktop?.root)) => {
+  const publishModels = (busy='',message='',items=choices(!!desktop?.child)) => {
     snapshot = signature(model,items)
     write({harness:{
-      models:items,catalogWarning,catalogUpdatedAt,skills:[],plugins:[],market:[],running:false,canRestore:false,vision:model,busy,message
+      models:items,catalogWarning,catalogUpdatedAt,running:false,canRestore:false,vision:model,busy,message
     }})
   }
   const closed = new Promise(resolve => ui.once('close', async () => {
@@ -274,7 +273,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           const sync=setInterval(()=>{
             if(preparing)return
             reloadCatalog()
-            const id=selectedModel(settings), items=choices(!!desktop?.root)
+            const id=selectedModel(settings), items=choices(!!desktop?.child)
             if(snapshot===signature(id,items))return
             model=id
             refresh()
@@ -352,7 +351,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         let message=''
         try {
           message=await manageModel(command.op==='modelVerify'?'verify':'pull',id,
-            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s),!!desktop?.root)
+            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s),!!desktop?.child)
         } catch(e) { message=download.signal.aborted?'下载或校验已停止':'未完成 · '+e.message.slice(0,160) }
         finally { preparing=false;download=null;refresh();publishModels('',message) }
       } else if (command.op === 'select' && !preparing && !demo) {

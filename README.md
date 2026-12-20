@@ -29,7 +29,7 @@ CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上�
 
 ### 共享悬浮窗和设置
 
-CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。打开 [Desktop](https://github.com/aninstein/openskydive-desktop) 后，在同一窗口里可以使用对话、记忆、技能和环境。详见[安装与数据保留](docs/desktop-integration.md)。
+CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。打开 [Desktop](https://github.com/aninstein/openskydive-desktop) 后，同一窗口会动态加载对话、记忆、技能和环境页面。CLI 和 MCP 安装包不含这些界面和个人助理运行时。详见[安装与数据保留](docs/desktop-integration.md)。
 
 ### 安装 CLI
 

@@ -7,8 +7,6 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const active = job => ['queued','running'].includes(job.state)
-const desktopOps = new Set(['ask','clearChat','remember','forget','editMemory','stopChat','interruptChat',
-  'liveText','duplex','environment','chatModel','modelRemove'])
 
 export function findDesktop(home=homedir()) {
   const name = 'OpenSkydive Desktop.app'
@@ -20,7 +18,7 @@ export function findDesktop(home=homedir()) {
   for (const path of paths) {
     try {
       const root=join(path,'Contents')
-      if (readFileSync(join(root,'Resources/desktop-build'),'utf8').trim()!=='shared-ui-v1') continue
+      if (readFileSync(join(root,'Resources/desktop-build'),'utf8').trim()!=='shared-ui-v2') continue
       accessSync(join(root,'Helpers/node'),constants.X_OK)
       accessSync(join(root,'Resources/worker.mjs'),constants.R_OK)
       return root
@@ -36,42 +34,46 @@ export class DesktopLink {
     signal.addEventListener('abort',()=>this.stop(),{once:true})
   }
   // Merge only for display. Each worker persists and cancels its own jobs.
-  publish(message,agent=false) {
+  publish(message,remote=false) {
     if (message.jobs) {
-      if (agent) {
+      if (remote) {
         this.remote=message
-        this.send({chatModel:message.model})
+        this.send({extensionModel:message.model})
       } else this.base=message
       if (!this.base) return
       const jobs=[...this.base.jobs,...(this.remote?.jobs??[])].sort((a,b)=>a.created-b.created)
       this.send({...this.base,jobs,error:message.error,held:this.base.held})
     } else if (message.harness) {
-      if (agent) this.extension=message.harness
+      if (remote) this.extension=message.harness
       else this.library=message.harness
       const base=this.library, ext=this.extension
       if (!base) return
       this.send({harness:ext ? {...ext,vision:base.vision,models:base.models,busy:base.busy||ext.busy,
         message:base.message||ext.message,catalogWarning:base.catalogWarning,catalogUpdatedAt:base.catalogUpdatedAt} : base})
     } else {
-      if (agent && message.personal) this.busy=!!message.personal.status
-      if (agent && message.panelEvent) this.panel=message.panelEvent==='closed'?undefined:message.id
+      if (remote && message.windowBusy!==undefined) this.busy=message.windowBusy
+      if (remote && message.panelEvent) this.panel=message.panelEvent==='closed'?undefined:message.id
       this.send(message)
     }
   }
-  sendAgent(command) {
+  forward(command) {
     if (this.child?.stdin.writable) this.child.stdin.write(JSON.stringify(command)+'\n')
   }
+  open() {
+    if (this.stopping) return this.send({windowError:'Desktop 正在退出，请稍后再试。'})
+    if (this.child) return this.send({desktopOpen:true})
+    if (this.pending) return
+    const root=this.discover()
+    if (!root) return this.send({windowError:'请安装兼容的 OpenSkydive Desktop。',show:true})
+    // The native host verifies and loads the nested bundle before any worker
+    // starts. Only this reply to a pending attach can start the private pipe.
+    this.pending=root
+    this.send({attachWindow:root})
+  }
   start() {
-    if (this.stopping) {
-      this.send({agentError:'个人助理正在退出，请稍后再试。'})
-      return false
-    }
-    if (this.child) return true
-    this.root=this.discover()
-    if (!this.root) {
-      this.send({agentError:'未找到兼容的 Desktop，请从应用程序打开新版 OpenSkydive Desktop。',show:true})
-      return false
-    }
+    if (!this.pending || this.child || this.signal.aborted) return
+    this.root=this.pending
+    this.pending=undefined
     const cwd=join(this.root,'Resources')
     const env={}
     for (const key of ['HOME','USER','PATH','LANG','TMPDIR','LC_ALL','TZ','KRB5CCNAME','KRB5_CONFIG','OPENSKYDIVE_NO_LOG'])
@@ -90,19 +92,19 @@ export class DesktopLink {
       if (this.panel) this.send({panelEvent:'closed',id:this.panel})
       this.child=this.remote=this.extension=this.panel=undefined
       this.busy=false
-      this.send({agentAvailable:false,agentRunning:false,...(!this.stopping && {agentError:'个人助理已断开，请重新打开对话。未重放任何任务。'})})
+      this.send({detachWindow:true,...(!this.stopping && {windowError:'Desktop 已断开，请重新打开。未重放任何任务。'})})
       this.stopping=false
       this.root=undefined
       if (this.base) this.publish(this.base)
       if (this.library) this.publish({harness:this.library})
     })
-    this.sendAgent({op:'ready'})
-    if (this.preferences) this.sendAgent(this.preferences)
-    if (this.base?.held) this.sendAgent({op:'hold'})
-    this.send({agentAvailable:true,agentRunning:true})
-    return true
+    this.forward({op:'ready'})
+    if (this.preferences) this.forward(this.preferences)
+    if (this.base?.held) this.forward({op:'hold'})
+    this.send({desktopOpen:true})
   }
   stop() {
+    this.pending=undefined
     const child=this.child
     if (!child || this.stopping) return
     this.stopping=true
@@ -114,36 +116,34 @@ export class DesktopLink {
   route(command) {
     const {op,id}=command
     if (op==='modelStop' && this.extension?.busy) {
-      this.sendAgent(command)
+      this.forward(command)
       return false
     }
     if (op==='modelRemove' && (this.base?.jobs.some(active) || this.base?.preparing)) {
-      this.send({agentError:'请等待当前任务和模型准备结束。'})
+      this.send({windowError:'请等待当前任务和模型准备结束。'})
       return true
     }
-    if (op==='agentClose') {
+    if (op==='windowReady') { this.start();return true }
+    if (op==='windowFailed') { this.pending=undefined;return true }
+    if (op==='windowClose') {
       if (this.busy || this.remote?.jobs.some(active) || this.extension?.busy)
-        this.send({agentError:'请先结束助理任务或等待模型准备完成。'})
+        this.send({windowError:'请先结束 Desktop 任务或等待模型准备完成。'})
       else this.stop()
       return true
     }
-    if (op==='agentOpen') return true
-    if (op==='desktopOpen') {
-      if (this.start()) this.send({desktopOpen:true})
-      return true
-    }
+    if (op==='desktopOpen') { this.open();return true }
     if (op==='panel' && command.action==='preferences') this.preferences=command
     if (op==='hold' || (op==='panel' && command.action==='preferences')) {
-      this.sendAgent(command)
+      this.forward(command)
       return false
     }
     if (this.remote?.jobs.some(job=>job.id===id) && ['panel','retry','cancel','remove'].includes(op)) {
-      this.sendAgent(command)
+      this.forward(command)
       return true
     }
-    if (!desktopOps.has(op) && !/^(session|skill|plugin)/.test(op)) return false
-    if (this.child && !this.stopping) this.sendAgent(op==='chatModel'?{op:'select',id}:command)
-    else this.send({agentError:'请先打开 OpenSkydive Desktop。'})
+    if (op!=='extensionCommand' && op!=='modelRemove') return false
+    if (this.child && !this.stopping) this.forward(op==='extensionCommand'?command.payload:command)
+    else this.send({windowError:'请先打开 OpenSkydive Desktop。'})
     return true
   }
 }
