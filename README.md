@@ -19,6 +19,14 @@
 
 CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上下文由调用方管理。
 
+### 在 IDEA 里读懂 Erupt 登录源码
+
+密码正确，为什么还拿不到登录令牌？OpenSkydive 先学习当前编辑器界面，再用鼠标跳转到方法定义、返回调用处。透传画板同步标出密码校验、二次验证和令牌签发。
+
+[![播放 75 秒全屏实录 · 在 IDEA 里读懂 Erupt 登录源码](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
+
+[▶ 播放 75 秒全屏实录](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · 本地脚本同步鼠标操作与预生成旁白，画面一镜到底。
+
 ## 快速开始
 
 适用于 Apple Silicon Mac 和 macOS 14 及以上版本。原生执行器和音频助手已预编译，无需拉取源码或安装 Xcode。

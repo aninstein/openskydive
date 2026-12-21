@@ -19,6 +19,14 @@
 
 CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context.
 
+### Trace Erupt login in IntelliJ IDEA
+
+Why can a correct password still leave you without a login token? OpenSkydive studies the editor, clicks through to method definitions and returns to the caller. A click-through overlay tracks password checks, two-factor verification and token issuance.
+
+[![Watch the 75-second demo in Mandarin · Trace Erupt login in IntelliJ IDEA](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
+
+[▶ Watch the 75-second demo in Mandarin](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · One continuous screen recording. A local script synchronizes mouse actions with prerecorded narration.
+
 ## Get started
 
 Requires an Apple Silicon Mac with macOS 14 or later. The native executor and audio helper come prebuilt. No source checkout or Xcode required.
