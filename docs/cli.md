@@ -21,7 +21,7 @@ brew install aninstein/tap/openskydive
 也可以用 npm 直接安装 GitHub 发行包，需要 Node.js 22.19+。
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
 如需本地模型，运行以下命令。

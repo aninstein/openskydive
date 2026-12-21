@@ -1,6 +1,6 @@
 {
   "name": "openskydive",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "OpenSkydive · macOS desktop control for CLI and MCP agents with local vision models and a native control panel",
   "type": "module",
   "license": "GPL-3.0-only",

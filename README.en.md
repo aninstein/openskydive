@@ -1,31 +1,23 @@
 <p align="center">
-  <a href="http://www.lichangan.com/"><img src="brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
+  <a href="http://www.lichangan.com/"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a>
+  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a> · <a href="README.md">简体中文</a>
 </p>
 
-<p align="center">
-  <strong>English</strong> · <a href="README.md">简体中文</a>
-</p>
+**Give your AI agent control of your Mac.** OpenSkydive is an open-source MCP server and CLI that finds controls, uses the mouse and keyboard, and checks the screen again to verify the result.
 
-**OpenSkydive is an open-source MCP server and command-line tool for macOS.** It can find controls, click, type and check the result across Mac apps.
+[![Watch the 96-second OpenSkydive introduction. See an editor search, the MCP and CLI architecture, and how the agent checks the result.](docs/media/intro.webp)](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)
 
-- **[Set up MCP](#set-up-mcp)** to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
-- **[Use the CLI](#use-the-cli)** to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
+**[▶ Project overview · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)** · [Full PyCharm walkthrough · 07:26](http://www.lichangan.com/) · [Download the short video](docs/media/intro.mp4)
 
-CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context.
+How do you know a shortcut actually opened project search? Follow one request as OpenSkydive inspects the window, reuses a learned action and checks for the search panel. **Mandarin AI narration with burned-in Chinese captions.**
 
-### Trace Erupt login in IntelliJ IDEA
-
-Why can a correct password still leave you without a login token? OpenSkydive studies the editor, clicks through to method definitions and returns to the caller. A click-through overlay tracks password checks, two-factor verification and token issuance.
-
-[![Watch the 75-second demo in Mandarin · Trace Erupt login in IntelliJ IDEA](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
-
-[▶ Watch the 75-second demo in Mandarin](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · One continuous screen recording. A local script synchronizes mouse actions with prerecorded narration.
+- [Set up MCP](#set-up-mcp) to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
+- [Use the CLI](#use-the-cli) to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
 
 ## Get started
 
@@ -33,7 +25,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. The native executor and au
 
 ### Install a host plugin
 
-Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-plugins-1.4.0.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.4.0/dsh-openskydive-1.4.0.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
+Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-plugins-1.4.1.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.4.1/dsh-openskydive-1.4.1.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
 
 ### Install the CLI
 
@@ -46,12 +38,12 @@ brew install aninstein/tap/openskydive
 Alternatively, install the GitHub release with npm and Node.js 22.19+.
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
 Run `openskydive doctor` to check access. For local vision, `openskydive install` downloads Qwen3-VL 4B and its runtime once (several GB). Add `--no-model` to project setup to use host planning without the download.
 
-[Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.4.0) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
+[Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
 
 ### Set up MCP
 
@@ -86,6 +78,14 @@ openskydive local '{"mode":"guide","goal":"Point an arrow at the search box on t
 ```
 
 An arrow should point to the search box without changing its contents. Run `openskydive schema` to inspect the available parameters.
+
+## Trace Erupt login in IntelliJ IDEA
+
+Why can a correct password still leave you without a login token? OpenSkydive studies the editor, clicks through to method definitions and returns to the caller. A click-through overlay tracks password checks, two-factor verification and token issuance.
+
+[![Watch the 75-second demo in Mandarin · Trace Erupt login in IntelliJ IDEA](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
+
+[▶ Watch the 75-second demo in Mandarin](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · One continuous screen recording. A local script synchronizes mouse actions with prerecorded narration.
 
 ## LiveClick · 15 mouse challenges
 

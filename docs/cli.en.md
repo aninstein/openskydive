@@ -21,7 +21,7 @@ brew install aninstein/tap/openskydive
 Alternatively, install the GitHub release with npm and Node.js 22.19+.
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
 For local vision, run the following commands.

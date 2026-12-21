@@ -1,31 +1,23 @@
 <p align="center">
-  <a href="http://www.lichangan.com/index.zh.html"><img src="brand/light.svg" width="128" height="128" alt="OpenSkydive"></a>
+  <a href="http://www.lichangan.com/index.zh.html"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/index.zh.html">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a>
+  <a href="http://www.lichangan.com/index.zh.html">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a> · <a href="README.en.md">English</a>
 </p>
 
-<p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a>
-</p>
+**让 AI 操作你的 Mac。** OpenSkydive 通过 MCP 和 CLI 识别屏幕上的控件、操作键鼠，再看一遍屏幕，确认任务是否完成。
 
-**OpenSkydive 通过开源的 MCP 服务和 CLI 提供 Mac 操作能力。** 它可以跨应用定位控件、点击、输入并核对结果。
+[![播放 OpenSkydive 项目介绍，1 分 36 秒。演示在编辑器中搜索代码、MCP 与 CLI 架构，以及如何验证操作结果。](docs/media/intro.webp)](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)
 
-- **[接入 MCP](#接入-mcp)**，让 Codex、Claude Code 等智能体规划任务，调用 OpenSkydive 操作 Mac。
-- **[使用 CLI](#使用-cli)**，从终端或脚本直接执行任务。可以先试试用箭头标出搜索框，暂不点击。
+**[▶ 项目介绍 · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)**　[PyCharm 源码讲解完整版 · 07:26](http://www.lichangan.com/index.zh.html)　[下载短片](docs/media/intro.mp4)
 
-CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上下文由调用方管理。
+按下快捷键之后，怎么知道全项目搜索真的打开了？短片用这个例子讲解 OpenSkydive 如何观察窗口、复用学过的操作，再检查搜索面板是否出现。**AI 中文解说，内嵌中文字幕。**
 
-### 在 IDEA 里读懂 Erupt 登录源码
-
-密码正确，为什么还拿不到登录令牌？OpenSkydive 先学习当前编辑器界面，再用鼠标跳转到方法定义、返回调用处。透传画板同步标出密码校验、二次验证和令牌签发。
-
-[![播放 75 秒全屏实录 · 在 IDEA 里读懂 Erupt 登录源码](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
-
-[▶ 播放 75 秒全屏实录](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · 本地脚本同步鼠标操作与预生成旁白，画面一镜到底。
+- [接入 MCP](#接入-mcp)，让 Codex、Claude Code 等智能体规划任务，调用 OpenSkydive 操作 Mac。
+- [使用 CLI](#使用-cli)，从终端或脚本执行任务。可以先让它用箭头标出搜索框，暂不点击。
 
 ## 快速开始
 
@@ -33,7 +25,7 @@ CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上�
 
 ### 安装宿主插件
 
-在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-plugins-1.4.0.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.4.0/dsh-openskydive-1.4.0.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
+在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-plugins-1.4.1.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.4.1/dsh-openskydive-1.4.1.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
 
 ### 共享悬浮窗和设置
 
@@ -50,12 +42,12 @@ brew install aninstein/tap/openskydive
 也可以用 npm 直接安装 GitHub 发行包，需要 Node.js 22.19+。
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
 安装后运行 `openskydive doctor` 检查权限。需要本地视觉模型时再运行 `openskydive install`，首次下载 Qwen3-VL 4B 和运行环境需要数 GB 空间。仅使用宿主规划时可在项目安装命令后加 `--no-model`。
 
-[下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.4.0) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
+[下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
 
 ### 接入 MCP
 
@@ -90,6 +82,14 @@ openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索�
 ```
 
 箭头应指向搜索框，框内文字保持不变。运行 `openskydive schema` 查看可用参数。
+
+## 在 IDEA 里读懂 Erupt 登录源码
+
+密码正确，为什么还拿不到登录令牌？OpenSkydive 先学习当前编辑器界面，再用鼠标跳转到方法定义、返回调用处。透传画板同步标出密码校验、二次验证和令牌签发。
+
+[![播放 75 秒全屏实录 · 在 IDEA 里读懂 Erupt 登录源码](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
+
+[▶ 播放 75 秒全屏实录](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · 本地脚本同步鼠标操作与预生成旁白，画面一镜到底。
 
 ## LiveClick · 15 道鼠标挑战
 

@@ -6,12 +6,12 @@
 
 需要 macOS 14 或更新版本和已初始化的 DeepSeek Harness。推荐 Apple Silicon。
 
-下载 `dsh-openskydive-1.4.0.tgz`，按实际配置名安装 DSH 插件。
+下载 `dsh-openskydive-1.4.1.tgz`，按实际配置名安装 DSH 插件。
 
 ```sh
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-1.4.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-1.4.1.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。
