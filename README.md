@@ -5,7 +5,7 @@
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/index.zh.html">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a> · <a href="README.en.md">English</a>
+  <a href="http://www.lichangan.com/index.zh.html">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#skydive-和-openskydive-有什么区别">架构对比</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a> · <a href="README.en.md">English</a>
 </p>
 
 **让 AI 操作你的 Mac。** OpenSkydive 通过 MCP 和 CLI 识别屏幕上的控件、操作键鼠，再看一遍屏幕，确认任务是否完成。
@@ -18,6 +18,15 @@
 
 - [接入 MCP](#接入-mcp)，让 Codex、Claude Code 等智能体规划任务，调用 OpenSkydive 操作 Mac。
 - [使用 CLI](#使用-cli)，从终端或脚本执行任务。可以先让它用箭头标出搜索框，暂不点击。
+
+## Skydive 和 OpenSkydive 有什么区别？
+
+Skydive 由 ChatGPT 的实时模型直接判断下一步。OpenSkydive 让 Codex、Claude Code 等宿主 Agent 保留项目上下文，通过 CLI 或 MCP 操作 Mac。你也可以让本地视觉模型连续做几步，再把结果交回宿主。
+
+<picture>
+  <source media="(max-width: 740px)" srcset="docs/media/skydive-comparison.mobile.zh.svg">
+  <img src="docs/media/skydive-comparison.zh.svg" alt="Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选本地视觉模型规划多步操作，再把结果交还宿主。">
+</picture>
 
 ## 快速开始
 

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="726" viewBox="0 0 380 726" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title>Skydive and OpenSkydive architecture</title>
+<desc>Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. An optional local vision model can plan multiple steps. Results return to the agent.</desc>
+<rect x="0" y="0" width="380" height="218" rx="18" fill="#EDF2FC"/>
+<text x="190" y="34" fill="#2455B3" font-size="23" font-weight="700" text-anchor="middle">Skydive</text>
+<rect x="18" y="52" width="344" height="48" rx="12" fill="#2455B3"/>
+<text x="190" y="82" fill="#FFF" font-size="18" font-weight="700" text-anchor="middle">OpenAI real-time model</text>
+<path d="M60 152 L60 105" stroke="#2455B3" stroke-width="2" fill="none"/>
+<path d="M60 100 l-5 8 l10 0z" fill="#2455B3"/>
+<path d="M320 100 L320 147" stroke="#2455B3" stroke-width="2" fill="none"/>
+<path d="M320 152 l5 -8 l-10 0z" fill="#2455B3"/>
+<text x="130" y="131" fill="#2455B3" font-size="14" font-weight="700" text-anchor="middle">Screen + audio</text>
+<text x="256" y="131" fill="#2455B3" font-size="14" font-weight="700" text-anchor="middle">Actions</text>
+<rect x="18" y="152" width="344" height="48" rx="12" fill="#FFF"/>
+<text x="190" y="182" fill="#2455B3" font-size="16" font-weight="700" text-anchor="middle">ChatGPT app controls the computer</text>
+<rect x="0" y="230" width="380" height="496" rx="18" fill="#E9F6F4"/>
+<text x="190" y="265" fill="#08716D" font-size="23" font-weight="700" text-anchor="middle">OpenSkydive</text>
+<rect x="16" y="282" width="304" height="88" rx="12" fill="#08716D"/>
+<text x="168" y="308" fill="#FFF" font-size="19" font-weight="700" text-anchor="middle">Host agent</text>
+<text x="168" y="332" fill="#FFF" font-size="16" font-weight="700" text-anchor="middle">Codex / Claude Code</text>
+<text x="168" y="355" fill="#FFF" font-size="15" font-weight="400" text-anchor="middle">Uses project context to set goals</text>
+<path d="M84 370 L84 391" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M84 396 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M84 463 L84 487" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M84 492 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M252 370 L252 391" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M252 396 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M252 463 L252 487" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M252 492 l5 -8 l-10 0z" fill="#08716D"/>
+<rect x="16" y="396" width="136" height="67" rx="12" fill="#FFF"/>
+<rect x="184" y="396" width="136" height="67" rx="12" fill="#FFF"/>
+<text x="84" y="424" fill="#08716D" font-size="19" font-weight="700" text-anchor="middle">CLI</text>
+<text x="84" y="447" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">Shell or script</text>
+<text x="168" y="435" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">or</text>
+<text x="252" y="424" fill="#08716D" font-size="19" font-weight="700" text-anchor="middle">MCP</text>
+<text x="252" y="447" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">Agent tools</text>
+<rect x="16" y="492" width="304" height="216" rx="12" fill="#FFF"/>
+<text x="168" y="520" fill="#08716D" font-size="17" font-weight="700" text-anchor="middle">Shared engine</text>
+<rect x="28" y="534" width="280" height="48" rx="12" fill="#E9F6F4"/>
+<text x="168" y="564" fill="#08716D" font-size="16" font-weight="700" text-anchor="middle">Act and check the screen</text>
+<path d="M64 582 L64 627" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M64 632 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M272 632 L272 587" stroke="#9A510A" stroke-width="2" fill="none"/>
+<path d="M272 582 l-5 8 l10 0z" fill="#9A510A"/>
+<text x="111" y="612" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">Screen</text>
+<text x="221" y="612" fill="#9A510A" font-size="14" font-weight="700" text-anchor="middle">Plan</text>
+<rect x="28" y="632" width="280" height="64" rx="12" fill="#FFF2DA"/>
+<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">Optional local vision model</text>
+<text x="168" y="681" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">Plans steps from the screen</text>
+<path d="M320 542 H349 V326 H326" fill="none" stroke="#08716D" stroke-width="2"/>
+<path d="M330 326 L325 326" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M320 326 l8 -5 l0 10z" fill="#08716D"/>
+<rect x="323" y="400" width="52" height="60" rx="2" fill="#E9F6F4"/>
+<text x="349" y="423" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">Send</text>
+<text x="349" y="445" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">result</text>
+</svg>

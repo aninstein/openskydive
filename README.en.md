@@ -5,7 +5,7 @@
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a> · <a href="README.md">简体中文</a>
+  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#how-does-openskydive-differ-from-skydive">Architecture</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a> · <a href="README.md">简体中文</a>
 </p>
 
 **Give your AI agent control of your Mac.** OpenSkydive is an open-source MCP server and CLI that finds controls, uses the mouse and keyboard, and checks the screen again to verify the result.
@@ -18,6 +18,15 @@ How do you know a shortcut actually opened project search? Follow one request as
 
 - [Set up MCP](#set-up-mcp) to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
 - [Use the CLI](#use-the-cli) to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
+
+## How does OpenSkydive differ from Skydive?
+
+Skydive uses ChatGPT’s real-time model to decide what to do next. With OpenSkydive, your agent keeps the project context and controls your Mac through the CLI or MCP. An optional local vision model can plan several steps before the engine reports back to your agent.
+
+<picture>
+  <source media="(max-width: 740px)" srcset="docs/media/skydive-comparison.mobile.en.svg">
+  <img src="docs/media/skydive-comparison.en.svg" alt="Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. An optional local vision model can plan multiple steps. Results return to the agent.">
+</picture>
 
 ## Get started
 

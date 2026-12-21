@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="726" viewBox="0 0 380 726" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title>Skydive 与 OpenSkydive 的架构对比</title>
+<desc>Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选本地视觉模型规划多步操作，再把结果交还宿主。</desc>
+<rect x="0" y="0" width="380" height="218" rx="18" fill="#EDF2FC"/>
+<text x="190" y="34" fill="#2455B3" font-size="23" font-weight="700" text-anchor="middle">Skydive</text>
+<rect x="18" y="52" width="344" height="48" rx="12" fill="#2455B3"/>
+<text x="190" y="82" fill="#FFF" font-size="18" font-weight="700" text-anchor="middle">OpenAI 实时模型</text>
+<path d="M60 152 L60 105" stroke="#2455B3" stroke-width="2" fill="none"/>
+<path d="M60 100 l-5 8 l10 0z" fill="#2455B3"/>
+<path d="M320 100 L320 147" stroke="#2455B3" stroke-width="2" fill="none"/>
+<path d="M320 152 l5 -8 l-10 0z" fill="#2455B3"/>
+<text x="130" y="131" fill="#2455B3" font-size="14" font-weight="700" text-anchor="middle">画面与语音</text>
+<text x="256" y="131" fill="#2455B3" font-size="14" font-weight="700" text-anchor="middle">操作指令</text>
+<rect x="18" y="152" width="344" height="48" rx="12" fill="#FFF"/>
+<text x="190" y="182" fill="#2455B3" font-size="16" font-weight="700" text-anchor="middle">ChatGPT 客户端执行键鼠操作</text>
+<rect x="0" y="230" width="380" height="496" rx="18" fill="#E9F6F4"/>
+<text x="190" y="265" fill="#08716D" font-size="23" font-weight="700" text-anchor="middle">OpenSkydive</text>
+<rect x="16" y="282" width="304" height="88" rx="12" fill="#08716D"/>
+<text x="168" y="308" fill="#FFF" font-size="19" font-weight="700" text-anchor="middle">宿主 Agent</text>
+<text x="168" y="332" fill="#FFF" font-size="16" font-weight="700" text-anchor="middle">Codex / Claude Code</text>
+<text x="168" y="355" fill="#FFF" font-size="15" font-weight="400" text-anchor="middle">保留对话和项目上下文，决定目标</text>
+<path d="M84 370 L84 391" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M84 396 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M84 463 L84 487" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M84 492 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M252 370 L252 391" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M252 396 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M252 463 L252 487" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M252 492 l5 -8 l-10 0z" fill="#08716D"/>
+<rect x="16" y="396" width="136" height="67" rx="12" fill="#FFF"/>
+<rect x="184" y="396" width="136" height="67" rx="12" fill="#FFF"/>
+<text x="84" y="424" fill="#08716D" font-size="19" font-weight="700" text-anchor="middle">CLI</text>
+<text x="84" y="447" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">终端或脚本</text>
+<text x="168" y="435" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">或</text>
+<text x="252" y="424" fill="#08716D" font-size="19" font-weight="700" text-anchor="middle">MCP</text>
+<text x="252" y="447" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">Agent 调用工具</text>
+<rect x="16" y="492" width="304" height="216" rx="12" fill="#FFF"/>
+<text x="168" y="520" fill="#08716D" font-size="17" font-weight="700" text-anchor="middle">共用执行引擎</text>
+<rect x="28" y="534" width="280" height="48" rx="12" fill="#E9F6F4"/>
+<text x="168" y="564" fill="#08716D" font-size="16" font-weight="700" text-anchor="middle">执行器操作键鼠，检查新画面</text>
+<path d="M64 582 L64 627" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M64 632 l5 -8 l-10 0z" fill="#08716D"/>
+<path d="M272 632 L272 587" stroke="#9A510A" stroke-width="2" fill="none"/>
+<path d="M272 582 l-5 8 l10 0z" fill="#9A510A"/>
+<text x="111" y="612" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">新画面</text>
+<text x="221" y="612" fill="#9A510A" font-size="14" font-weight="700" text-anchor="middle">动作计划</text>
+<rect x="28" y="632" width="280" height="64" rx="12" fill="#FFF2DA"/>
+<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">可选的本地视觉模型</text>
+<text x="168" y="681" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">看屏并规划多步操作</text>
+<path d="M320 542 H349 V326 H326" fill="none" stroke="#08716D" stroke-width="2"/>
+<path d="M330 326 L325 326" stroke="#08716D" stroke-width="2" fill="none"/>
+<path d="M320 326 l8 -5 l0 10z" fill="#08716D"/>
+<rect x="323" y="400" width="52" height="60" rx="2" fill="#E9F6F4"/>
+<text x="349" y="423" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">返回</text>
+<text x="349" y="445" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">结果</text>
+</svg>
