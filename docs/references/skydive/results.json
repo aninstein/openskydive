@@ -1,0 +1,58 @@
+{
+  "mode": "simulated voice and native RPC",
+  "partial": [
+    {
+      "duplex": false,
+      "openRequestsBeforeFinal": 1
+    },
+    {
+      "duplex": true,
+      "openRequestsBeforeFinal": 0
+    }
+  ],
+  "bargeIn": {
+    "duplex": true,
+    "cancelSignalled": true,
+    "lateOpenOrAct": 0
+  },
+  "memory": {
+    "sameWindowDifferentPage": 1,
+    "otherWindow": 0,
+    "differentGoalSameOptions": [
+      "quick"
+    ]
+  },
+  "local": {
+    "model": "qwen3-vl:4b-instruct",
+    "observations": [
+      {
+        "modelTimes": [
+          2236
+        ],
+        "finalToFakeReceiptMs": 2239,
+        "opened": true
+      },
+      {
+        "modelTimes": [
+          121
+        ],
+        "finalToFakeReceiptMs": 122,
+        "opened": true
+      },
+      {
+        "modelTimes": [
+          122
+        ],
+        "finalToFakeReceiptMs": 122,
+        "opened": true
+      },
+      {
+        "modelTimes": [
+          121
+        ],
+        "finalToFakeReceiptMs": 123,
+        "opened": true
+      }
+    ]
+  }
+}

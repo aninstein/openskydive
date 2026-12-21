@@ -1,0 +1,37 @@
+--- FreefallCore/Safety.swift
++++ native/Freefall/Safety.swift
+@@ -1,3 +1,4 @@
++// Adapted from Freefall 8fc22dd Safety.swift. Use our event tag and macOS Escape code.
+ import Foundation
+ 
+ /// Monotonic session clock in seconds; starts at 0 on `session.create`.
+@@ -74,7 +75,7 @@
+         self.flags = flags
+     }
+ 
+-    public var isOurs: Bool { userData == Freefall.eventTag }
++    public var isOurs: Bool { userData == eventTag }
+ }
+ 
+ /// Decides what user input means for a running agent (user priority rules).
+@@ -130,7 +131,7 @@
+             lastFlags = f
+             if unchanged { return .ignore }
+         }
+-        if e.kind == .keyDown, e.keyCode == Keys.escapeKeyCode {
++        if e.kind == .keyDown, e.keyCode == 53 {
+             lastUserInput = e.time
+             if killSwitch.onEscape(at: e.time) { return .killAll }
+             return agentBusy ? .interrupt : .ignore
+@@ -193,11 +194,6 @@
+         }
+     }
+ 
+-    /// The tolerance takeover detection uses in `mode`: the chosen one in
+-    /// Drive and Dry-run, Standard in Background.
+-    public func effective(for mode: InputMode) -> PointerTolerance {
+-        mode == .background ? .standard : self
+-    }
+ }
+ 
+ /// Stale-target check (PROTOCOL.md "Ordering and freshness"): drop a command

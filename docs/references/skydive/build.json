@@ -1,0 +1,42 @@
+{
+  "version": "26.1217.1002610",
+  "binaries": {
+    "Skydive": {
+      "uuid": "E019DD73-15A3-34E9-A16D-E2254CE0B79A",
+      "start": "0x100002c28",
+      "endExclusive": "0x100d16b0c",
+      "textBytes": 13713124,
+      "slots": 3428281,
+      "unknownMarkers": 556,
+      "functionStarts": 76495,
+      "sha256": "c879ad275dd42ac5b51829d4ad0408dcc3ef4e06bcd6af3d55c6af9bab18f4aa",
+      "assemblySha256": "90726b264e9bcfff9c77e36f000fef56e5d7aef11c5a3edfd0ed3cd5243067df"
+    },
+    "SkydiveHelper": {
+      "uuid": "A6953819-B25A-3DA1-9AB1-45D3785FF613",
+      "start": "0x1000015b0",
+      "endExclusive": "0x10002044c",
+      "textBytes": 126620,
+      "slots": 31655,
+      "unknownMarkers": 0,
+      "functionStarts": 833,
+      "sha256": "28d8ccc60cce5e0379282b975f61a8dc36a2732818fafc932e2887d38732d657",
+      "assemblySha256": "3833a3c167ba2b04efa89549cfc4727fa7d9c2e8fa6c9bbf5c003a06d3bb6409"
+    },
+    "LiveKitWebRTC": {
+      "uuid": "15DB18B4-2AF6-A7E9-95C7-6F75FABD257A",
+      "start": "0x1540",
+      "endExclusive": "0x9a1df0",
+      "textBytes": 10094768,
+      "slots": 2523692,
+      "unknownMarkers": 8922,
+      "functionStarts": 25413,
+      "sha256": "4f0caa4f5359410c41691da41f55d236224c03a4342089c6e6d9de7210ffc088",
+      "assemblySha256": "67941a76f9b0d7befc197038bd41fe285650b2205e3c663f72908c0e2e68fdb1"
+    }
+  },
+  "shaders": {
+    "BlossomSurface.metal": "f157e8385177708f91924830372f2edee2673769ffa7023ca57f1bbb9a1c1194",
+    "DockMotionBlur.metal": "2fc3d798ca5e9706edfd599f1105f2dee15b42257360aeba3f8cb593624cc917"
+  }
+}

@@ -1,0 +1,157 @@
+Skydive 26.1217.1002610    ARM64    E019DD73-15A3-34E9-A16D-E2254CE0B79A
+
+本机静态分析。地址为 Mach-O 未加载时的虚拟地址。分组名为分析注释。
+
+[音频时间检查]
+100082dc8:	adrp	x8, 3970 ; 0x101004000
+100082dcc:	ldr	x8, [x8, #0x3f8]
+100082dd0:	ldrb	w8, [x20, x8]
+100082dd4:	tbnz	w8, #0x0, 0x1000832e4
+100082dd8:	mov	x19, x20
+100082ddc:	ldur	x20, [x29, #-0x90]
+100082de0:	bl	0x100d1bff0 ; symbol stub for: _$sSo17CMSampleBufferRefa9CoreMediaE21presentationTimeStampSo6CMTimeavg
+100082de4:	mov	x20, x19
+100082de8:	adrp	x8, 3970 ; 0x101004000
+100082dec:	ldr	x8, [x8, #0x400]
+100082df0:	add	x8, x19, x8
+100082df4:	ldp	x3, x4, [x8]
+100082df8:	ldr	x5, [x8, #0x10]
+100082dfc:	bl	0x100d1c2fc ; symbol stub for: _$sSo6CMTimea9CoreMediaE2geoiySbAB_ABtFZ
+100082e00:	tbz	w0, #0x0, 0x1000832e4
+
+[重置取帧节奏]
+10008c3e4:	adrp	x8, 3960 ; 0x101004000
+10008c3e8:	ldr	x9, [x8, #0x850]
+10008c3ec:	mov	w8, #0x1
+10008c3f0:	strb	w8, [x20, x9]
+10008c3f4:	adrp	x9, 3960 ; 0x101004000
+10008c3f8:	ldr	x9, [x9, #0x800]
+10008c3fc:	add	x9, x20, x9
+10008c400:	ldrb	w10, [x9, #0x19]
+10008c404:	cmp	w10, #0x1
+10008c408:	b.eq	0x10008c414
+10008c40c:	str	xzr, [x9, #0x10]
+10008c410:	strb	w8, [x9, #0x18]
+10008c414:	mov	w0, #0x1
+10008c418:	bl	0x10008c430
+
+[调度时间计算]
+10008c8e0:	bl	0x100d1e7e0 ; symbol stub for: _CMTimeGetSeconds
+10008c8e4:	ldr	x9, [x19, #0x88]
+10008c8e8:	ldr	x8, [x19, #0x60]
+10008c8ec:	mov.16b	v8, v0
+10008c8f0:	ldr	w10, [x19, #0x80]
+10008c8f4:	cmp	w10, #0x1
+10008c8f8:	b.eq	0x10008c918
+10008c8fc:	tbz	w26, #0x0, 0x10008c90c
+10008c900:	fsub	d0, d11, d9
+10008c904:	fcmp	d8, d0
+10008c908:	b	0x10008c910
+10008c90c:	fcmp	d8, d11
+10008c910:	mov.16b	v0, v11
+10008c914:	b.mi	0x10008d410
+10008c918:	fmov	d1, x9
+10008c91c:	fsub	d2, d8, d9
+10008c920:	fcmp	d0, d2
+10008c924:	fcsel	d0, d2, d0, ls
+10008c928:	fadd	d11, d0, d1
+10008c92c:	str	x9, [x8]
+10008c930:	ldr	x9, [x19, #0x70]
+10008c934:	str	x9, [x8, #0x8]
+10008c938:	str	d11, [x8, #0x10]
+10008c93c:	strh	wzr, [x8, #0x18]
+
+[取帧标志被清除]
+10008cfd0:	adrp	x8, 3960 ; 0x101004000
+10008cfd4:	ldr	x16, [x8, #0x850]
+10008cfd8:	ldrb	w8, [x20, x16]
+10008cfdc:	ldr	x10, [x19, #0x68]
+10008cfe0:	ldr	x24, [x19, #0x38]
+10008cfe4:	ldr	x27, [x19, #0xa0]
+10008cfe8:	tbnz	w8, #0x0, 0x10008d02c
+10008cfec:	ldrb	w8, [x20, x10]
+10008cff0:	cmp	w8, #0x2
+10008cff4:	b.eq	0x10008d02c
+10008cff8:	adrp	x8, 3960 ; 0x101004000
+10008cffc:	ldr	x8, [x8, #0x888]
+10008d000:	add	x8, x20, x8
+10008d004:	ldrb	w8, [x8, #0x18]
+10008d008:	cmp	w8, #0x1
+10008d00c:	b.ne	0x10008d02c
+10008d010:	adrp	x8, 3959 ; 0x101004000
+10008d014:	ldr	x8, [x8, #0x870]
+10008d018:	add	x8, x20, x8
+10008d01c:	ldr	x9, [x8]
+10008d020:	cbz	x9, 0x10008d5c8
+10008d024:	ldrb	w8, [x8, #0x28]
+10008d028:	b	0x10008d030
+10008d02c:	mov	w8, #0x1
+10008d030:	str	w8, [x19, #0x40]
+10008d034:	strb	wzr, [x20, x16]
+
+[取帧间隔初始化]
+100095d80:	ucvtf	d0, x8
+100095d84:	adrp	x8, 3951 ; 0x101004000
+100095d88:	ldr	x8, [x8, #0x800]
+100095d8c:	sub	x9, x29, #0x70
+100095d90:	ldur	q1, [x9, #-0x100]
+100095d94:	mov.d	v1[1], v0[0]
+100095d98:	add	x8, x19, x8
+100095d9c:	adrp	x9, 3231 ; 0x100d34000
+100095da0:	ldr	q0, [x9, #0xd30]
+100095da4:	fdiv.2d	v0, v0, v1
+100095da8:	str	q0, [x8]
+100095dac:	str	xzr, [x8, #0x10]
+100095db0:	mov	w9, #0x1
+100095db4:	strh	w9, [x8, #0x18]
+
+[指令版本核对]
+100291934:	mov	w19, #0x0
+100291938:	and	w8, w21, #0xff
+10029193c:	cmp	w8, #0x1
+100291940:	b.eq	0x1002918fc
+100291944:	ldr	x8, [x20, #0x10]
+100291948:	cmp	x8, x22
+10029194c:	b.ne	0x1002918fc
+100291950:	mov	w19, #0x1
+100291954:	b	0x1002918fc
+
+[发起指令核对]
+1003620bc:	adrp	x8, 3399 ; 0x1010a9000
+1003620c0:	add	x8, x8, #0x358
+1003620c4:	str	x20, [x21, #0x3280]
+1003620c8:	ldr	x8, [x8]
+1003620cc:	str	x8, [x21, #0x3288]
+1003620d0:	add	x8, x10, x8
+1003620d4:	ldr	x0, [x8]
+1003620d8:	str	x8, [sp, #0x50]
+1003620dc:	ldrb	w1, [x8, #0x8]
+1003620e0:	bl	0x1002918b8
+1003620e4:	tbz	w0, #0x0, 0x1003625bc
+
+[上下文过期]
+1003622cc:	add	x8, x8, #0x3d0 ; literal pool for: "Skipped Skydive command: stale input context."
+
+[输入纠正]
+1003d43ac:	add	x8, x8, #0x800 ; literal pool for: "Commands interrupted for launcher steering."
+
+[切屏释放输入]
+10042cec8:	add	x8, x8, #0x4d0 ; literal pool for: "Released held input while waiting for a new display frame."
+
+[历史版本检查]
+100459a7c:	add	x8, x8, #0x1e0 ; literal pool for: "Stale or conflicting history item revision."
+
+[要求编码关键帧]
+10075833c:	ldr	x8, [x8, #0x30] ; literal pool symbol address: _kVTEncodeFrameOptionKey_ForceKeyFrame
+
+[视频压缩]
+1007584d8:	bl	0x100d1ecc0 ; symbol stub for: _VTCompressionSessionEncodeFrameWithOutputHandler
+
+[标注变化]
+100a49ad4:	add	x8, x8, #0x280 ; literal pool for: "Annotation changed. Check a fresh picture before clicking."
+
+[鼠标换屏]
+100a63b18:	add	x8, x8, #0x670 ; literal pool for: "The pointer changed displays. Wait for a fresh picture."
+
+[任务恢复版本检查]
+100b66b28:	add	x8, x8, #0xdc0 ; literal pool for: "Skydive did not restore the requested task state revision."
