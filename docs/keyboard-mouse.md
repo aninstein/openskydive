@@ -79,7 +79,7 @@
 
 - [菜单识别](../native/NavigationKeys.swift)读取当前前台应用启用的中英文导航菜单，优先使用系统键码，缺失时按当前键盘布局解析字符。控制模式下，当前帧的 `keyboard.bindings` 提供候选。命令名、物理键、修饰键和布局在派发前重新核对。未识别、重复和禁用的组合不进入自动直达路径。
 - [本地规划](../src/local.mjs)和[导航验证](../src/navigation-keys.mjs)支持下载页、历史记录、设置、文件或项目查找、符号、目录和命令面板等单步导航。只对新出现的目标控件记成功。跨窗口和标签切换、按键序列、快捷键配合点击或拖动由执行器支持，仍需调用方或规划器核对目标。键帽可在悬浮球右键「调节 → 显示快捷键」开关。
-- Desktop 的 `agent/shortcut-memory.mjs` 在现有策略库中管理 `key_bindings`，按应用、系统、版本、布局和焦点角色隔离。切换环境需先核对当前菜单。独立 CLI / MCP 只在本次任务中使用当前绑定。教学入口见[浮窗说明](../docs/window-states.md)，仅示范过的按法不会直接写入长期策略。
+- Desktop 的 `agent/shortcut-memory.mjs` 在现有策略库中管理 `key_bindings`，按应用、系统、版本、布局和焦点角色隔离。切换环境需先核对当前菜单。独立 CLI / MCP 只在本次任务中使用当前绑定。教学入口见[浮窗说明](window-states.md)，仅示范过的按法不会直接写入长期策略。
 - 在 Desktop 仓库运行 `node scripts/shortcut-memory.mjs list` 查看。用 `disable PLAN_ID SCOPE` 停用该环境记录，或 `forget PLAN_ID` 忘记该策略下的所有版本。启动前设 `OPENSKYDIVE_NO_MEMORY=1` 或 `OPENSKYDIVE_NO_LOG=1` 可关闭自动策略读写。
 
 **Chrome 实测。** [测试脚本](../scripts/display-test/chrome.mjs)用 Playwright 启动独立临时配置并核对页面。OpenSkydive 从应用菜单读取按法，实际派发系统键盘事件。下载、历史记录和设置三页均取得新控件回执，浏览器地址分别匹配目标。切换到下一标签再返回时，用两个测试页各自的标题核对落点。
@@ -114,13 +114,13 @@ KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive" bas
 
 上表记录 Linux 的测试。该环境的切窗命令默认没有绑定，每轮都需在命令面板选择一次。改绑后，切窗、全项目搜索、转到定义和返回依次使用 `Ctrl+Shift+9`、`Ctrl+Shift+8`、`Ctrl+K` 后接 `Ctrl+7`、`Ctrl+Shift+6`。这些按法只写在测试项目的临时配置里。第四轮仍需核对当前窗口和目标控件。查询次数只统计打开命令面板查找命令的次数。
 
-[四轮结构化回执](../docs/media/ide/linux.json) · [切换后的窗口](../docs/media/ide/switchWindow.png) · [搜索结果](../docs/media/ide/project.png) · [调用点](../docs/media/ide/openResult.png) · [定义](../docs/media/ide/definition.png) · [返回](../docs/media/ide/back.png)
+[四轮结构化回执](media/ide/linux.json) · [切换后的窗口](media/ide/switchWindow.png) · [搜索结果](media/ide/project.png) · [调用点](media/ide/openResult.png) · [定义](media/ide/definition.png) · [返回](media/ide/back.png)
 
 | 跳到定义 | 恢复调用点 |
 | --- | --- |
-| ![定义与行列](../docs/media/ide/definition.png) | ![返回原选区](../docs/media/ide/back.png) |
+| ![定义与行列](media/ide/definition.png) | ![返回原选区](media/ide/back.png) |
 
-**键盘布局。** 在同一隔离的 X11 桌面上切换美式、英式、英式、美式布局，四轮全部通过。首次见到各自布局时学习，之后各自复用，策略库共保留两套环境绑定。美式返回键为 `Ctrl+Alt+-`。英式环境显示 `BrowserBack`，当前适配器使用可见的返回按钮，并将这一步记为 `toolbar`。[布局切换回执](../docs/media/ide/layouts.json)
+**键盘布局。** 在同一隔离的 X11 桌面上切换美式、英式、英式、美式布局，四轮全部通过。首次见到各自布局时学习，之后各自复用，策略库共保留两套环境绑定。美式返回键为 `Ctrl+Alt+-`。英式环境显示 `BrowserBack`，当前适配器使用可见的返回按钮，并将这一步记为 `toolbar`。[布局切换回执](media/ide/layouts.json)
 
 **测试条件。** 图形环境是本机 Docker 中的 Linux ARM64、Xvfb 和 Openbox。独立测试项目关闭了工作区信任提示，容器内以非 root 用户启动测试 IDE，关闭了该进程的 Chromium 沙箱。组合键由 xdotool 注入测试显示器，Playwright 在独立窗口中读取控件、输入搜索文本、选择目标和截图。另用命令行入口对独立的 Weather 项目实测两次，分别学习和复用，reader.ts 2:22 → convert.ts 1:17 → 2:22。命令行入口通过 Playwright 向隔离窗口派发按键。真实项目保留 VS Code 的信任决定，受限模式下若无法解析项目则停止。
 
@@ -141,6 +141,6 @@ node scripts/shortcut-memory.mjs list
 node scripts/ide-test/run.mjs "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
 ```
 
-**macOS 复测。** 锁屏时助手拒绝启动。解锁后，系统前台窗口、VS Code 标题与目标选区三项核对均通过。四轮依次为学习、复用、改键重学和新版本复用，命令面板查询次数依次为 2、0、3、0。默认配置实际使用 ⌃W、⇧⌘F、F12、⌃-。在窗口内使用 Playwright 键盘事件，原生助手独立核对系统前台窗口。按键反馈仍需在原生全桌面执行器单独验收。[Mac 四轮回执](../docs/media/ide/mac.json) · [定义截图](../docs/media/ide/mac-definition.png) · [返回截图](../docs/media/ide/mac-back.png)
+**macOS 复测。** 锁屏时助手拒绝启动。解锁后，系统前台窗口、VS Code 标题与目标选区三项核对均通过。四轮依次为学习、复用、改键重学和新版本复用，命令面板查询次数依次为 2、0、3、0。默认配置实际使用 ⌃W、⇧⌘F、F12、⌃-。在窗口内使用 Playwright 键盘事件，原生助手独立核对系统前台窗口。按键反馈仍需在原生全桌面执行器单独验收。[Mac 四轮回执](media/ide/mac.json) · [定义截图](media/ide/mac-definition.png) · [返回截图](media/ide/mac-back.png)
 
 **仍待验证。** Windows 有前台校验和策略隔离代码，尚无 Windows 实机结果。Linux 的 IDE 适配不代表整个 macOS Desktop 已移植。不同实体电脑、Wayland、远程连接、插件条件键位、任意 IDE、全桌面键帽逐帧计时和纯鼠标对照仍待验证。

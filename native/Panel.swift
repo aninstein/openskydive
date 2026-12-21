@@ -183,7 +183,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private let ring = ActivityRing()
     private let tint = NSView()
     private var mirrored = false
-    private var closingBall = false
+    private var rolling: PanelRoll?
     private var pillMask: CAShapeLayer?
     private var compactInput: Bool { home && !ball && page == nil && !hasRow && !stripVisible }
     private var stripOnLeft = false
@@ -509,7 +509,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard !layingOut, activityLink == nil, !closingBall else {return}
+        guard !layingOut, activityLink == nil, rolling?.closing != true else {return}
         preferredScreen = panel.screen ?? preferredScreen
         // A task strip is transient. Persist the position of the idle surface,
         // even when its progress text has been fitted to the left of the ball.
@@ -746,7 +746,11 @@ final class Controls: NSObject, NSWindowDelegate {
         let frame = NSRect(x:x,y:max(area.minY,min(area.maxY,top)-h),width:w,height:h)
         let animate = transition && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         transition = false
-        if panel.frame != frame { panel.setFrame(frame,display:true,animate:animate) }
+        if let roll = rolling, !compactInput || size != panel.frame.size {
+            roll.stop()
+            rolling = nil
+        }
+        if panel.frame != frame { panel.setFrame(frame,display:!compactInput && !ball,animate:animate) }
         panel.contentView?.layer?.cornerRadius = stripVisible || compactInput ? 0 : ball ? 27 : 20
         panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
@@ -840,7 +844,7 @@ final class Controls: NSObject, NSWindowDelegate {
             let circle = CGRect(x:mirrored ? w-54 : 0,y:0,width:54,height:54)
             let pill = CGRect(x:mirrored ? 0 : 62,y:0,width:max(1,w-62),height:54)
             let mask = pillMask ?? CAShapeLayer()
-            mask.path = PanelMotion.shape(circle,pill)
+            if rolling == nil { mask.path = PanelMotion.shape(circle,pill) }
             pillMask = mask
             panel.contentView?.layer?.mask = mask
             logo.frame = circle
@@ -1073,11 +1077,22 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func roll(_ closing:Bool) {
-        guard let mask=pillMask else {return}
-        PanelMotion.roll(mask:mask,art:canopy,circle:logo.frame,pill:composer.frame,closing:closing)
+        guard let mask=pillMask else { if closing {collapse()}; return }
+        let roll = PanelRoll(mask:mask,art:canopy,controls:[composer,speak,fold],
+                             circle:logo.frame,pill:composer.frame,closing:closing)
+        rolling = roll
+        roll.begin { [weak self,weak roll] in
+            guard let self, let roll, self.rolling === roll else {return}
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.rolling = nil
+            if closing && self.compactInput { self.collapse() }
+            roll.stop()
+            CATransaction.commit()
+        }
     }
     @objc func toggleBall() {
-        if closingBall {return}
+        if rolling != nil {return}
         if compactTask && teaching == nil {toggle();return}
         if teaching != nil {
             paused.toggle()
@@ -1096,15 +1111,7 @@ final class Controls: NSObject, NSWindowDelegate {
         if !ball {
             stopListening()
             if compactInput && animate {
-                closingBall = true
                 roll(true)
-                Task { [weak self] in
-                    try? await Task.sleep(for:.milliseconds(570))
-                    guard let self else{return}
-                    self.closingBall=false
-                    guard self.compactInput else {self.resize();return}
-                    self.collapse()
-                }
                 return
             }
             if compactInput {collapse();return}
@@ -1142,6 +1149,11 @@ final class Controls: NSObject, NSWindowDelegate {
     func dismiss() {
         if showingActivity { sharedPause?() }
         hidden = true
+        if let roll = rolling {
+            rolling = nil
+            roll.stop()
+            if roll.closing && compactInput { collapse() }
+        }
         stopListening()
         if !home && !paused && !finished {
             if approved { pauseForCorrection() }

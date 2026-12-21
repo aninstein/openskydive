@@ -175,6 +175,23 @@ import Security
     home.onCompose = { sent.append($0); return nil }
     home.setIdle("",detail:"")
     let compact = home.panel.frame
+    // The gap, reveal and angle must share the same phase in both directions.
+    for mirrored in [false,true] {
+        let circle = CGRect(x:mirrored ? 390 : 0,y:0,width:54,height:54)
+        let pill = CGRect(x:mirrored ? 0 : 62,y:0,width:382,height:54)
+        for step in 0...100 {
+            let fraction = CGFloat(step)/100
+            let frame = PanelMotion.frame(circle:circle,pill:pill,progress:fraction)
+            let travel = mirrored ? frame.circle.minX : 444-frame.circle.maxX
+            let gap = mirrored ? frame.circle.minX-frame.pill.maxX : frame.pill.minX-frame.circle.maxX
+            guard abs(travel-390*fraction) < 0.001,
+                  abs(frame.angle-(mirrored ? 1 : -1)*2*CGFloat.pi*fraction) < 0.001,
+                  abs(frame.pill.width-max(0,travel-8)) < 0.001,
+                  frame.pill.isEmpty || abs(gap-8) < 0.001,
+                  step != 100 || (frame.circle == circle && frame.pill == pill)
+            else { throw Failure("floating input roll at step \(step)") }
+        }
+    }
     guard !home.panel.styleMask.contains(.titled),home.panel.canBecomeKey,
           home.panel.isMovableByWindowBackground, !home.panel.isVisible,
           home.headline.isHidden, home.status.isHidden, home.primary.isHidden, home.stop.isHidden,

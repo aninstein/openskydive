@@ -179,10 +179,10 @@ function layout(){
  const w=stage.clientWidth,h=stage.clientHeight
  const full=Math.min(382,w-D-gap-2*margin),len=mode==='task'?Math.min(276,full):full
  const span=D+gap+full, height=wide?128:D
- const origin=anchor||{x:(w-D)/2,y:h*.49-D/2}
+ const origin=anchor||{x:(w-D+full+gap)/2,y:h*.49-D/2}
  const right=origin.right??(origin.x+D/2>=w/2)
- // Roll toward the free side, then reveal the bar into the vacated space.
- const left=clamp(origin.left??(origin.x-(full+gap)/2),margin,w-span-margin)
+ // Keep the far end anchored at the resting ball while the near end follows it.
+ const left=clamp(origin.left??(origin.x-(right?full+gap:0)),margin,w-span-margin)
  const x=mode==='ball'?origin.x:right?left:left+full+gap
  const y=clamp(origin.y,0,h-height)
  place(ball,x,y)
@@ -245,9 +245,24 @@ function show(next,focus=false){
  const rate=slow?2:1
  const motion=(el,frames,duration,delay=0)=>el.animate(frames,{duration:duration*rate,delay:delay*rate,easing:'cubic-bezier(.32,.02,.18,1)',fill:'backwards'})
  const dx=from.x-to.x,dy=from.y-to.y
- if(old==='ball'&&next==='input'){
-   motion(ball,[{transform:'translate('+dx+'px,'+dy+'px) rotate('+(-end.dir*360)+'deg)'},{transform:'translate(0,0) rotate(0deg)'}],360)
-   motion(bar,[{opacity:0,transform:'scale(.16,.8)'},{opacity:1,transform:'scale(1.025,1.01)',offset:.78},{opacity:1,transform:'scale(1)'}],210,360)
+ if((old==='ball'&&next==='input')||(old==='input'&&next==='ball')){
+   const closing=next==='ball'
+   if(closing)bar.hidden=false
+   const width=bar.offsetWidth
+   const frames=Array.from({length:49},(_,i)=>{
+     const t=i/48
+     return t*(.4+.6*t*(3-2*t))
+   })
+   const options={duration:800*rate,easing:'linear'}
+   const travel=frames.map(p=>({transform:'translateX('+(dx*(1-p))+'px) rotate('+(-Math.sign(dx)*360*p)+'deg)'}))
+   const reveal=frames.map(t=>{
+     const hidden=Math.min(width,(width+gap)*(closing?t:1-t))
+     const inset=Math.max(0,(D-width+hidden)/2)
+     return {clipPath:'inset('+inset+'px '+(end.dir>0?hidden:0)+'px '+inset+'px '+(end.dir<0?hidden:0)+'px round 27px)'}
+   })
+   ball.animate(travel,options)
+   const clip=bar.animate(reveal,{...options,fill:'forwards'})
+   clip.onfinish=()=>{if(closing&&mode==='ball')bar.hidden=true;clip.cancel()}
  }else if(next==='ball'){
    motion(ball,[{transform:'translate('+dx+'px,'+dy+'px) rotate('+(Math.sign(dx)*360)+'deg)'},{transform:'translate(0,0) rotate(0deg)'}],320)
  }else{
@@ -319,7 +334,7 @@ ball.onpointermove=e=>{
    const right=ball.offsetLeft<bar.offsetLeft
    const full=Math.min(382,w-D-gap-2*margin)
    const left=clamp(drag.left+dx-(right?0:full+gap),margin,w-D-full-gap-margin)
-   anchor={x:left+(full+gap)/2,y,left,right}
+   anchor={x:left+(right?full+gap:0),y,left,right}
  }
  layout()
 }
