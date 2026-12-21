@@ -9,12 +9,24 @@ final class LocalDictation: @unchecked Sendable {
     private let input = AsyncStream<AnalyzerInput>.makeStream()
     private let converter: AVAudioConverter
 
-    init(format:AVAudioFormat) async throws {
+    // Resolve assets before opening the mic. Consecutive turns reuse this format,
+    // with separate analyzers so late words cannot leak into the next command.
+    static func outputFormat() async throws -> AVAudioFormat {
+        let module = SpeechTranscriber(locale:Locale(identifier:"zh_CN"),preset:.progressiveTranscription)
         guard SpeechTranscriber.isAvailable,
               await SpeechTranscriber.installedLocales.contains(where:{$0.identifier == "zh_CN"}),
-              let output = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[module]),
-              let converter = AVAudioConverter(from:format,to:output)
+              let output = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[module])
         else {throw Failure("请在系统设置 → 键盘 → 听写中添加普通话，或选择云端听写。")}
+        return output
+    }
+
+    convenience init(format:AVAudioFormat) async throws {
+        let output = try await Self.outputFormat()
+        try self.init(format:format,output:output)
+    }
+
+    init(format:AVAudioFormat,output:AVAudioFormat) throws {
+        guard let converter = AVAudioConverter(from:format,to:output) else {throw Failure("无法转换麦克风的音频格式。")}
         converter.primeMethod = .none
         self.converter = converter
     }

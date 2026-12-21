@@ -1,20 +1,21 @@
 // Resolve visible labels without granting input. Collapse OCR echoes of
 // an accessibility control, but keep distinct locations with identical names.
-export function visibleLabels(controls, text) {
+export function visibleLabels(controls, text, dense = false) {
   const valid = (item) => Array.isArray(item.at) && item.at.length === 2 && item.at.every(Number.isFinite)
-  const native = controls.filter(valid).slice(0, 80)
+  const native = controls.filter(valid).slice(0, dense ? 100 : 80)
   const words = text
     .filter(
       (o) =>
         valid(o) &&
         !native.some((c) => c.text === o.text && Math.hypot(c.at[0] - o.at[0], c.at[1] - o.at[1]) < 14),
     )
-    .slice(0, 65)
-  return [...native, ...words].map(({ text, role, at }, index) => ({
+    .slice(0, dense ? 512 : 65)
+  return [...native, ...words].map(({ text, role, at, layer }, index) => ({
     id: index + 1,
     text,
     role: role || 'OCR',
     at,
+    ...(dense && layer && {layer}),
   }))
 }
 

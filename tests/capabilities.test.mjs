@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('CLI and stdio MCP keep task tools but do not expose or initialize the Desktop agent',t=>{
+test('CLI and stdio MCP keep task tools but do not expose or initialize a personal agent',t=>{
   const home=mkdtempSync(join(tmpdir(),'sky-base-'))
   t.after(()=>rmSync(home,{recursive:true,force:true}))
   const cli=(args,input)=> {
@@ -15,7 +15,7 @@ test('CLI and stdio MCP keep task tools but do not expose or initialize the Desk
     assert.ifError(result.error)
     return result
   }
-  const absent=['memory','strategy','personal','desktop']
+  const absent=['memory','strategy','personal','private-agent']
   const help=cli(['--help'])
   assert.equal(help.status,0)
   for(const op of absent) {
@@ -47,6 +47,6 @@ test('CLI and stdio MCP keep task tools but do not expose or initialize the Desk
   assert.deepEqual(tools.map(t=>t.name).sort(),['openskydive','openskydive_board','openskydive_task'])
   assert.deepEqual(tools.find(t=>t.name===schema.name),schema)
   calls.forEach((_,i)=>assert.equal(results.get(i+2).isError,true))
-  for(const folder of ['.openskydive/strategies','Library/Application Support/OpenSkydive/Desktop',
-    'Library/Application Support/OpenSkydive/Personal']) assert.ok(!existsSync(join(home,folder)))
+  assert.ok(!existsSync(join(home,'.openskydive/strategies')))
+  assert.ok(!existsSync(join(home,'Library/Application Support/OpenSkydive/tasks.json')))
 })

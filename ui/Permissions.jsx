@@ -83,7 +83,7 @@ export function Permissions({access,blocked,openDSH,voiceError}){
       <strong>这台 Mac 的权限</strong>
       <button disabled={!!pending} onClick={()=>check()}><Icon name="retry" size={15}/>{pending?'正在检查…':'重新检查'}</button>
     </div>
-    <p>点「请求授权」后按系统提示操作。没弹窗？点「打开设置」，在「隐私与安全性」中允许启动插件的应用（桌面版通常是 DeepSeek Harness，网页版可能是终端）。按系统提示重启后再检查。</p>
+    <p>点「请求授权」后按系统提示操作。没弹窗？点「打开设置」，在「隐私与安全性」中允许启动插件的应用（例如 DeepSeek Harness 或启动服务的终端）。按系统提示重启后再检查。</p>
     {error&&<p role="alert">{error}</p>}
     {voiceError?[voice,desktop]:[desktop,voice]}
   </div>

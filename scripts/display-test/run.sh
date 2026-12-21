@@ -29,7 +29,9 @@ for _ in {1..50};do
 done
 grep '^ready ' "$dir/hits"
 sleep 1
-if [[ -n "${KEY_TEST_BINARY:-}" ]]; then
+if [[ -n "${NAVIGATION_TEST:-}" ]]; then
+  node scripts/display-test/navigation.mjs "$dir/hits"
+elif [[ -n "${KEY_TEST_BINARY:-}" ]]; then
   node scripts/display-test/keyboard.mjs "$dir/hits" "$KEY_TEST_BINARY"
 else
   node scripts/display-test/verify.mjs "$dir/hits"

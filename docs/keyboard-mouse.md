@@ -2,6 +2,8 @@
 
 2026-12-21 · [交互原型](keyboard-mouse.html) · macOS 本地执行器与 VS Code 跨平台适配，平台实测范围见文末
 
+需要实现按住 ⌘ 点击 IDEA 方法、示教组合手势或验证引用结果时，见[键鼠组合手势技术方案](keyboard-mouse-gestures.md)。
+
 **用户换一台电脑，仍然只需说「切到编辑器，在整个项目里搜一下这个函数，打开它的定义」。** OpenSkydive 自己查清这台电脑上如何切窗口、搜代码和跳转。能用快捷键就优先用，需要定位具体对象时配合鼠标。第一次做对后记住策略，下一次少找菜单。用户改键后，自动学会新按法。
 
 目标覆盖 macOS、Windows、Linux 和不同键盘布局、语言、应用版本及自定义键位。现有原生执行器以 macOS 为起点。各平台分别实现系统观察、键位解析、事件派发和回读，独立验收。缺少系统接口或权限时，仍可从可见界面学习，按实际能力回退或说明限制。
@@ -28,7 +30,7 @@
 
 ## 接入现有策略记忆
 
-沿用 OpenSkydive Desktop 的 `agent/experience.mjs`、`agent/strategies.mjs` 和 `agent/memory-store.mjs`，通过 `StrategyMemory` 在现有 `~/.openskydive/strategies/memory.sqlite` 中管理。当前自动学习主要采集单应用点击和滚动，键盘与组合手势需要扩展。以下是拟议的存储方式。
+使用 [navigation.sqlite](../src/navigation-store.mjs) 记录已验证的导航。只写入路径令牌、作用域摘要和成功失败计数。
 
 | 保存什么 | 如何复用 |
 | --- | --- |
@@ -42,7 +44,7 @@
 - **召回 → 再核对。** 先按来源、应用和目标找策略，再在当前环境选择已验证的按法。优先使用可靠的快捷键，效果相当时参考成功率和耗时。执行前复核当前配置、可见锚点、焦点和权限。检索相似度不能代替授权。没有历史记录也能从菜单重新学，无需跨设备同步或上传个人配置。
 - **失效 → 重学。** 确定按法不符时只停用该环境的绑定，保留旧版本和可用鼠标路径。失败的完整计划仍遵守原有停用规则。先重新观察，明确未生效才改走其他路径。效果不明、已部分执行或用户接管时停止，不重放。旧任务迟到的回执不能覆盖新版本或恢复已忘记的策略。
 - **用户可控。** 支持查看学习来源、适用范围、最后验证结果、停用和忘记。忘记时一并清理绑定和检索缓存。关闭记忆或日志后只做任务内适配。长期只存受限动作及脱敏结果，禁止保存搜索词、代码、网址参数、原始键流、截图、剪贴板和可执行脚本。
-- **入口一致。** Desktop 负责长期策略。独立 CLI、MCP 复用相同的发现、校验、派发和回执协议，由宿主提供策略或本次临时学习，保持[基础包边界](../tests/capabilities.test.mjs)，不自行初始化 Desktop 记忆库。
+- **入口一致。** CLI 和 MCP 共用发现、校验、派发和回执协议。每次按当前环境重新验证。
 
 ## 如何选键盘、鼠标或两者配合
 
@@ -79,8 +81,7 @@
 
 - [菜单识别](../native/NavigationKeys.swift)读取当前前台应用启用的中英文导航菜单，优先使用系统键码，缺失时按当前键盘布局解析字符。控制模式下，当前帧的 `keyboard.bindings` 提供候选。命令名、物理键、修饰键和布局在派发前重新核对。未识别、重复和禁用的组合不进入自动直达路径。
 - [本地规划](../src/local.mjs)和[导航验证](../src/navigation-keys.mjs)支持下载页、历史记录、设置、文件或项目查找、符号、目录和命令面板等单步导航。只对新出现的目标控件记成功。跨窗口和标签切换、按键序列、快捷键配合点击或拖动由执行器支持，仍需调用方或规划器核对目标。键帽可在悬浮球右键「调节 → 显示快捷键」开关。
-- Desktop 的 `agent/shortcut-memory.mjs` 在现有策略库中管理 `key_bindings`，按应用、系统、版本、布局和焦点角色隔离。切换环境需先核对当前菜单。独立 CLI / MCP 只在本次任务中使用当前绑定。教学入口见[浮窗说明](window-states.md)，仅示范过的按法不会直接写入长期策略。
-- 在 Desktop 仓库运行 `node scripts/shortcut-memory.mjs list` 查看。用 `disable PLAN_ID SCOPE` 停用该环境记录，或 `forget PLAN_ID` 忘记该策略下的所有版本。启动前设 `OPENSKYDIVE_NO_MEMORY=1` 或 `OPENSKYDIVE_NO_LOG=1` 可关闭自动策略读写。
+- 运行 `openskydive strategies` 查看导航库统计。设 `OPENSKYDIVE_NO_MEMORY=1` 或 `OPENSKYDIVE_NO_LOG=1` 可关闭导航学习。
 
 **Chrome 实测。** [测试脚本](../scripts/display-test/chrome.mjs)用 Playwright 启动独立临时配置并核对页面。OpenSkydive 从应用菜单读取按法，实际派发系统键盘事件。下载、历史记录和设置三页均取得新控件回执，浏览器地址分别匹配目标。切换到下一标签再返回时，用两个测试页各自的标题核对落点。
 
@@ -126,16 +127,9 @@ KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive" bas
 
 ### 使用入口和限制
 
-在相邻的 OpenSkydive Desktop 仓库运行以下命令。示例中的项目应包含调用 `celsius` 的 `reader.ts`。调用位置不唯一时加 `--line 2`。若 VS Code 不在默认位置，用 `--code` 指向编辑器可执行文件。Linux X11 需安装 xdotool。此入口会新开两个隔离窗口，结束后关闭，不连接日常使用的 IDE 会话。
+[键位解析](../src/ide-keys.mjs)读取测试配置中指定的导航命令。四轮测试在同一个进程中复用成功记录，改键后重新探索。测试记录不写入用户的策略库。
 
-```sh
-node scripts/ide-navigation.mjs --project /path/to/Weather --file reader.ts --symbol celsius
-node scripts/shortcut-memory.mjs list
-```
-
-[键位解析](../src/ide-keys.mjs)只读取 VS Code 默认用户配置中这四个导航命令的无条件绑定，也可用 `--keymap` 指定文件。重复、冲突、带执行参数或上下文条件的相关绑定会停止导入。不会复制工作区脚本和插件。布局、系统、版本、配置来源和生效键位参与复用判断。首次成功后 Desktop 的策略库只保留导航步骤、环境摘要、按法和验证计数。截图与测试词仅用于这里的合成样例。单步快捷键与整套操作都可停用和忘记。
-
-[流程执行器](../src/ide-navigation.mjs)和[隔离窗口](../src/vscode-host.mjs)目前覆盖英文界面的 VS Code、常规 JS / TS 跨文件函数、唯一可见的搜索结果以及可解析的签名。遇到重名歧义、未确认的焦点、签名缺失或多定义选择框时停止。普通 Desktop 对话的单步导航与这个专用入口分开。复测脚本在核心仓库运行，传入 VS Code 可执行文件。
+[流程执行器](../src/ide-navigation.mjs)和[隔离窗口](../src/vscode-host.mjs)覆盖英文界面的 VS Code、常规 JS / TS 跨文件函数和唯一可见的搜索结果。遇到歧义或焦点不明时停止。
 
 ```sh
 node scripts/ide-test/run.mjs "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
@@ -143,4 +137,4 @@ node scripts/ide-test/run.mjs "/Applications/Visual Studio Code.app/Contents/Mac
 
 **macOS 复测。** 锁屏时助手拒绝启动。解锁后，系统前台窗口、VS Code 标题与目标选区三项核对均通过。四轮依次为学习、复用、改键重学和新版本复用，命令面板查询次数依次为 2、0、3、0。默认配置实际使用 ⌃W、⇧⌘F、F12、⌃-。在窗口内使用 Playwright 键盘事件，原生助手独立核对系统前台窗口。按键反馈仍需在原生全桌面执行器单独验收。[Mac 四轮回执](media/ide/mac.json) · [定义截图](media/ide/mac-definition.png) · [返回截图](media/ide/mac-back.png)
 
-**仍待验证。** Windows 有前台校验和策略隔离代码，尚无 Windows 实机结果。Linux 的 IDE 适配不代表整个 macOS Desktop 已移植。不同实体电脑、Wayland、远程连接、插件条件键位、任意 IDE、全桌面键帽逐帧计时和纯鼠标对照仍待验证。
+**仍待验证。** Windows 有前台校验和策略隔离代码，尚无 Windows 实机结果。Linux 的 IDE 适配不代表整个 macOS 执行器 已移植。不同实体电脑、Wayland、远程连接、插件条件键位、任意 IDE、全桌面键帽逐帧计时和纯鼠标对照仍待验证。

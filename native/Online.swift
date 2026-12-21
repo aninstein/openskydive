@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import CryptoKit
 
 enum Provider: String, Codable, CaseIterable {
@@ -19,11 +18,59 @@ enum Provider: String, Codable, CaseIterable {
 }
 
 // The queue only receives this reference. Keys and URLs stay in the native client.
-struct OnlineReference: Decodable, Equatable {
+enum ModelRole: String, Codable, CaseIterable {
+    case chat = "对话", vision = "桌面视觉"
+}
+
+// Only nonsecret references are persisted in preferences.
+struct ModelAssignments: Codable {
+    private var profiles: [OnlineReference] = []
+    private var active: [String:String] = [:]
+    private static let key = "model.assignments.v2"
+
+    static func load(_ defaults: UserDefaults = .standard) -> Self {
+        var value = defaults.data(forKey:key).flatMap { try? JSONDecoder().decode(Self.self,from:$0) } ?? Self()
+        if defaults === UserDefaults.standard, let stored = try? OnlineProfile.store.read() {
+            value.profiles = stored.map { $0.reference }
+        }
+        return value
+    }
+    func save(_ defaults: UserDefaults = .standard) {
+        defaults.set(try? JSONEncoder().encode(self),forKey:Self.key)
+    }
+    func options(_ role: ModelRole) -> [OnlineReference] {
+        profiles.filter { ($0.vision == true) == (role == .vision) }
+    }
+    func selected(_ role: ModelRole) -> OnlineReference? {
+        options(role).first { $0.fingerprint == active[role.rawValue] }
+    }
+    mutating func select(_ role: ModelRole, _ ref: OnlineReference?) {
+        if let ref {
+            guard (ref.vision == true) == (role == .vision) else { return }
+            profiles.removeAll { $0.slot == ref.slot }
+            profiles.append(ref)
+        }
+        active[role.rawValue] = ref?.fingerprint
+    }
+    mutating func remove(_ role: ModelRole, _ ref: OnlineReference) {
+        profiles.removeAll { $0 == ref }
+        if active[role.rawValue] == ref.fingerprint { active.removeValue(forKey:role.rawValue) }
+    }
+}
+
+struct OnlineReference: Codable, Equatable, Identifiable {
+    var role:ModelRole { vision == true ? .vision : .chat }
+    var id:String { slot }
     let provider: Provider
     let model, fingerprint: String
     let images: Bool
-    var fields: JSON { ["provider":provider.rawValue,"model":model,"fingerprint":fingerprint,"images":images] }
+    var vision: Bool? = nil
+    var slot: String { (vision == true ? "vision/" : "chat/") + provider.rawValue + "/" + model }
+    var fields: JSON {
+        var result: JSON = ["provider":provider.rawValue,"model":model,"fingerprint":fingerprint,"images":images]
+        if vision == true { result["vision"] = true }
+        return result
+    }
 }
 
 final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -38,6 +85,7 @@ struct OnlineProfile: Codable {
     var base, model, key: String
     var images = false
     var revision = UUID()
+    var vision: Bool?
 
     init(_ provider: Provider) {
         self.provider = provider
@@ -47,7 +95,7 @@ struct OnlineProfile: Codable {
     var reference: OnlineReference {
         let identity = [provider.rawValue, base, model, String(images), revision.uuidString].joined(separator:"\n")
         let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format:"%02x",$0) }.joined()
-        return OnlineReference(provider:provider,model:model,fingerprint:digest,images:images)
+        return OnlineReference(provider:provider,model:model,fingerprint:digest,images:images,vision:vision)
     }
 
     func endpoint() throws -> URL {
@@ -62,36 +110,14 @@ struct OnlineProfile: Codable {
         return url.path.hasSuffix("/chat/completions") ? url : url.appendingPathComponent("chat/completions")
     }
 
-    private static func query(_ provider:Provider) -> JSON {
-        [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:sharedBundle + ".online",
-         kSecAttrAccount as String:provider.rawValue]
+    static let store = ProfileFile(directory:URL.applicationSupportDirectory.appendingPathComponent("OpenSkydive"))
+    static func read(_ provider: Provider, vision:Bool = false, matching ref:OnlineReference? = nil) throws -> Self? {
+        try store.read().last { $0.provider == provider && ($0.vision == true) == vision &&
+            (ref == nil || $0.reference == ref) }
     }
-    static func read(_ provider: Provider) throws -> OnlineProfile? {
-        var query = query(provider)
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary,&item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data,
-              let profile = try? JSONDecoder().decode(Self.self,from:data), profile.provider == provider
-        else { throw Failure("无法读取钥匙串，请检查访问权限。") }
-        return profile
-    }
-    func save() throws {
-        _ = try endpoint()
-        var attrs = Self.query(provider)
-        let payload = try JSONEncoder().encode(self)
-        attrs[kSecValueData as String] = payload
-        var status = SecItemAdd(attrs as CFDictionary,nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(Self.query(provider) as CFDictionary,[kSecValueData as String:payload] as CFDictionary)
-        }
-        guard status == errSecSuccess else { throw Failure("无法保存到登录钥匙串。") }
-    }
-    static func remove(_ provider:Provider) throws {
-        let result = SecItemDelete(query(provider) as CFDictionary)
-        guard [errSecSuccess,errSecItemNotFound].contains(result) else { throw Failure("未能删除钥匙串中的配置。") }
+    func save() throws { try Self.store.upsert(self) }
+    static func remove(_ provider:Provider, vision:Bool = false, matching ref: OnlineReference? = nil) throws {
+        if let profile = try read(provider,vision:vision,matching:ref) { try store.remove(profile.reference) }
     }
 
     func request(system:String, prompt:String, jpeg:String?) throws -> URLRequest {
@@ -126,14 +152,77 @@ struct OnlineProfile: Codable {
         let session = URLSession(configuration:config,delegate:NoRedirects(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         let req = try request(system:system,prompt:prompt,jpeg:jpeg)
-        let (bytes,response) = try await session.bytes(for:req)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw Failure("API \(code)") }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < 1_048_576 else { throw Failure("API 返回过长。") }
-            data.append(byte)
+        do {
+            let (bytes,response) = try await session.bytes(for:req)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(code) else { throw Failure("API \(code)") }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 1_048_576 else { throw Failure("API 返回过长。") }
+                data.append(byte)
+            }
+            return try Self.response(data,status:code)
+        } catch let error as URLError {
+            throw Failure(error.code == .timedOut ? "在线请求超时" : "在线服务连接失败")
         }
-        return try Self.response(data,status:code)
+    }
+}
+
+// Machine-local only. Lock the directory for the complete read/modify/replace operation.
+struct ProfileFile {
+    let directory:URL
+    var file:URL {directory.appendingPathComponent("online-credentials.json")}
+    private let invalid = Failure("请检查本机在线模型配置文件的格式和权限。")
+    func read() throws -> [OnlineProfile] {
+        let fd = open(file.path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        if fd < 0 {
+            if errno == ENOENT { return [] }
+            throw invalid
+        }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        defer {try? handle.close()}
+        var info = stat()
+        guard fstat(fd,&info)==0,info.st_mode & S_IFMT == S_IFREG,info.st_uid == getuid(),
+              info.st_size <= 1048576,let data = try? handle.readToEnd(),
+              let values = try? JSONDecoder().decode([OnlineProfile].self,from:data)
+        else { throw invalid }
+        return values
+    }
+    func upsert(_ value: OnlineProfile, replacing old:OnlineReference? = nil, inserting:Bool = false) throws {
+        _ = try value.endpoint()
+        try change { rows in
+            if let old, !rows.contains(where:{ $0.reference == old }) {
+                throw Failure("模型已被修改，请重新打开配置。")
+            }
+            if (inserting || old != nil), rows.contains(where:{ $0.reference.slot == value.reference.slot && $0.reference != old }) {
+                throw Failure("该用途下已有同名模型，请在列表中编辑。")
+            }
+            rows.removeAll { $0.reference.slot == value.reference.slot || $0.reference == old }
+            rows.append(value)
+        }
+    }
+    func remove(_ ref: OnlineReference) throws {
+        try change { $0.removeAll { $0.reference == ref } }
+    }
+    private func change(_ edit:(inout [OnlineProfile]) throws ->Void) throws {
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,
+                                                attributes:[.posixPermissions:0o700])
+        let lock = open(directory.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+        guard lock >= 0 else { throw invalid }
+        defer {close(lock)}
+        var values = try read()
+        try edit(&values)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
+        let data = try encoder.encode(values)
+        guard data.count <= 1048576 else { throw invalid }
+        let temp = directory.appendingPathComponent(".online-credentials."+UUID().uuidString)
+        let fd = open(temp.path,O_WRONLY | O_CREAT | O_EXCL,0o600)
+        guard fd >= 0 else { throw invalid }
+        defer {unlink(temp.path)}
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        try handle.write(contentsOf:data)
+        try handle.close()
+        guard rename(temp.path,file.path)==0 else { throw invalid }
     }
 }

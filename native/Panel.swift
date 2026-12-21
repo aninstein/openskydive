@@ -45,7 +45,7 @@ private final class PanelBody: NSView {
     override var isFlipped: Bool { true }
 }
 
-// Only presentation preferences travel between the chat window and the desktop helper.
+// Only presentation preferences travel between the window and the helper.
 struct PanelPreferences: Codable {
     var expanded: Bool
     var x, top: CGFloat
@@ -577,22 +577,7 @@ final class Controls: NSObject, NSWindowDelegate {
         focusDraft()
     }
 
-    #if DESKTOP_HELPER
-    func configureLive() {
-        setRecording(true)
-        title("实时协作")
-        announce.state = .off
-        announce.toolTip = "用系统声音朗读看屏答案和执行结果，建议佩戴耳机"
-        resize()
-    }
-    #endif
 
-    #if DESKTOP_HELPER
-    func pauseLive() {
-        guard !paused else {return}
-        pauseForCorrection()
-    }
-    #endif
 
     private func icon(_ button:NSButton,_ name:String,_ label:String,_ tint:NSColor = .labelColor) {
         let symbol = NSImage(systemSymbolName:name,accessibilityDescription:label)

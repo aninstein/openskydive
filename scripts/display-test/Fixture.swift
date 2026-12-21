@@ -34,6 +34,11 @@ final class Test:NSObject {
  @objc func chord(_ sender:NSMenuItem) {
     print("chord",sender.keyEquivalent);fflush(stdout)
  }
+ @objc func settings(_ sender:NSButton) {
+    result.stringValue="偏好设置"
+    sender.frame.origin.x += 35
+    print("settings opened");fflush(stdout)
+ }
  @objc func downloads(_ sender:NSMenuItem) {
     result.stringValue="下载内容"
     print("key downloads");fflush(stdout)
@@ -95,6 +100,11 @@ final class Test:NSObject {
     w.makeKeyAndOrderFront(nil)
     w.setFrameOrigin(NSPoint(x:r.midX-340,y:r.midY-230))
     if n==1 {
+        if ProcessInfo.processInfo.environment["NAVIGATION_TEST"] != nil {
+            let settings=NSButton(title:"设置",target:self,action:#selector(settings(_:)))
+            settings.frame=NSRect(x:390,y:20,width:130,height:40)
+            w.contentView!.addSubview(settings)
+        }
         let drag=DragSample(frame:NSRect(x:55,y:18,width:310,height:42))
         drag.title="拖动样本"
         w.contentView!.addSubview(drag)
@@ -114,6 +124,7 @@ final class Test:NSObject {
     windows.append(w)
     print("fixture",n,w.windowNumber);fflush(stdout)
   }
+  if ProcessInfo.processInfo.environment["NAVIGATION_TEST"] != nil { windows.first?.makeKeyAndOrderFront(nil) }
   app.activate(ignoringOtherApps:true)
   print("ready",windows.count);fflush(stdout)
  }

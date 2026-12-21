@@ -5,12 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-// Only the private conversation worker needs Desktop-specific live collaboration.
-// An MCP process launched from the same bundle uses the base helper like any CLI.
-const agent = import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') &&
-  process.argv[1] === fileURLToPath(new URL('../worker.mjs',import.meta.url))
-export const executable = fileURLToPath(new URL(agent ? '../../MacOS/OpenSkydive Desktop' :
-  '../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
+export const executable = fileURLToPath(new URL('../bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {
   const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })
@@ -26,7 +21,7 @@ export class Bridge {
   // A new frame after resume creates a new cancellation scope.
   turn = new AbortController()
   constructor(command = executable, args = command === executable ? ['--service'] : []) {
-    this.taskHost = process.platform === 'darwin' && !agent && command === executable && (args.includes('--motion') || args.includes('--immediate') || args.includes('--shared-ui'))
+    this.taskHost = process.platform === 'darwin' && command === executable && (args.includes('--motion') || args.includes('--immediate') || args.includes('--shared-ui'))
     const video = new VideoWindow()
     const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => child.once('close', () => {
@@ -45,10 +40,13 @@ export class Bridge {
       try {
         const data = JSON.parse(line)
         if (data.event === 'streamFrame') {
-          video.push(data)
+          if (video.push(data)) this.onStreamFrame?.(data)
           return
         }
-        if (data.event === 'panelPaused' || data.event === 'takeover') video.clear()
+        if (data.event === 'panelPaused' || data.event === 'takeover') {
+          video.clear()
+          this.onStreamFrame?.(null)
+        }
         if (data.frame && data.scope) data.video = video.prior(data)
         if (data.event === 'panel') {
           this.onPanel?.(data)

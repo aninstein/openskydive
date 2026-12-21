@@ -48,7 +48,7 @@ Qwen3-VL 读取规则，选择音高匹配策略并识别键盘范围。控制�
 
 第一轮开启教学，第二轮直接执行。每轮只通过打包版的 `ask` 入口提交一次请求。执行器读取 Chrome 的辅助功能控件，在建议列表展开后重新定位搜索按钮，最后核对目标页。这里验证的是本机网页操作，未经过 Codex 或 Claude Code。
 
-[看文字提示、虚拟指针和箭头标注](https://github.com/aninstein/openskydive-desktop#在页面上指出下一步) · [下载 27 秒桌面指引录屏](https://github.com/aninstein/openskydive-desktop/raw/refs/heads/main/docs/media/guide.mp4)
+[文字提示、虚拟指针和箭头标注](cli.md)
 
 ## 视觉模型
 

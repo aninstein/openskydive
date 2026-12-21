@@ -17,9 +17,7 @@
 - **[Set up MCP](#set-up-mcp)** to let Codex, Claude Code or another agent plan tasks and call OpenSkydive tools.
 - **[Use the CLI](#use-the-cli)** to run a task from Terminal or a script. Start by pointing to a search box without clicking it.
 
-CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context. Open [OpenSkydive Desktop](https://github.com/aninstein/openskydive/releases/download/v1.3.0/OpenSkydive-Desktop-0.3.0-macOS-arm64.zip) for the personal agent, persistent memory and skill management. Desktop supplies these views as a separate module loaded into the existing window. The CLI and MCP package excludes the module and the agent runtime.
-
-[Download Desktop 0.3.0 for Apple Silicon](https://github.com/aninstein/openskydive/releases/download/v1.3.0/OpenSkydive-Desktop-0.3.0-macOS-arm64.zip) · [Setup and model downloads](http://www.lichangan.com/docs.en.html#desktop)
+CLI and MCP provide screen control, drawing, speech and scheduling. Your host manages conversation context.
 
 ## Get started
 
@@ -27,7 +25,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. The native executor and au
 
 ### Install a host plugin
 
-Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.3.0/openskydive-plugins-1.3.0.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.3.0/dsh-openskydive-1.3.0.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
+Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-plugins-1.4.0.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.4.0/dsh-openskydive-1.4.0.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
 
 ### Install the CLI
 
@@ -40,12 +38,12 @@ brew install aninstein/tap/openskydive
 Alternatively, install the GitHub release with npm and Node.js 22.19+.
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.3.0/openskydive-1.3.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
 ```
 
 Run `openskydive doctor` to check access. For local vision, `openskydive install` downloads Qwen3-VL 4B and its runtime once (several GB). Add `--no-model` to project setup to use host planning without the download.
 
-[Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.3.0) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
+[Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.4.0) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
 
 ### Set up MCP
 

@@ -16,23 +16,19 @@ try {
     state=await send({op:'act',actions:[action],frame:state.frame})
     assert.equal(state.completed,1,state.interrupted)
   }
-  const {ShortcutMemory}=await import('../../../openskydive-desktop/agent/shortcut-memory.mjs')
   for(const [index,key] of ['j','j','u'].entries()){
     const binding=state.keyboard?.bindings.find(b=>b.command==='downloads')
     assert.equal(binding?.key,key)
-    const shortcuts=new ShortcutMemory(root)
     const result=await runLocal(null,async req=>{
       if(req.op==='start')return state
       if(req.op==='act')assert.equal(state.bundle,'test.opensky.fixture')
       const next=await send({...req,image:false})
       if(req.op!=='activity')state=next
       return next
-    },{goal:index===1?'显示下载页':'打开下载内容',mode:'control',shortcuts},new AbortController().signal)
+    },{goal:index===1?'显示下载页':'打开下载内容',mode:'control',navigation:{home:root,channel:'fixture'}},new AbortController().signal)
     assert.equal(result.status,'matched')
     assert.equal(result.route,index===1?'key-memory':'key-menu')
-    console.log(result.route, key, shortcuts.list().map(({version,successes,disabled})=>({version,successes,disabled})))
-    if(index===2)assert.deepEqual(shortcuts.list().map(b=>b.disabled),[0,1])
-    shortcuts.close()
+    console.log(result.route, key)
     if(index<2){
       const [x,y]=state.controls.find(c=>c.text===(index?'选择样本':'重置样本')).at
       await act({kind:'click',modifiers:['shift'],x,y})

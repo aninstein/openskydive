@@ -7,7 +7,7 @@ const sensitiveApp=/terminal|iterm|scripteditor|keychainaccess|passwords/iu
 
 // IDs only live for one observation. Never resolve a guessed ID against an earlier frame.
 export function targets(state){
-  return visibleLabels(state.controls || [], state.ocr || [])
+  return visibleLabels(state.controls || [], state.ocr || [], state.live === true)
 }
 
 export function prepareStep(proposal,state){

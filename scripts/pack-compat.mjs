@@ -1,3 +1,4 @@
+import { checkPayload } from './navigation-library.mjs'
 import { writeFileSync, mkdtempSync, rmSync, cpSync, mkdirSync } from 'node:fs'
 import { execFileSync as exec } from 'node:child_process'
 import { join, resolve } from 'node:path'
@@ -16,6 +17,7 @@ export function pack(name, destination) {
       cpSync(file, join(dir, file), { recursive: true })
     }
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...meta, name }, null, 2) + '\n')
+    checkPayload(dir)
     const result = exec(
       'npm',
       ['pack', '--ignore-scripts', '--json', '--pack-destination', resolve(destination)],

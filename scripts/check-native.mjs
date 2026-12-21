@@ -1,7 +1,10 @@
+import { checkLibrary, checkPayload } from './navigation-library.mjs'
 import { execFileSync as exec } from 'node:child_process'
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import pkg from '../package.json' with { type: 'json' }
 
+checkLibrary()
+checkPayload('src')
 const app = 'bin/compat/OpenSkydive.app'
 for (const path of [app, 'bin/compat/openskydive-audio']) {
   const binary = path === app ? path + '/Contents/MacOS/OpenSkydive' : path
@@ -19,9 +22,7 @@ accessSync('dist/client.js')
 
 // A previously built universal helper can still pass codesign and version checks.
 const host = readFileSync(app + '/Contents/MacOS/OpenSkydive')
-if (!host.includes('OpenSkydiveWindowExtensionV' + pkg.openskydiveUI) ||
-    existsSync(app + '/Contents/PlugIns') ||
-    ['PersonalState', 'PersonalView', 'AccountsView', 'DesktopSessions', 'LiveConversation',
-      'openskydive.accounts', '记忆与经验', '个人助理', 'float.agent'].some(marker => host.includes(marker))) {
-  throw Error('Rebuild the standalone helper without Desktop UI before packaging')
+if (existsSync(app + '/Contents/PlugIns') || !host.includes('model.assignments.v2') ||
+    !host.includes('openskydive')) {
+  throw Error('Rebuild the standalone helper before packaging')
 }

@@ -119,7 +119,7 @@ nav button[aria-pressed=true]{color:#122a43;background:#fffffff2;box-shadow:0 2p
   <button id="mic" aria-label="模拟语音输入" aria-pressed="false" title="模拟语音输入，不录音"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg></button>
   <button id="fold" aria-label="展开编辑" title="展开编辑"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/></svg></button>
   <button id="send" aria-label="模拟发送" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
-  <div id="status" aria-live="polite" hidden><b><em id="signal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em><strong id="phase">OpenSkydive Desktop</strong></b><span>正在分析当前画面…</span></div>
+  <div id="status" aria-live="polite" hidden><b><em id="signal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em><strong id="phase">OpenSkydive CLI</strong></b><span>正在分析当前画面…</span></div>
   <button id="stop" aria-label="停止任务演示" title="停止任务演示" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
  </div>
  <div id="menu" class="glass" role="menu" aria-label="悬浮球菜单" hidden></div>
@@ -226,7 +226,7 @@ function render(){
  $('fold').querySelector('path').setAttribute('d',wide?'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7':'M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7')
  $('stop').hidden=$('status').hidden=!active()
  $('signal').hidden=!learn
- $('phase').textContent=learn?(paused?'学习已暂停':recording?'正在听你的示范':'AI 正在学习'):'OpenSkydive Desktop'
+ $('phase').textContent=learn?(paused?'学习已暂停':recording?'正在听你的示范':'AI 正在学习'):'OpenSkydive CLI'
  const topic=recording?'说说下一步应该怎么做':lessons?'已收到 '+lessons+' 条教学，正在重新规划…':'正在识别页面上的操作规则…'
  $('status').querySelector('span').textContent=paused?'点击悬浮球继续':learn?topic:verifying?'正在核对操作目标…':'正在分析当前画面…'
  hint()
@@ -291,7 +291,7 @@ const icons={
 function openMenu(sub=''){
  cancelMotion();menu.replaceChildren();menu.hidden=false
  ball.setAttribute('aria-expanded','true')
- const rows=sub?[[sub,'back',()=>openMenu()],null,...(sub==='调节'?['识别速率','操作速度','语音结束自动发送']:['直接执行','个人助理']).map(v=>[v])]:[
+ const rows=sub?[[sub,'back',()=>openMenu()],null,...(sub==='调节'?['识别速率','操作速度','语音结束自动发送']:['直接执行','本机任务']).map(v=>[v])]:[
   ['新指令交给','route',()=>openMenu('新指令交给'),true],['打开屏幕画板','pen'],['调节','adjust',()=>openMenu('调节'),true],null,
   [mode==='ball'?'打开输入栏':active()?(paused?'继续任务':'暂停任务'):'收为悬浮球','circle',toggle],
   ['实时协作 · 持续看屏','screen'],['打开主窗口','main'],null,['关闭悬浮窗','close']]

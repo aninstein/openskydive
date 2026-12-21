@@ -15,6 +15,10 @@ const normalize = text => text.trim().toLowerCase().replace(/[.…。]+$/u,'')
 export function commandFor(goal) {
   if(typeof goal!=='string')return
   const text=normalize(goal).replace(/^(?:请)?(?:帮我|给我)?(?:打开|调出|显示|进入|查看|切到|open |show )/u,'').trim()
+  return navigationLabel(text)
+}
+export function navigationLabel(label) {
+  const text=normalize(label)
   return Object.keys(commands).find(key=>commands[key].some(title=>normalize(title)===text))
 }
 export function stableScene(scene) {

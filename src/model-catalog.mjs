@@ -1,11 +1,11 @@
-// The catalog determines presentation and order. File paths, hashes and installation
-// state come from the local backend, never from a downloaded catalog.
+// Built-in revisions stay pinned. New data-only packages require a manifest and a
+// supported adapter. Neither a binary nor an installation state comes from this feed.
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { copyFileSync, constants, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { weightInfo } from './weights.mjs'
+import { weightInfo, parseWeights, registerWeights } from './weights.mjs'
 import bundled from './model-catalog.json' with { type: 'json' }
 
 const seed = fileURLToPath(new URL('./model-catalog.json', import.meta.url))
@@ -34,12 +34,12 @@ export function parseCatalog(data) {
     throw Error('模型清单时间无效')
   const ids = new Set()
   return data.models.map((row) => {
-    const { id, name, size, kind, bench, backend, desktopOnly = false } = row ?? {}
+    const { id, name, size, kind, bench, backend, optional = false } = row ?? {}
     const valid = (s) => typeof s === 'string' && s.trim() && s.length <= 160 && !/[\x00-\x1f]/.test(s)
     if (
       ![id, name, size].every(valid) ||
       ids.has(id) ||
-      typeof desktopOnly !== 'boolean' ||
+      typeof optional !== 'boolean' ||
       (bench !== undefined && !valid(bench)) ||
       (backend !== undefined && !valid(backend))
     )
@@ -47,11 +47,19 @@ export function parseCatalog(data) {
     ids.add(id)
     const original = bundled.models.find((m) => m.id === id)
     if (original && original.kind !== kind) throw Error('不能改变已有模型的用途')
-    const common = { id, name, size, desktopOnly, ...(bench && { bench }), ...(backend && { backend }) }
+    const common = { id, name, size, optional, ...(bench && { bench }), ...(backend && { backend }) }
     if (kind === 'weights') {
-      const manifest = weightInfo(id)
+      const manifest = row.weights && !original ? parseWeights(id, row.weights) : weightInfo(id)
       if (!manifest) throw Error('缺少对应的权重校验清单')
-      return { ...common, vision: true, weightsOnly: true, repo: manifest.repo, revision: manifest.revision }
+      return {
+        ...common,
+        vision: true,
+        weightsOnly: true,
+        repo: manifest.repo,
+        revision: manifest.revision,
+        ...(manifest.adapter && { engine: 'llama.cpp', adapter: manifest.adapter, visionOnly: true }),
+        ...(!original && { manifest }),
+      }
     }
     if (!ordinaryTag.test(id) || !['vision', 'chat'].includes(kind)) throw Error('本机模型标识或用途无效')
     return { ...common, vision: kind === 'vision' }
@@ -74,13 +82,17 @@ export function rememberDownload(item) {
   if (defaults.some((m) => m.id === item.id)) return
   const saved = additional().filter((m) => m.id !== item.id)
   saved.push(item)
-  const models = saved.map(({ id, name, size, desktopOnly, vision }) => ({
-    id,
-    name,
-    size,
-    desktopOnly,
-    kind: vision ? 'vision' : 'chat',
-  }))
+  const models = saved.map(({ id, name, size, optional, vision, manifest }) =>
+    manifest
+      ? { id, name, size, kind: 'weights', weights: manifest }
+      : {
+          id,
+          name,
+          size,
+          optional,
+          kind: vision ? 'vision' : 'chat',
+        },
+  )
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   const next = records + '.' + randomUUID()
   writeFileSync(next, JSON.stringify({ version: 1, models }), { mode: 0o600, flag: 'wx' })
@@ -108,7 +120,10 @@ function apply(rows) {
     ...rows,
     ...[...known.values()].filter((m) => !shown.has(m.id)).map((m) => ({ ...m, unlisted: true })),
   ]
-  market = listings.filter((m) => !m.weightsOnly)
+  for (const row of listings) if (row.manifest) registerWeights(row.manifest)
+  market = listings
+    .filter((m) => !m.weightsOnly || m.engine)
+    .map(({ manifest, ...m }) => (m.engine ? { ...m, weightsOnly: false } : m))
   catalog = market.filter((m) => m.vision)
 }
 
@@ -117,15 +132,9 @@ export function reloadCatalog() {
     const file = statSync(catalogPath, { throwIfNoEntry: false }) ? catalogPath : seed
     const stat = statSync(file)
     const installs = statSync(records, { throwIfNoEntry: false })
-    const stamp = [
-      file,
-      stat.ino,
-      stat.mtimeMs,
-      stat.ctimeMs,
-      stat.size,
-      installs?.ino,
-      installs?.mtimeMs,
-    ].join(':')
+    const stamp = [file, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size, installs?.ino, installs?.mtimeMs].join(
+      ':',
+    )
     if (stamp === fingerprint) return false
     if (!stat.isFile() || stat.size > 512 * 1024) throw Error('目录文件无效')
     const config = JSON.parse(readFileSync(file, 'utf8'))

@@ -51,5 +51,6 @@ export function record(job,phase,info={}) {
     job.ended=at
   }
   if(phase==='start')job.started=at
-  events.push({seq:events.length+1,phase,title:phases[phase],detail,step:count(info.step),at,...(terminal&&{end:at})})
+  const title=phase==='review' && /^(?:online-|API |stopped-or-failed|timeout|no-screen)/.test(job.result)?'执行失败':phases[phase]
+  events.push({seq:events.length+1,phase,title,detail,step:count(info.step),at,...(terminal&&{end:at})})
 }

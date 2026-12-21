@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { displayFields,displayIntent } from './displays.mjs'
+import {manageEngine} from './engine-plugins.mjs'
 import pkgInfo from '../package.json' with { type: 'json' }
 import { readFileSync } from 'node:fs'
 import { cases, score } from './bench.mjs'
@@ -25,15 +26,17 @@ async function main() {
   if (op === '--version' || op === '-v') return console.log(pkgInfo.version)
   if (!op || ['-h', 'help', '--help'].includes(op))
     return console.log(`openskydive config | store | settings | float | models [list|config|refresh|store [--refresh]|pull|verify|use] [MODEL]
+openskydive engines [list|install|update] [llama.cpp]
 openskydive config board | board open|status|save|close
 openskydive board explain "GOAL" | board show JSON | board config [JSON]
-openskydive doctor | mcp | local JSON | start JSON
+openskydive doctor | mcp | local JSON | vision JSON | start JSON
 openskydive observe|act|watch|ask|status|stop RUN_ID [JSON]
 openskydive install [--codex|--claude|--trae|--opencode|--dsh] [--dry-run] [--no-model]  (current project)
 openskydive web JSON | web RUN_ID JSON | logs [LOG_ID [OFFSET]] | report JSON
 openskydive motion JSON [--arm]  (visual.actions: match, trace, hold)
 openskydive play URL SCORE [--audio | --visual JSON | --discover] [--demo] [--once] [--evidence]
 openskydive executors [NAME_PREFIX]
+openskydive strategies
 openskydive listen SECONDS
 openskydive workflow JSON [--plan-only]
 openskydive background status|preview|enable|disable | task run -- PROGRAM [ARG ...]
@@ -87,6 +90,11 @@ openskydive bench [review.json] | schema`)
     try { await listen(Number(args[0]),controller.signal,print) }
     finally { process.off('SIGINT',cancel) }
     return
+  }
+  if (op === 'strategies') {
+    if (args.length) throw Error('Expected strategies')
+    const { inventory } = await import('./navigation-store.mjs')
+    return print(inventory())
   }
   if (op === 'executors') {
     if (args.length>1) throw Error('Expected executors [NAME_PREFIX]')
@@ -157,9 +165,12 @@ openskydive bench [review.json] | schema`)
   if (op === '_activity') return openUI('activity')
   if (op === 'mcp') return serveMcp()
   if (op === '_serve' && process.send) return daemon()
-  if (op === 'desktop' && process.send) return openUI('desktop')
   if (['config', 'store', 'settings', 'float'].includes(op)) {
     return openUI(op==='config' && args[0]==='board' ? 'board-settings' : op)
+  }
+  if (op === 'engines') {
+    if(args.length>2 || (args[1] && args[1]!=='llama.cpp'))throw Error('Unsupported engine')
+    return print(await manageEngine(args[0]??'list',new AbortController().signal,s=>console.error(s)))
   }
   if (op === 'models') {
     if (args[0] === 'config') return print({ path: createCatalog(), updatedAt: catalogUpdatedAt })
@@ -201,7 +212,7 @@ openskydive bench [review.json] | schema`)
   }
   if (op === 'schema') return print(engine.definition)
   if (op === 'doctor' || (op === 'status' && !args.length)) return print(await engine.call({ op: 'status' }))
-  if (op === 'local' || op === 'start') {
+  if (op === 'local' || op === 'vision' || op === 'start') {
     const request = { ...JSON.parse(args[0] || '{}'), op }
     if(op==='local') for(const key of Object.keys(request))
       if(!Object.hasOwn(engine.definition.inputSchema.properties,key)) throw Error('Invalid field: '+key)
@@ -209,21 +220,17 @@ openskydive bench [review.json] | schema`)
       const {task}=await import('./scheduler/client.mjs')
       return print(await task('auto',{...request.spec,goal:request.goal}))
     }
-    return print(op === 'local' ? await engine.call(request) : await startRun(request))
+    return print(op === 'start' ? await startRun(request) : await engine.call(request))
   }
   if (['observe', 'act', 'watch', 'ask', 'stop', 'status'].includes(op))
     return print(await runCommand(args[0], { ...JSON.parse(args[1] || '{}'), op }))
   throw Error('Unknown command. Run openskydive --help')
 }
 async function openUI(entry) {
-  const acknowledge=()=>{
-    if (entry==='desktop' && process.connected) process.send({sharedUI:2})
-  }
-  if(await focusAssistant(entry))return acknowledge()
+  if(await focusAssistant(entry))return
   const app=launchAssistant({entry})
   process.once('SIGINT',()=>app.stop())
   if(await app.started==='existing')await focusAssistant(entry,true)
-  acknowledge()
   return app.closed
 }
 main().catch((e) => {

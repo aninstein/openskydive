@@ -4,16 +4,14 @@
 
 ## 安装
 
-需要 macOS 14 或更新版本、已初始化的 DeepSeek Harness。推荐 Apple Silicon。发行包内含 arm64 和 x86_64 通用程序，已在 Apple Silicon 测试。OpenSkydive 0.3.1 已在独立测试配置中验证 Desktop 0.3.0-rc.3、Web 0.3.0-rc.3 和 Web 0.1.1-rc.2 的内嵌入口和模型列表。只在需要本机规划时下载 Ollama 和模型。
+需要 macOS 14 或更新版本和已初始化的 DeepSeek Harness。推荐 Apple Silicon。
 
-在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-1.3.0.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
+下载 `dsh-openskydive-1.4.0.tgz`，按实际配置名安装 DSH 插件。
 
 ```sh
-# Desktop，使用应用自带的 CLI
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-1.3.0.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-1.3.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-1.4.0.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。
@@ -68,7 +66,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.3.0.tgz"
 
 ![在 DSH 偏好设置中找到键鼠开关](media/permissions.gif)
 
-点缺少权限那行的「请求授权」。如果系统没有再次询问，点「打开设置」，在「系统设置 → 隐私与安全性」里选对应项目，允许系统提示的应用。屏幕录制在部分系统上叫「屏幕与系统音频录制」。桌面版和启动 Web 服务的程序可能需要分别授权。按提示重启对应应用，再点「重新检查」。如果显示「继续队列」，确认队列内容后再点它。
+点缺少权限那行的「请求授权」。如果系统没有再次询问，点「打开设置」，在「系统设置 → 隐私与安全性」里选对应项目，允许系统提示的应用。屏幕录制在部分系统上叫「屏幕与系统音频录制」。不同启动方式可能需要分别授权。按提示重启对应应用，再点「重新检查」。如果显示「继续队列」，确认队列内容后再点它。
 
 ## 先试一句话
 
@@ -82,7 +80,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.3.0.tgz"
 
 - **本机**　在「本机模型」中切换 Qwen3-VL 2B、4B、8B。✓ 表示已下载。权重分别约 1.9、3.3、6.2 GB，首次另需 Ollama 运行程序。选择会保留到下次启动。命令行可用 `npm run setup:local -- qwen3-vl:2b-instruct` 和 `npm run local -- --model qwen3-vl:2b-instruct 标出保存按钮`。
 - **在线**　点 **配置在线 API**，选服务商，确认模型 ID，填入 API Key。可点 **测试连接** 发送一条测试文本，可能计费。点 **保存并使用** 后，新任务才走在线接口。无需下载本地模型。点 **纯本地** 即可退出在线模式。
-- **数据范围**　在线模式默认仅发送任务、可见文字、控件、应用信息和操作记录。支持图片的模型可单独开启整屏截图。请在提交前隐藏敏感信息。保存时密钥经本机 DSH 插件传给 Mac 钥匙串，任务记录不含密钥。重新打开会话默认使用 DSH 协同。切换服务不会改派已入队任务，原配置变化时请新建任务。
+- **数据范围**　在线模式默认仅发送任务、可见文字、控件、应用信息和操作记录。支持图片的模型可单独开启整屏截图。请在提交前隐藏敏感信息。密钥仅保存到本机 online-credentials.json 文件，任务记录不含密钥。重新打开会话默认使用 DSH 协同。切换服务不会改派已入队任务，原配置变化时请新建任务。
 
 | 服务商 | 预设 Base URL | 模型 ID 示例 |
 | --- | --- | --- |
@@ -170,11 +168,11 @@ npm run pack:compat
 
 ## 安装排查
 
-- 找不到工具时，核对 Desktop 和 Web 的安装目标，在插件页确认 `dsh-openskydive` 已启用，并开启新对话。
+- 找不到工具时，核对所用的 DSH 配置，在插件页确认 `dsh-openskydive` 已启用，并开启新对话。
 - 遇到 `ERR_PNPM_UNEXPECTED_STORE` 时，使用与现有配置相同主版本的 pnpm 和 DSH CLI。无需清空已有插件或全局切换存储目录。
-- `npm run doctor` 反映当前启动环境的权限。终端和 Desktop 的权限可能不同。
+- `npm run doctor` 反映当前启动环境的权限。终端和宿主 的权限可能不同。
 - 模型准备期间请保持网络连接，等下载和校验结束再创建任务。使用 Apple Silicon 测试过本机推理，Intel 运行时兼容性未经验证。
 
 ## 录制
 
-`npm run record` 在独立测试构建中启动真实队列和本机模型，通过 macOS ScreenCaptureKit 分别录制任务管理页、浮窗和 Orbit Lab。三路视频位于命令打印的本地目录中。录制只选择当前示例进程自己的窗口，关闭系统声音和麦克风。演示中预设任务内容和验收条件，模型根据每次观察决定点击哪一个控件。示例不会向其他应用注入键鼠事件。
+`npm run record` 在独立测试构建中启动真实队列和本机模型，通过 macOS ScreenCaptureKit 分别录制控制窗口、浮窗和 Orbit Lab。三路视频位于命令打印的本地目录中。录制只选择当前示例进程自己的窗口，关闭系统声音和麦克风。演示中预设任务内容和验收条件，模型根据每次观察决定点击哪一个控件。示例不会向其他应用注入键鼠事件。

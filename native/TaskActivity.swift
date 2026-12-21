@@ -105,7 +105,7 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
 
     private func receive(_ event:TaskSignal) -> Data? {
         guard let controls, event.pid > 0, event.pid != getpid(), (0...1000000).contains(event.count),
-              ["cli","mcp","desktop","task"].contains(event.entry) else {return nil}
+              ["cli","mcp","task"].contains(event.entry) else {return nil}
         let id = event.ticket
         if let index = jobs.firstIndex(where:{$0.ticket == id}) {
             guard jobs[index].pid == event.pid else {return nil}
@@ -113,7 +113,7 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
         } else {
             guard jobs.count < 32, !event.avoid,
                   let app = NSRunningApplication(processIdentifier:event.pid),
-                  let bundle = app.bundleIdentifier, [sharedBundle,desktopBundle].contains(bundle), !app.isTerminated else {return nil}
+                  let bundle = app.bundleIdentifier, bundle == sharedBundle, !app.isTerminated else {return nil}
             let source = DispatchSource.makeProcessSource(identifier:event.pid,eventMask:.exit,queue:.main)
             source.setEventHandler { [weak self] in
                 guard let self else {return}
@@ -150,7 +150,6 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             return
         }
         let title = current.entry == "mcp" ? "OpenSkydive MCP" :
-            current.entry == "desktop" ? "OpenSkydive Desktop" :
             current.entry == "cli" ? "OpenSkydive CLI" : "OpenSkydive"
         let count = current.count > 0 ? "  ·  第 \(current.count) 次操作" : ""
         let stop: (() -> Void)? = current.passive ? nil : {
@@ -178,10 +177,10 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
     private var monitor: DispatchSourceProcess?
 
     init?(_ initial:TaskPhase, entry:String?, passive:Bool = false) {
-        guard let bundle = Bundle.main.bundleIdentifier, [sharedBundle,desktopBundle].contains(bundle),
+        guard let bundle = Bundle.main.bundleIdentifier, bundle == sharedBundle,
               let server = CFMessagePortCreateRemote(nil,activityName as CFString) else {return nil}
         self.port = server
-        self.entry = bundle == desktopBundle ? "desktop" : entry == "mcp" ? "mcp" : entry == "cli" ? "cli" : "task"
+        self.entry = entry == "mcp" ? "mcp" : entry == "cli" ? "cli" : "task"
         self.passive = passive
         self.phase = initial
         super.init()

@@ -1,3 +1,4 @@
+import { startNavigation } from './navigation-learning.mjs'
 import { commandFor } from './navigation-keys.mjs'
 import { displayIntent, displayRequest, transferRequest } from './displays.mjs'
 import { displayFields } from './displays.mjs'
@@ -9,7 +10,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Bridge, doctor } from './bridge.mjs'
 import { actionSchema, matched, resolveActions } from './actions.mjs'
 import { catalog, checkModel, selectedModel } from './models.mjs'
-import { prepare, ready, withModel } from './ollama.mjs'
+import { withPlanner } from './visual-model.mjs'
+import { prepare, ready } from './ollama.mjs'
 import { EmbeddedBoard, registerPanel } from './embedded.mjs'
 import { flow } from './flow.mjs'
 import { runLocal } from './local.mjs'
@@ -31,7 +33,7 @@ const parameters = {
     ...taskFields,
     ...displayFields,
     op: { type: 'string', enum: ['task','status','assistant','assist','prepare','local','start','observe','act','flow','watch','stop'] },
-    model: { type: 'string', enum: catalog.map(m => m.id), description:'Local model override for status, prepare or local. Defaults to the task page selection.' },
+    model: { type: 'string', maxLength:160, description:'Local model override for status, prepare or local. Defaults to the task page selection.' },
     goal: { type: 'string', description: 'User goal for local or start.' },
     mode: { type: 'string', enum: ['guide', 'control'], description: 'For local or start. Default guide permits only annotations.' },
     frame: { type: 'string', description: 'Required for act or flow. Use the last observed frame exactly once.' },
@@ -69,11 +71,12 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (op==='observe' && (args.lockDisplay!==undefined || args.dockOnly!==undefined)) throw Error('屏幕限制只能在启动时设置')
     const { agent, signal } = exec
     signal.throwIfAborted()
+    if(args.model && !catalog.some(m=>m.id===args.model))throw Error('请选择支持的本机视觉模型')
     const model = args.model === undefined ? selectedModel() : checkModel(args.model)
     if (op === 'status') return { ...await doctor(signal), localReady: ready(model), model,
       models:catalog.map(entry => ({...entry,ready:ready(entry.id)})), active: !!session, embedded: true }
     if (!agent || (session && session.agent !== agent)) throw new Error('需要独占的 DSH Agent 会话')
-    if (op === 'task' || (op==='local'&&(args.spec||deferredIntent(goal)))) {
+    if (op === 'task' || (op==='local'&&!exec.configuredVision&&(args.spec||deferredIntent(goal)))) {
       if (session || busy || board.coop.turns.has(agent)) throw Error('请先结束已有桌面或协同任务')
       return deferred(op==='task'?args:{command:'auto',spec:{...args.spec,goal}},agent,signal)
     }
@@ -99,11 +102,11 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (args.rounds !== undefined && (!Number.isInteger(args.rounds) || args.rounds < 1 || args.rounds > 12)) throw new Error('步数应为 1–12')
     if (op === 'watch' && !until?.trim()) throw new Error('请指定等待文字')
     if ((starting || op === 'prepare') && session) throw new Error('请先结束已有会话')
-    const transfer=op==='local' && transferRequest({goal,mode,until,...scope})
+    const transfer=op==='local' && !exec.configuredVision && transferRequest({goal,mode,until,...scope})
     const plan=op==='local' && direct({goal,mode,until})
     if (scope.dockOnly && !['application','wechat'].includes(plan?.routine)) throw Error('请指定一个可识别的应用进行程序坞点击')
-    const shortcutsOnly=op==='local' && mode==='control' && commandFor(goal) && !ready(model)
-    if (op === 'local' && !transfer && !plan && !shortcutsOnly && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
+    const shortcutsOnly=op==='local' && !exec.configuredVision && mode==='control' && commandFor(goal) && !ready(model)
+    if (op === 'local' && !exec.configuredVision && !transfer && !plan && !shortcutsOnly && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
     const preference = ctx.get('cuaInputPreference')
     if (mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
     busy = true
@@ -133,6 +136,16 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
         const bounded = AbortSignal.any([combined, AbortSignal.timeout(600000)])
         if (transfer) return await send(transfer,bounded)
         if (scope.dockOnly && plan) return await runRoutine(plan,send,bounded)
+        if (exec.configuredVision) {
+          const choice = await send({op:'visionSelection'},bounded)
+          if (choice.selection==='online' && choice.remote?.vision===true) {
+            return await runLocal(null, request=>send(request,bounded), {
+              goal,mode,until,model,remote:choice.remote,rounds:args.rounds
+            },bounded)
+          }
+          if (choice.selection!=='local') throw Error('请检查桌面视觉配置')
+          if (!plan && !ready(model)) throw Error('请先准备已选择的本机视觉模型')
+        }
         if (plan) return await runRoutine(plan,send,bounded)
         const video = { observations:0, streamObservations:0, historyFrames:0 }
         const localSend = async request => {
@@ -144,18 +157,20 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           }
           return state
         }
-        if(shortcutsOnly)return await runLocal(null,localSend,{model,goal,mode,until,shortcutsOnly:true},bounded)
+        const navigation={channel:exec.navigationChannel??'dsh'}
+        if(shortcutsOnly)return await runLocal(null,localSend,{model,goal,mode,until,navigation,source:args.source,context:args.context,shortcutsOnly:true},bounded)
         await current.bridge.preload?.(bounded)
-        const result=await withModel(bounded,api=>runLocal(api,localSend,{
-          model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,
-          rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer
-        },bounded))
+        const result=await withPlanner(bounded,api=>runLocal(api,localSend,{
+          model,goal,mode,until,navigation,source:args.source,bridge:current.bridge,video:exec.video,turn:()=>current.bridge.turn?.signal,
+          rounds:args.rounds,context:args.context,onAnswer:exec.onAnswer,allowMessage:exec.allowMessage
+        },bounded),model)
         return exec.video ? {...result,video} : result
       }
       const store = current.image && args.image !== false ? await imageStore(ctx, exec) : undefined
       const options = { image: !!store, ocr: args.ocr !== false }
       let request = { op: 'observe', ...options }
       if (op === 'start') request = { op, mode, goal, ...options }
+      if (op === 'flow' || op === 'ask') current.navigation=undefined
       if (op === 'flow') {
         if (!args.frame || current.state?.frame !== args.frame) throw new Error('请先 observe')
         const initial = { goal: current.goal, screen: current.state }
@@ -174,6 +189,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
         const actions = resolveActions(current.state, args.actions)
         request = { op, frame: args.frame, actions, ...options }
       }
+      const before=current.state
       current.state = undefined
       let response = await send(request)
       if (op === 'watch') {
@@ -191,6 +207,23 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           }
         }
       }
+      // Host-directed steps can teach a local route. Never initiate replay or
+      // count a host step as a model saving on this explicit control channel.
+      try {
+        if (op==='start' && mode==='control') {
+          current.navigation=startNavigation({goal,mode,until,source:args.source,context:args.context,
+            navigation:{channel:exec.navigationChannel??'dsh'}},response)
+          current.inputs=0
+        } else if (op==='act' && current.navigation && !combined.aborted) {
+          if(request.actions.length!==1) current.navigation=undefined
+          else {
+            current.navigation.capture(before,request.actions[0],response,false)
+            current.navigation.finish('action-issued',++current.inputs)
+          }
+        } else if(response.userCorrection!==undefined || response.interrupted || response.stale || response.obsolete) {
+          current.navigation=undefined
+        }
+      } catch { current.navigation=undefined }
       const { jpeg, ...state } = response
       if (state.userCorrection) current.goal = state.userCorrection
       current.state = state

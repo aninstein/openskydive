@@ -68,7 +68,7 @@ export class TaskQueue {
     if(plan)job.routine=plan.routine
     if (remote) {
       const {provider, model, images, fingerprint} = remote
-      job.remote = {provider, model, images, fingerprint}
+      job.remote = {provider, model, images, fingerprint, ...(remote.vision===true && {vision:true})}
     }
     job.traceId=parent?.traceId??parent?.id??job.id
     if(parent)job.retryOf=parent.id

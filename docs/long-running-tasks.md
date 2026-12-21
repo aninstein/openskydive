@@ -1,6 +1,6 @@
 # OpenSkydive 长任务休眠与唤醒设计
 
-设计评审稿 · 2026-12-20 · 核心仓 `5710ab9`，Desktop `99abefd`。下文的服务、接口、配置与指标均为拟议设计。后续已在本地实现调度器，[实际命令和边界](tasks.md)与[验收记录](benchmarks/long-tasks.md)单列。
+设计评审稿 · 2026-12-20 · 核心仓 `5710ab9`。下文的服务、接口、配置与指标均为拟议设计。后续已在本地实现调度器，[实际命令和边界](tasks.md)与[验收记录](benchmarks/long-tasks.md)单列。
 
 ## 1. 核心决策
 
@@ -24,9 +24,7 @@
 |---|---|
 | [TaskQueue](../src/tasks.mjs) 与 [Assistant](../src/assistant.mjs) | 单队列只有一个 active，三档为 3、15、45 分钟。重启把 queued/running 标为 interrupted，非 done 可能暂停后续队列。保留短作业行为，在外层管理长任务。 |
 | [executePlan](../src/workflow.mjs) | 已要求验证回执才能前进，plan.commit 是闭包。持久化版本化的步骤描述和回执，恢复时重建执行计划，不保存闭包。 |
-| [History](https://github.com/aninstein/openskydive-desktop/blob/main/agent/library.mjs) 与 [原生服务](../native/Service.swift) | runs.sqlite 保存桌面执行和 trace，原生层检查锁屏并用 flock 独占桌面。长任务有独立事务库，保留原有输入保护。 |
 | [CLI daemon](../src/daemon.mjs) 与 [MCP](../src/mcp.mjs) | 每个 CLI run 的服务空闲 180 秒退出。MCP 绑定 stdio 生命周期。注册后立即返回持久任务 ID，连接断开不取消已提交的等待。 |
-| Desktop 仓的 `src/sessions.mjs`、`src/dsh.mjs` | 已有 threads、receipts、session/resume，切换会话会清除内存密钥，pending 会阻止切换。等待与当前桌面回执分开，不能依赖当前选中的线程或仍在内存的 key。 |
 
 遵循[原有 Agent 架构](agent-architecture.md)的会话归属。每个任务只有一个主 Agent。调度器没有通用命令执行权，也不会另起一个模型冒充原宿主。
 
@@ -34,7 +32,7 @@
 
 ```mermaid
 flowchart TD
-    A["Desktop / CLI / MCP / 原宿主"] -->|"注册、控制、查询"| B["每用户一个调度服务"]
+    A["CLI / MCP / 原宿主"] -->|"注册、控制、查询"| B["每用户一个调度服务"]
     P["到期的只读探针"] --> N["统一观测记录"]
     T["日历、间隔、截止时间"] --> N
     E["系统通知、文件、进程、业务上报"] --> N
@@ -265,7 +263,6 @@ COMMIT;
 | 新增 `src/scheduler/{service,store,clock,policy,dispatcher}.mjs` 和 `connectors/` | 分离持久化、时间、条件判定、领取和探针。注入时钟、网络和存储，便于重放测试 |
 | `src/workflow.mjs`、`src/assistant.mjs`、`src/tasks.mjs` | 外层步骤调度器只把当下可执行的桌面片段送入队列。用 taskId、stepId、dispatchId 关联。等待停在片段之间，不能把 waiting 当 done 或写入成功回执。确需片段内挂起时新增 yielded 交接结果，单独处理 held、回执和 finally |
 | `src/cli.mjs`、`src/mcp.mjs`、`src/engine.mjs` | 增加独立任务控制命令及 MCP 工具定义，复用同一客户端。保持已有短 watch 和 stop 的 run 语义，单个工具调用无需长连接等待 |
-| Desktop `src/worker.mjs`、`src/sessions.mjs`、`src/dsh.mjs` | 按 thread ID 查找宿主并串行投递。持久任务单独列表，不进入阻止切换的 pending。DSH 用 session/resume 加结构化恢复消息，明确标识为系统回执，避免包装成新的用户授权。清空或删除会话先处理绑定任务 |
 | Swift 启动器和任务面板 | 注册后台服务、转发电源信号，显示最后状态、下一次查询、预计触发、硬截止、恢复原因、后台可用性与等待对象。提供立即检查、暂停、恢复、取消、查看证据和定时规则编辑 |
 
 ### 对外契约草案

@@ -31,7 +31,7 @@ enum SpeechKeyState: Equatable {
 
 enum SpeechSource: String, CaseIterable {
     case system, doubao, moss
-    static var cli:Bool { Bundle.main.bundleIdentifier == sharedBundle || Bundle.main.bundleIdentifier == desktopBundle }
+    static var cli:Bool { Bundle.main.bundleIdentifier == sharedBundle }
     static var localAnalyzer:Bool {
         if #available(macOS 26, *) {return cli}
         return false

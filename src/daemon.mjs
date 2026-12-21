@@ -24,7 +24,7 @@ export async function startRun(request) {
   })
   const reply = new Promise((resolve, reject) => {
     child.once('message', (msg) => (msg.error ? reject(Error(msg.error)) : resolve(msg.value)))
-    child.once('exit', () => reject(Error('Desktop service exited')))
+    child.once('exit', () => reject(Error('Control service exited')))
     child.once('error', reject)
   })
   child.send(request)
@@ -98,7 +98,7 @@ export async function runCommand(run, request) {
     await once(socket, 'connect')
     const response = once(createInterface({ input: socket }), 'line')
     const ended = once(socket, 'close').then(() => {
-      throw Error('Desktop service disconnected')
+      throw Error('Control service disconnected')
     })
     socket.write(JSON.stringify(request) + '\n')
     const [line] = await Promise.race([response, ended])

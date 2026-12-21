@@ -106,8 +106,8 @@ openskydive schedule edit TASK_ID '{"rule":{"type":"interval","everySec":1800,"a
 - 默认 resume=record，只登记结果。then 在成功后自动进行只读回查。resume=local 在结果确定后用本机模型生成一次只读验收意见，返回 assessment，不调用桌面或业务工具。resume=agent 把判断交给原会话。delivered 表示宿主已接收，业务结果看 outcome 和 receipt。
 - MCP 可调用 `openskydive_task`，参数为 `{"command":"auto","spec":{...}}`。原 `openskydive` 工具和 DSH 插件使用 `{"op":"task","command":"auto","spec":{...}}`。只在 CLI 配置连接器、运行程序、启动接收端和设置登录服务。MCP 重开后在原工作区凭 taskId 重新查询，普通连接仅列本次已知任务。ID 要保密。
 - 外部宿主无双向通道时 resumeMode=notify_only。结果保留在状态和待领取队列，无系统推送承诺。宿主适配器用 claim 领取，处理后以 taskId、lease 调用 ack，长处理每 20 秒 renew，租约 60 秒。外部系统必须按 dispatchId 去重，结果未知时先核实。普通 MCP 无法启动已经关闭的任意对话。
-- DSH 原生插件使用原 Agent 的 followup 接口。Desktop 绑定线程、工作区和配置指纹，退出、切换线程或未连接凭据时等待重连。清空聊天会使旧绑定失效。切换会话不会把任务交给新会话。任务看板可检查、暂停、继续和取消。原授权不会自动延长。
-- `workflow` 可传入 `wait`，`local` 和 `watch` 可传入 `spec`。watch 在短时观察仍未命中且有可验证来源时先停止桌面，再登记等待。Desktop 本地对话和本地 CLI 支持“20 分钟后提醒我检查编译”等明确延时请求。多步桌面操作始终需要新观察和原有输入检查。
+- DSH 插件通过原 Agent 的 followup 接口交付结果。宿主负责关联原会话。
+- `workflow` 可传入 `wait`，`local` 和 `watch` 可传入 `spec`。watch 在短时观察仍未命中且有可验证来源时先停止桌面，再登记等待。本地 CLI 支持“20 分钟后提醒我检查编译”等明确延时请求。多步桌面操作始终需要新观察和原有输入检查。
 
 ## 运行和恢复
 

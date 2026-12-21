@@ -58,6 +58,11 @@ struct Display {
     }
 
     func recognize(_ image: CGImage, detailed: Bool = false) throws -> [JSON] {
+        try Self.readText(image, detailed:detailed)
+    }
+
+    static func readText(_ image: CGImage, detailed: Bool) throws -> [JSON] {
+        let width=image.width, height=image.height
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["zh-Hans", "en-US"]
@@ -99,7 +104,8 @@ func focusedWindow(_ pid: pid_t) -> AXUIElement? {
 func secureInput(_ pid: pid_t) -> Bool {
     let app = AXUIElementCreateApplication(pid)
     guard let focus = axElement(app, kAXFocusedUIElementAttribute) else { return false }
-    return attribute(focus, kAXSubroleAttribute) as? String == "AXSecureTextField"
+    return ElementContext.isSecure(role: attribute(focus,kAXRoleAttribute) as? String ?? "",
+                                   subrole: attribute(focus,kAXSubroleAttribute) as? String ?? "")
 }
 
 // AX handles stay in the helper, never in a prompt or task trace.
@@ -108,7 +114,12 @@ struct ObservedControl {
     let snapshot: ElementSnapshot
     let at: [Int]
     let box:[Int]
-    var json: JSON { ["role":snapshot.role,"text":String(snapshot.name.prefix(100)),"at":at,"box":box] }
+    var layer: String? = nil
+    var json: JSON {
+        var row: JSON = ["role":snapshot.role,"text":String(snapshot.name.prefix(100)),"at":at,"box":box]
+        if let layer { row["layer"] = layer }
+        return row
+    }
 
     func stillValid() -> Bool {
         let now = controlSnapshot(node, pid:snapshot.pid)
@@ -152,21 +163,23 @@ extension ElementSnapshot {
     }
 }
 
-func observedControls(_ window: AXUIElement, _ display: Display) -> [ObservedControl] {
+func observedControls(_ window: AXUIElement, _ display: Display, localLayers: Bool = false) -> [ObservedControl] {
     var pid: pid_t = 0
     guard AXUIElementGetPid(window,&pid) == .success else { return [] }
     // Bound traversal even when an app exposes its entire document or a cyclic AX tree.
     let deadline = ProcessInfo.processInfo.systemUptime + 0.65
     var result = [ObservedControl]()
-    var queue: [(AXUIElement, ElementSnapshot?)] = [(window,nil)]
+    var queue: [(AXUIElement, ElementSnapshot?, String?)] = [(window,nil,nil)]
     var index = 0
     while index < queue.count && result.count < 100 && ProcessInfo.processInfo.systemUptime < deadline {
-        let (node,ancestor) = queue[index]
+        let (node,ancestor,inherited) = queue[index]
         index += 1
         AXUIElementSetMessagingTimeout(node, 0.08)
         if let r=elementRect(node), !r.intersects(display.bounds) {continue}
         let role = attribute(node, kAXRoleAttribute) as? String ?? ""
-        if role == "AXTextField" && attribute(node, kAXSubroleAttribute) as? String == "AXSecureTextField" { continue }
+        let subrole = attribute(node,kAXSubroleAttribute) as? String ?? ""
+        if ElementContext.isSecure(role:role,subrole:subrole) { continue }
+        let layer = localLayers ? (ElementContext.layer(role:role,subrole:subrole) ?? inherited) : nil
         let container = ["AXGroup","AXWindow","AXScrollArea","AXLayoutArea","AXSplitGroup"].contains(role)
         var owner = container ? ancestor : nil
         if !container, let snapshot = controlSnapshot(node,pid:pid,role:role), let center = snapshot.center,
@@ -175,12 +188,14 @@ func observedControls(_ window: AXUIElement, _ display: Display) -> [ObservedCon
             if display.bounds.contains(point) {
                 let r=snapshot.frame
                 let box=display.box(CGRect(x:r[0],y:r[1],width:r[2],height:r[3]))
-                result.append(ObservedControl(node:node,snapshot:snapshot,at:display.pixel(point),box:box))
+                result.append(ObservedControl(node:node,snapshot:snapshot,at:display.pixel(point),box:box,layer:layer))
                 if snapshot.ownsLabel { owner = snapshot }
             }
         }
         if queue.count < 500, let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
-            queue += children.prefix(500 - queue.count).map { ($0,owner) }
+            let rows = children.prefix(500 - queue.count).map { ($0,owner,layer) }
+            if layer != nil { queue.insert(contentsOf:rows,at:index) }
+            else { queue += rows }
         }
     }
     return result

@@ -1,3 +1,5 @@
+import { weightInfo, installed } from './weights.mjs'
+import {engineInfo} from './engine-plugins.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
@@ -26,6 +28,8 @@ export const modelDir = join(cache, 'models')
 export const model = defaultModel // Reproducible Orbit Lab demo.
 export function ready(id = selectedModel()) {
   checkModel(id)
+  const entry=weightInfo(id)
+  if(entry?.adapter) return installed(entry) && engineInfo().installed
   return existsSync(binary) && complete(modelDir,id)
 }
 
@@ -136,10 +140,15 @@ export async function* lines(response) {
 
 export async function prepare(signal, progress = () => {}, model = selectedModel()) {
   checkModel(model)
+  if(weightInfo(model)?.adapter){
+    const {manageModel}=await import('./model-manager.mjs')
+    if(!ready(model))await manageModel('pull',model,signal,status=>progress({status}))
+    return {ready:ready(model),model}
+  }
   await mkdir(cache,{recursive:true,mode:0o700})
   await install(signal)
   if(!ready(model)){
-    const sources = ['OpenSkydive/Desktop','OpenSkydive/Personal','MySkydive', 'OpenSkydive', 'dsh-spacedive', 'dsh-openskydive']
+    const sources = ['OpenSkydive', 'dsh-spacedive', 'dsh-openskydive']
       .map(name => join(homedir(), 'Library/Caches', name, 'models'))
     for (const source of [...sources, join(resources, 'seed')]) {
       if(source===modelDir || !complete(source,model))continue
@@ -168,5 +177,5 @@ export async function verifyModel(signal,id,notify){
 export async function uninstallModel(id){
   checkModel(id)
   if(!bundled)throw Error('仅管理独立应用模型')
-  await removeModel(modelDir,id,market)
+  await removeModel(modelDir,id,market.filter(m=>!m.engine))
 }

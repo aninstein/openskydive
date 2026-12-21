@@ -1,4 +1,4 @@
-import { annotationIntent, personalPlan, searchTask, lessonPlan } from './intent.mjs'
+import { annotationIntent, direct, personalPlan, searchTask, lessonPlan, trim } from './intent.mjs'
 import { webURL } from './browser.mjs'
 
 const controllers = ['quick', 'search', 'guide', 'read', 'vision', 'game']
@@ -61,6 +61,22 @@ export function clauses(goal) {
   return parts
 }
 
+// A launch followed by in-app work must not become a description of the
+// foreground window. Keep the whole dependent instruction together (including
+// search and its object); only the existing exact launcher may open an app.
+function appSequence(goal) {
+  if (typeof goal !== 'string' || goal.length > 1500 ||
+      /[?？]|不要|别|禁止|除非|如果|假如|先不|不用|取消|请问|怎么|如何|能否|能不能|吗$|\b(?:unless|if|never|not|only|how)\b/iu.test(goal) ||
+      searchTask(goal) || personalPlan({ goal, mode: 'control' }) || lessonPlan(goal)) return
+  const match = goal.trim().match(/^([^，,。；;\n]{1,80}?)(?:[，,；;]\s*(?:然后|接着|再|并且?)?|然后|接着|并且?|\s+then\s+)\s*(.+)$/iu)
+  if (!match) return
+  const [, launch, remaining] = match
+  const app = direct({ goal: launch, mode: 'control' })
+  if (!['application', 'wechat'].includes(app?.routine)) return
+  if (!/^(?:搜|查找|找到|点击|单击|双击|右键|滚动|拖动|输入|选择|切换到|(?:search|find|click|type|select|scroll|drag)\b)/iu.test(trim(remaining))) return
+  return [launch.trim(), remaining]
+}
+
 function optionsFor(text, mode) {
   if (mode === 'read') return ['read']
   if (mode === 'guide' || annotationIntent(text)) return ['guide']
@@ -70,6 +86,8 @@ function optionsFor(text, mode) {
   if (searchTask(text)) return ['search', 'vision']
   if (personalPlan({ goal: text, mode: 'control' })) return ['quick', 'vision']
   if (lessonPlan(text)) return ['guide', 'vision']
+  if (/^(?:打开|启动|切换到|点击|单击|双击|右键|滚动|拖动|输入|(?:open|launch|click|type|scroll|drag)\b)/iu.test(trim(text)))
+    return ['vision']
   return ['vision', 'read', 'guide']
 }
 
@@ -137,6 +155,17 @@ export async function planTasks({
 }) {
   if (!['control', 'guide', 'read'].includes(mode)) throw Error('Invalid workflow mode')
   signal.throwIfAborted()
+  const sequence = !host && !expected && mode === 'control' && appSequence(goal)
+  if (sequence) {
+    return {
+      source: 'local',
+      steps: [
+        { goal: sequence[0], controller: 'quick', mode: 'control' },
+        { goal: sequence[1], controller: 'vision', mode: 'control' },
+      ],
+      commit: () => {},
+    }
+  }
   const slots = expected
     ? [{ text: goal, allowed: [mode === 'control' ? 'vision' : mode] }]
     : (host ? clauses(goal) : await segment(goal, api, model, signal)).map((text) => ({
@@ -222,8 +251,10 @@ export async function executePlan(plan, signal, execute) {
   const results = []
   for (const step of plan.steps) {
     signal.throwIfAborted()
-    const result = await execute(step, results.length, plan.steps.length)
+    let result = await execute(step, results.length, plan.steps.length)
     signal.throwIfAborted()
+    if (result.status === 'read-answered' && step.controller !== 'read')
+      result = { ...result, status: 'unverified' }
     results.push(result)
     if (!verified(result.status)) break
   }

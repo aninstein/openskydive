@@ -84,12 +84,21 @@ struct ModelList<Item: Identifiable, Row: View>: View {
 
   var body: some View {
     if !items.isEmpty {
-      VStack(spacing: 0) {
-        ForEach(items) { item in
-          if item.id != items.first?.id { Divider().padding(.leading, 55) }
-          row(item).padding(.horizontal, 16).padding(.vertical, 13)
-        }
-      }.configurationGroup()
+      ModelRows(items: items, row: row).configurationGroup()
+    }
+  }
+}
+
+struct ModelRows<Item: Identifiable, Row: View>: View {
+  let items: [Item]
+  @ViewBuilder let row: (Item) -> Row
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(items) { item in
+        if item.id != items.first?.id { Divider().padding(.leading, 55) }
+        row(item).padding(.horizontal, 16).padding(.vertical, 13)
+      }
     }
   }
 }

@@ -9,7 +9,50 @@ import entries from './weights.json' with { type: 'json' }
 
 const root = join(homedir(), 'Library/Application Support/OpenSkydive/Weights')
 export const weights = entries.map(({ files, ...info }) => ({ ...info, weightsOnly: true, vision: true }))
-export const weightInfo = (id) => entries.find((e) => e.id === id)
+const extra = new Map()
+export const weightInfo = (id) => entries.find((e) => e.id === id) ?? extra.get(id)
+
+// Extra manifests are data only. Neither paths, URLs nor runtime arguments come from the feed.
+export function parseWeights(id, spec) {
+  const valid = /^[a-z0-9][a-z0-9_.-]{0,79}$/.test(id)
+  if (
+    !valid ||
+    !spec ||
+    typeof spec.repo !== 'string' ||
+    typeof spec.revision !== 'string' ||
+    !/^[\w-]+\/[\w-][\w.-]*$/.test(spec.repo) ||
+    !/^[0-9a-f]{40}$/.test(spec.revision) ||
+    !Array.isArray(spec.files) ||
+    !spec.files.length ||
+    spec.files.length > 32 ||
+    (spec.adapter !== undefined && !['swooplet-v1', 'gguf-vl'].includes(spec.adapter))
+  )
+    throw Error('权重清单无效')
+  const names = new Set()
+  for (const file of spec.files) {
+    if (!Array.isArray(file) || file.length !== 3) throw Error('文件描述无效')
+    const [name, size, digest] = file
+    if (
+      typeof name !== 'string' ||
+      !/^[a-zA-Z0-9][\w.-]{0,150}\.(gguf|safetensors|txt|md|json)$/i.test(name) ||
+      names.has(name.toLowerCase()) ||
+      !Number.isSafeInteger(size) ||
+      size < 1 ||
+      size > 128 * 1024 ** 3 ||
+      typeof digest !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(digest)
+    )
+      throw Error('文件清单无效')
+    names.add(name.toLowerCase())
+  }
+  const files = [...names].filter((name) => name.endsWith('.gguf'))
+  if (spec.adapter && (files.length !== 2 || files.filter((n) => n.includes('mmproj')).length !== 1))
+    throw Error('缺少视觉投影文件')
+  return { id, repo: spec.repo, revision: spec.revision, files: spec.files, adapter: spec.adapter }
+}
+export function registerWeights(entry) {
+  extra.set(entry.id, entry)
+}
 export function weightPath(id) {
   const entry = weightInfo(id)
   if (!entry) throw Error('未知模型')

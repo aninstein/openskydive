@@ -35,7 +35,7 @@ test('catalog reload respects local order, pinned data, disk state and fallback'
     },
     replacement,
     first,
-    contents.models.find((m) => m.desktopOnly),
+    contents.models.find((m) => m.optional),
   ]
   const save = (models) => {
     writeFileSync(path, JSON.stringify({ version: 1, models }))

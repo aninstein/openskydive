@@ -15,3 +15,6 @@ dist/
 *.p12
 voice-credentials.json*
 .voice-credentials.*
+
+online-credentials.json*
+.online-credentials.*

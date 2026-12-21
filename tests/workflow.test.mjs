@@ -97,3 +97,45 @@ test('semantic segmentation must preserve the request, never inject a command', 
   assert.equal(r.steps.length, 1)
   assert.equal(r.steps[0].goal, goal)
 })
+
+test('an explicit app launch precedes in-app work and does not consume its goal', async () => {
+  const api = async () => assert.fail('an unambiguous launch needs no model selection')
+  for (const [launch, remaining] of [
+    ['帮我打开备忘录', '搜会议记录，点击第一条'],
+    ['启动日历', '点击今天按钮'],
+    ['打开邮件', '搜索“项目进度”'],
+    ['打开飞书', '搜联系人，给他发你好'],
+  ]) {
+    const goal = launch + '，' + remaining
+    const plan = await planTasks({ goal, signal, api })
+    assert.deepEqual(plan.steps, [
+      { goal: launch, controller: 'quick', mode: 'control' },
+      { goal: remaining, controller: 'vision', mode: 'control' },
+    ])
+    const seen = []
+    const run = await executePlan(plan, signal, async (step) => {
+      seen.push(step.goal)
+      return seen.length === 1 ? { status: 'opened', completed: 1 } : { status: 'read-answered' }
+    })
+    assert.deepEqual(seen, [launch, remaining])
+    assert.equal(run.status, 'unverified')
+    const failed = await executePlan(plan, signal, async () => ({ status: 'open-failed' }))
+    assert.equal(failed.results.length, 1)
+  }
+})
+test('read-only modes, questions, negated commands and explicit receipts retain their limits', async () => {
+  const goal = '打开备忘录，点击新建按钮'
+  for (const mode of ['read', 'guide']) {
+    const plan = await planTasks({ goal, signal, mode, api: async () => reply({ step1: mode }) })
+    assert.equal(plan.steps[0].mode, mode)
+  }
+  for (const text of ['不要' + goal, '如果' + goal, goal + '吗？', '请解释“' + goal + '”']) {
+    const plan = await planTasks({ goal: text, signal, api: async () => reply({ step1: 'vision' }) })
+    assert.equal(plan.steps.length, 1)
+    assert.equal(plan.steps[0].goal, text)
+  }
+  await assert.rejects(planTasks({ goal, signal, host: ['read'] }))
+  const expected = await planTasks({ goal, signal, until: '新建完成', api: async () => reply({ step1: 'vision' }) })
+  assert.equal(expected.steps.length, 1)
+  assert.equal(expected.steps[0].goal, goal)
+})

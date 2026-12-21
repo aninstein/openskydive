@@ -10,7 +10,7 @@ An open-source alternative to ChatGPT Skydive for macOS. OpenSkydive connects De
 
 [![A local model selects nine petals, celadon and a ribbon effect in Orbit Lab.](media/orbit.gif)](media/openskydive.mp4)
 
-The GIF plays at twice the recorded speed. The video shows the actual queue and Qwen3-VL selecting controls from the example window. Each click changes parameters in JavaScriptCore. The example confines input to its own window. Desktop control uses the system pointer and keyboard.
+The GIF plays at twice the recorded speed. The video shows the actual queue and Qwen3-VL selecting controls from the example window. Each click changes parameters in JavaScriptCore. The example confines input to its own window. Screen control uses the system pointer and keyboard.
 
 ## Run the compatibility panel locally
 
@@ -27,13 +27,11 @@ npm run assistant
 
 The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm run pack:compat` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click the canopy in the composer. The current desktop UI is in Chinese.
 
-Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). Desktop and local Web share the embedded React panel. The canopy uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. Use the diagonal arrow to expand details. Click the logo to collapse into a draggable ball. Open the main window from the three-dot menu. Desktop, Web and standalone queues have separate histories.
+Tap the waveform labeled 语音 for a single Mandarin command such as “标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). DSH profiles share the embedded React panel. The canopy uses the [dsh-pet state machine](../src/pet) to signal activity. To show the optional movable companion in the standalone app, click 显示浮窗. Use the diagonal arrow to expand details. Click the logo to collapse into a draggable ball. Open the main window from the three-dot menu. Desktop, Web and standalone queues have separate histories.
 
-Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Each profile is saved to the macOS Keychain. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The standalone assistant starts in local mode.
+Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Profiles are stored in the local owner-only online-credentials.json file. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The standalone assistant starts in local mode.
 
 The canopy defaults to DSH 协同. It submits your request to the selected conversation and reuses its tools, skills and model. The default option requires no local model. For a one-time visual subtask, choose 本机只读提取 (read only) or 本机允许操作 (control). If DSH calls `assist`, the tool returns an unverified extraction or a receipt to that turn. Screenshots stay local. For manual review before sharing, use 纯本地 instead. WeChat follows the same desktop modes as other apps. A simple launch request in control mode verifies foreground activation locally. Online visual tasks may expose visible messages to the selected provider.
-
-The board groups desktop tasks by status. Open a card to inspect the timed steps and related retries. New tasks run in submission order with a limit of 24 steps or 15 minutes each. A missing confirmation or an interruption holds the queue for review.
 
 Hide sensitive content before starting. Standard desktop mode reads the target display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Use Pause to take control and Play to resume. Mouse and keyboard activity no longer pauses the agent. The red square stops the task. The pulsing red circle stops microphone input only. Completed operations are not rolled back.
 

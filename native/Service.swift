@@ -67,13 +67,7 @@ final class Service {
     private var displayValid:Bool { route?.current() == true && route?.id == display.id }
     private var live: LiveScreen?
     private var feedStartup: Task<Void,Error>?
-#if DESKTOP_HELPER
-    private var conversation: LiveConversation?
-    private var liveMotion: MotionSession?
-    private var motionEpoch: Int?
-#else
     private let conversation: Never? = nil
-#endif
     private var lastObservation = -Double.infinity
     private var liveEnabled = false
     private var videoEnabled = false
@@ -107,9 +101,6 @@ final class Service {
                     if req.op=="panel" {
                         self.bar?.receive(req.mode ?? "",note:req.note)
                     } else if req.op=="liveText" {
-#if DESKTOP_HELPER
-                        self.conversation?.typed(req.goal ?? "")
-#endif
                     } else {
                         guard !self.handlingRequest else { throw Failure("上一项操作尚未结束") }
                         self.handlingRequest = true
@@ -165,7 +156,7 @@ final class Service {
         images = request.image == true
         var destination: String?
         if let ref = request.remote {
-            guard request.local != true, let profile = try OnlineProfile.read(ref.provider),
+            guard request.local != true, let profile = try OnlineProfile.read(ref.provider,vision:ref.vision == true,matching:ref),
                   profile.reference == ref, images == ref.images, let host = try profile.endpoint().host
             else { throw Failure("在线配置已改变，请重新创建任务。") }
             online = profile
@@ -269,16 +260,16 @@ final class Service {
                     return true
                 }
                 guard valid() else { return }
-                if let sample = try? live.current(), sample.revision != revision,
+                if let sample = try? live.current(since:revision), sample.revision != revision,
                    live.now() - sample.captured < 0.4 {
-                    let jpeg = await Task.detached(priority:.utility) {
-                        sample.previewJPEG(maxEdge:512)
+                    let preview = await Task.detached(priority:.utility) {
+                        sample.preview(maxEdge:512)
                     }.value
                     guard valid() else { return }
                     revision = sample.revision
-                    if !jpeg.isEmpty {
+                    if !preview.jpeg.isEmpty {
                         reply(["event":"streamFrame","scope":scope,"sequence":Int(sample.sequence),
-                               "revision":Int(sample.revision),"captured":sample.captured,"jpeg":jpeg])
+                               "revision":Int(sample.revision),"captured":sample.captured,"jpeg":preview.jpeg,"words":preview.words])
                     }
                 }
                 try? await Task.sleep(for:.milliseconds(250))
@@ -307,9 +298,6 @@ final class Service {
                     guard let self, let feed, self.live === feed, self.frame != nil,
                           let base = self.observedRevision, seq > base, !self.obsolete else { return }
                     self.obsolete = true
-#if DESKTOP_HELPER
-                    self.conversation?.stopPlayback()
-#endif
                     if self.bar?.teaching == nil { reply(["event":"sceneChanged"]) }
                 }
             }
@@ -321,57 +309,6 @@ final class Service {
         }
     }
 
-#if DESKTOP_HELPER
-    private func startConversation(_ request: Request) async throws -> JSON {
-        guard request.submitted==true, request.mode=="control", request.local==true,
-              request.remote==nil, request.realtime==true, request.image==true,
-              Bundle.main.bundleIdentifier==desktopBundle else { throw Failure("请从本机对话启动实时协作") }
-        guard PrivacyAccess.accessibility.state=="allowed", PrivacyAccess.screen.state=="allowed" else { return ["status":"need-access"] }
-        try await begin(request)
-        guard let panel=bar else { throw Failure("未启动实时协作") }
-        let session=LiveConversation(panel)
-        conversation=session
-        session.allowed = { [weak self] in
-            guard let self,let route=self.route,let bar=self.bar else {throw Failure("会话已结束")}
-            if try route.refresh(nil) {
-                self.invalidateScope(bar)
-                self.display=Display(route.id)
-                bar.activityLink?.screen=route.label
-                self.conversation?.screenChanged()
-            }
-            guard self.displayValid,AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure("权限或屏幕已变化") }
-            try self.requireDesktop()
-        }
-        session.onSuspend = { [weak self] in
-            self?.stopStream()
-            if self?.conversation?.ended == false {reply(["event":"takeover"])}
-        }
-        session.preview = { [weak self] in
-            guard let self else { return nil }
-            try await self.ensureFeed()
-            return try self.live?.current()
-        }
-        do {
-            if let path = request.voiceDraft {
-                guard #available(macOS 26, *) else { return ["status":"voice-unavailable"] }
-                let draft = try await transcribeDraft(path)
-                try session.start(muted: true)
-                if request.voiceRun == true {
-                    panel.display()
-                    panel.title(draft)
-                    panel.show("语音已识别 · 即将规划，可点击停止")
-                    let epoch = session.epoch
-                    try await Task.sleep(for:.seconds(2))
-                    try session.check(epoch)
-                    try session.allowed()
-                    session.submitRecording(draft)
-                } else { panel.showVoiceDraft(draft) }
-            } else { try session.start() }
-        }
-        catch { return ["status":"voice-unavailable"] }
-        return ["status":"listening"]
-    }
-#endif
 
     private func takeImage() async throws -> (CGImage, LiveScreen.Frame?) {
         if liveEnabled {
@@ -466,7 +403,7 @@ final class Service {
         let entering = !hasObserved || switched || request.op=="liveGoal"
         let windows=DesktopWindow.visible(route.layout).filter { w in
             guard let app=NSRunningApplication(processIdentifier:w.pid) else {return false}
-            return app.activationPolicy == .regular && ![sharedBundle,desktopBundle].contains(app.bundleIdentifier ?? "")
+            return app.activationPolicy == .regular && app.bundleIdentifier != sharedBundle
         }
         let named=Set(applications.values)
         let candidates=windows.filter { w in
@@ -491,9 +428,6 @@ final class Service {
             target=w
         }
         if switched || display.id != route.id {
-#if DESKTOP_HELPER
-            conversation?.screenChanged()
-#endif
             guard online==nil else {throw Failure("在线视觉任务的授权屏已改变，请重新发起任务")}
             invalidateScope(panel)
             display=Display(route.id)
@@ -540,9 +474,6 @@ final class Service {
     }
 
     private func verify() throws {
-#if DESKTOP_HELPER
-        try conversation?.check(bar?.commandEpoch)
-#endif
         try requireDesktop()
         guard displayValid,
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
@@ -591,9 +522,6 @@ final class Service {
         if delay > 0 { try await Task.sleep(for:.seconds(delay)) }
         try await panel.waitUntilResumed()
         lastObservation = ProcessInfo.processInfo.systemUptime
-#if DESKTOP_HELPER
-        try conversation?.check(request.epoch)
-#endif
         try requireDesktop()
         let target=try await selectSurface(request,panel)
         let front=NSWorkspace.shared.frontmostApplication
@@ -659,12 +587,13 @@ final class Service {
                 result["editor"] = field
             }
         }
+        let localRecognition = planning && online == nil && liveEnabled && images
         let tree = Task.detached { [display] () -> ([ObservedControl],JSON?) in
             guard let win else { return ([],nil) }
             if browser, let web = webObservation(win,display,request.expected,focus) {
                 return (web.controls,web.page)
             }
-            return (observedControls(win,display),nil)
+            return (observedControls(win,display,localLayers:localRecognition),nil)
         }
         let wantImage = images && request.image == true
         if CGPreflightScreenCaptureAccess() && (request.ocr != false || wantImage) {
@@ -681,7 +610,7 @@ final class Service {
                     result["revision"] = Int(fresh.revision)
                 }
                 let recognition = Task.detached { [display] in
-                    request.ocr != false ? try? display.recognize(image,detailed:detailed) : nil
+                    request.ocr != false ? try? display.recognize(image,detailed:detailed || localRecognition) : nil
                 }
                 if wantImage {
                     let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.78])
@@ -712,9 +641,6 @@ final class Service {
         if panel.paused || generation != panel.generation {
             return try await observe(request, panel)
         }
-#if DESKTOP_HELPER
-        try conversation?.check(request.epoch)
-#endif
         try requireDesktop()
         if win != nil && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
         guard displayValid else {
@@ -776,12 +702,6 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
-#if DESKTOP_HELPER
-        if request.op == "gamePage", request.submitted == true, Bundle.main.bundleIdentifier == desktopBundle {
-            try requireDesktop()
-            return ["url": try currentPublicPage()]
-        }
-#endif
         if request.op == "phase", let phase = TaskPhase(rawValue:request.mode ?? ""),
            let display = indicator ?? bar {
             display.reportPhase(phase)
@@ -836,84 +756,6 @@ final class Service {
             panel.show(note)
             return ["status":"ready","speed":panel.delay<60 ? 0.5 : panel.delay>160 ? 1.35 : 1.0]
         }
-#if DESKTOP_HELPER
-        if request.op=="duplex" { return try await startConversation(request) }
-        if let session=conversation, let panel=bar {
-            if request.op == "liveMotionEnd", request.epoch == motionEpoch {
-                await liveMotion?.stop()
-                liveMotion = nil
-                motionEpoch = nil
-                return [:]
-            }
-            if request.op=="visionStatus" {
-                if !panel.paused && panel.commandEpoch==nil && !session.ended && request.note != "ok" {
-                    panel.show("后台识别失败 · 逐步看屏")
-                }
-                return [:]
-            }
-            if request.op == "liveMotion", panel.paused { throw Failure("实时操作已暂停") }
-            try await panel.waitUntilResumed()
-            try session.check(request.epoch)
-            try session.allowed()
-            panel.commandEpoch = request.epoch
-            switch request.op {
-            case "liveInk":
-                guard let plan=request.inkPlan else {throw Failure("缺少画板内容")}
-                try ScreenInk.shared.show(plan)
-                panel.commandEpoch=nil
-                panel.show(plan.kind=="save" ? "已请求保存截图" : plan.kind=="close" ? "已关闭画板" : "屏幕画板 · 拖动图形，双击改字")
-                return [:]
-            case "liveLearn":
-                if let topic = request.note { panel.startLearning(topic,allowed:session.allowed) }
-                return panel.lessonResult(request.step)
-            case "livePage":
-                return ["url": try currentPublicPage()]
-            case "liveMotion":
-                guard let message = request.motion, lease >= 0, control else { throw Failure("无效的运动任务") }
-                if message.op == "init" {
-                    guard liveMotion == nil else { throw Failure("运动任务正在运行") }
-                    try session.check(request.epoch)
-                    frame = nil
-                    liveMotion = MotionSession(sharedLease: true)
-                    liveMotion?.sharedPanel = panel
-                    motionEpoch = request.epoch
-                }
-                guard let motion = liveMotion, motionEpoch == request.epoch else { throw Failure("运动任务已结束") }
-                panel.lastActivity = ProcessInfo.processInfo.systemUptime
-                return try await motion.handle(message)
-            case "liveScope":
-                guard let route else {throw Failure("屏幕会话已结束")}
-                if try route.liveScope(request) {
-                    invalidateScope(panel)
-                    display=Display(route.id)
-                    session.screenChanged()
-                }
-                panel.activityLink?.screen=route.label
-                return ["displayID":Int(route.id),"displayReason":route.reason]
-            case "liveGoal":
-                guard let text=request.goal, !text.isEmpty, text.count<=1500 else { throw Failure("缺少语音任务") }
-                applications = requestedApplications(text)
-                return try await observe(request,panel)
-            case "liveOpen":
-                guard let action=Routine(rawValue:request.routine ?? ""), [Routine.application,.wechat,.webpage,.calculator].contains(action) else { throw Failure("非启动指令") }
-                frame=nil
-                return try await action.run(panel,name:request.goal ?? "",browser:request.engine ?? "default")
-            case "liveAnswer":
-                guard !obsolete, let text=request.note, let chunk=request.goal,
-                      text.hasSuffix(chunk), !chunk.isEmpty, text.count<=160 else { return [:] }
-                session.read(text,chunk:chunk)
-                return [:]
-            case "liveResult":
-                panel.finishLesson()
-                panel.commandEpoch=nil
-                frame=nil
-                session.receipt(request.note ?? "",status:request.goal ?? "")
-                return [:]
-            case "observe","act","activity","coach": break
-            default: throw Failure("无效的实时请求")
-            }
-        }
-#endif
         if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
             return try await PrivacyAccess.handle(request)
         }
@@ -930,8 +772,15 @@ final class Service {
             return try await routine.run(bar!, name:name, browser:request.engine ?? "default")
         }
         if request.op == "listen" { return await listenOnce() }
+        if request.op == "visionSelection", bar == nil {
+            if let ref = ModelAssignments.load().selected(.vision) {
+                guard ref.vision == true else { throw Failure("请重新选择桌面视觉模型") }
+                return ["selection":"online","remote":ref.fields]
+            }
+            return ["selection":"local"]
+        }
         if request.op == "chat" {
-            guard let ref = request.remote, let profile = try OnlineProfile.read(ref.provider),
+            guard let ref = request.remote, let profile = try OnlineProfile.read(ref.provider,matching:ref),
                   profile.reference == ref, let system = request.instructions, let prompt = request.prompt,
                   prompt.utf8.count <= 65536 else { throw Failure("请重新选择在线配置") }
             return ["content":try await profile.complete(system:system,prompt:prompt)]
@@ -942,12 +791,6 @@ final class Service {
             if let transfer=request.transfer {
                 guard request.local==true,control,online==nil,let route,let bar else {throw Failure("仅限本机填写")}
                 return try await transfer.fill(route,panel:bar)
-            }
-            if request.routine=="webpage",request.local==true, request.submitted==true,let url=request.instructions, let bar {
-                guard Bundle.main.bundleIdentifier==desktopBundle else {throw Failure("请从 Desktop 启动")}
-                let navigation=try await openWebPage(url,browser:request.engine ?? "default",panel:bar)
-                guard let status=navigation["status"] as? String, ["web-submitted","navigated"].contains(status) else {return navigation}
-                try await Task.sleep(for:.milliseconds(700))
             }
         }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
@@ -1119,9 +962,6 @@ final class Service {
                     for _ in 0..<24 {
                         try await Task.sleep(for:.milliseconds(100))
                         if panel.paused || panel.feedback != nil {break}
-#if DESKTOP_HELPER
-                        try conversation?.check(request.epoch)
-#endif
                     }
                 } else if conversation == nil { try await Task.sleep(for: .milliseconds(3200)) }
             }
@@ -1191,14 +1031,7 @@ struct OpenSkydive {
             return
         }
         app.setActivationPolicy(.accessory)
-#if DESKTOP_HELPER
-        if Bundle.main.bundleIdentifier == desktopBundle && !CommandLine.arguments.contains("--service") && !CommandLine.arguments.contains("--motion") {
-            do { try launchDesktop() } catch { NSAlert(error:error).runModal(); exit(1) }
-            return
-        }
-#endif
         if CommandLine.arguments.contains("--assistant") {
-            importPreferences()
             let assistant = AssistantHost()
             do { try assistant.start() } catch { exit(1) }
             withExtendedLifetime(assistant) { app.run() }

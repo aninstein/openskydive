@@ -66,7 +66,7 @@ test('bad remote output or unauthorized edits do not reach act or fall back',asy
       return screen
     },{mode:'guide',goal:'mark',remote},AbortSignal.timeout(2000))
     assert.deepEqual(calls,['start','plan'])
-    assert.equal(result.status,content ? 'online-failed' : 'API 401')
+    assert.equal(result.status,!content ? 'API 401' : content==='not json' ? 'online-format' : 'online-action')
   }
 })
 
@@ -78,4 +78,57 @@ test('slash command acknowledges inline launch without invoking a native assista
   assert.equal(command.name,'sky')
   assert.equal((await command.handler({rawInput:'do not upload'})).kind,'error')
   assert.equal((await command.handler({rawInput:''})).kind,'success')
+})
+
+test('the vision role survives queue snapshots without API credentials',()=>{
+  const queue=new TaskQueue({update(){}})
+  queue.command({op:'hold'})
+  const vision={...remote,vision:true,images:true}
+  queue.add({goal:'Inspect the editor',remote:{...vision,base:'private',key:'private'}})
+  assert.deepEqual(queue.jobs[0].remote,vision)
+})
+
+test('configured vision uses the selected endpoint and its screenshot policy, without Ollama',async()=>{
+  const {createEngine}=await import('../src/engine.mjs')
+  for (const images of [true,false]){
+    const calls=[]
+    const profile={...remote,vision:true,images}
+    const engine=createEngine(()=>{
+      const {promise:closed,resolve:stop}=Promise.withResolvers()
+      return {closed,stop,async send(command){
+        calls.push(command)
+        if(command.op==='visionSelection')return {selection:'online',remote:profile}
+        if(command.op==='plan')return {content:'{"kind":"mark","target":"保存"}'}
+        return {...screen,completed:1}
+      }}
+    })
+    const job={op:'vision',mode:'guide',goal:'mark Save'}
+    await assert.rejects(engine.call({...job,model:defaultModel}),/overrides/)
+    const result=await engine.call(job)
+    assert.equal(result.status,'marked')
+    assert.equal(result.model,profile.model)
+    assert.deepEqual(calls.map(c=>c.op),['visionSelection','start','plan','act'])
+    assert.deepEqual(calls[1].remote,profile)
+    assert.equal(calls[1].local,false)
+    assert.equal(calls[1].image,images)
+    assert.equal(calls[2].jpeg,images?screen.jpeg:undefined)
+    assert.ok(!JSON.stringify(result).includes(screen.jpeg))
+  }
+})
+
+test('online failures identify the stage without disclosing transport details',async()=>{
+  const cases = [
+    ['API 400','API 400'],['API 429','API 429'],['API 502','API 502'],
+    ['在线配置已改变，请重新创建任务。','online-config'],
+    ['在线请求超时','online-timeout'],['在线服务连接失败','online-network'],
+    ['API 返回格式异常，请核对模型和接口。','online-response'],
+    ['untrusted provider content','online-failed']
+  ]
+  for(const [message,status] of cases) {
+    const result=await runLocal(null,async req=>{
+      if(req.op==='plan')throw Error(message)
+      return screen
+    },{mode:'guide',goal:'mark',remote},AbortSignal.timeout(1000))
+    assert.deepEqual(result,{status,model:remote.model,completed:0})
+  }
 })

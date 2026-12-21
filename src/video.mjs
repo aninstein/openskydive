@@ -21,8 +21,9 @@ export class VideoWindow {
     const last = this.frames.at(-1)
     if (scope !== last?.scope) this.clear()
     else if (sequence <= last.sequence || revision <= last.revision || captured <= last.captured) return
-    this.frames.push({ scope, sequence, revision, captured, jpeg })
+    this.frames.push({ scope, sequence, revision, captured, jpeg, words:frame.words })
     while (this.frames.length > 8 || captured - this.frames[0].captured > 2) this.frames.shift()
+    return true
   }
 
   prior(scene) {

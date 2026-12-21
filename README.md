@@ -17,7 +17,7 @@
 - **[接入 MCP](#接入-mcp)**，让 Codex、Claude Code 等智能体规划任务，调用 OpenSkydive 操作 Mac。
 - **[使用 CLI](#使用-cli)**，从终端或脚本直接执行任务。可以先试试用箭头标出搜索框，暂不点击。
 
-CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上下文由调用方管理。需要个人助理、长期记忆或技能管理时，打开 [OpenSkydive Desktop](https://github.com/aninstein/openskydive/releases/download/v1.3.0/OpenSkydive-Desktop-0.3.0-macOS-arm64.zip)。
+CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上下文由调用方管理。
 
 ## 快速开始
 
@@ -25,13 +25,11 @@ CLI 和 MCP 负责看屏、操作、画板、语音和定时任务。对话上�
 
 ### 安装宿主插件
 
-在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.3.0/openskydive-plugins-1.3.0.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.3.0/dsh-openskydive-1.3.0.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
-
-[下载 Desktop 0.3.0（Apple Silicon）](https://github.com/aninstein/openskydive/releases/download/v1.3.0/OpenSkydive-Desktop-0.3.0-macOS-arm64.zip) · [安装与模型说明](http://www.lichangan.com/docs.html#desktop)
+在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-plugins-1.4.0.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.4.0/dsh-openskydive-1.4.0.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
 
 ### 共享悬浮窗和设置
 
-CLI 和 MCP 共用本机界面。运行 `openskydive float` 显示悬浮窗，`openskydive settings` 调整快捷键、语音和画板。打开 [Desktop](https://github.com/aninstein/openskydive/releases/download/v1.3.0/OpenSkydive-Desktop-0.3.0-macOS-arm64.zip) 后，同一窗口会动态加载对话、记忆、技能和环境页面。CLI 和 MCP 安装包不含这些界面和个人助理运行时。详见[安装与数据保留](docs/desktop-integration.md)。
+运行 `openskydive float` 显示浮窗，`openskydive config` 选择视觉模型和推理引擎，`openskydive settings` 调整快捷键、语音和画板。宿主发起的即时操作在浮窗显示进度，定时任务可用 `openskydive task list` 查看。
 
 ### 安装 CLI
 
@@ -44,12 +42,12 @@ brew install aninstein/tap/openskydive
 也可以用 npm 直接安装 GitHub 发行包，需要 Node.js 22.19+。
 
 ```sh
-npm install -g https://github.com/aninstein/openskydive/releases/download/v1.3.0/openskydive-1.3.0.tgz
+npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.0/openskydive-1.4.0.tgz
 ```
 
 安装后运行 `openskydive doctor` 检查权限。需要本地视觉模型时再运行 `openskydive install`，首次下载 Qwen3-VL 4B 和运行环境需要数 GB 空间。仅使用宿主规划时可在项目安装命令后加 `--no-model`。
 
-[下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.3.0) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
+[下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.4.0) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
 
 ### 接入 MCP
 

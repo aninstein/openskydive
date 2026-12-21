@@ -16,20 +16,8 @@ final class AssistantModel: ObservableObject {
   @Published var compact = false
   @Published var fullScreen = false
   var toggleFullScreen: () -> Void = {}
-  @Published var extra: WindowExtension?
-  var activity:JSON { extra?.activity ?? [:] }
-  var listening:Bool { activity["listening"] as? Bool == true }
-  var connecting:Bool { activity["connecting"] as? Bool == true }
-  var phase:String { activity["status"] as? String ?? "" }
-  var routed:Bool { activity["routed"] as? Bool == true }
-  @Published var section = "tasks" {
-    didSet {
-      if section != extra?.pages.first?.first && (listening || connecting) { autoRevealMini() }
-    }
-  }
+  @Published var section = "models"
   var output:(JSON)->Void = reply
-  let stream = StreamingVoice()
-  var pendingPermission:Task<Void,Never>?
   @Published var speechSettings = false
   @Published var permissions = false
   let reader = Reader()
@@ -58,7 +46,25 @@ final class AssistantModel: ObservableObject {
   @Published var focusRequested = false
   @Published var mode = "guide"
   @Published var receipt = ""
-  @Published var online: OnlineReference?
+  @Published var assignments = ModelAssignments.load() {
+    didSet { assignments.save() }
+  }
+  var online: OnlineReference? { assignments.selected(.vision) }
+  var editingRole: ModelRole = .vision
+  var editingProfile: OnlineReference?
+  var addingProfile = false
+  func configureOnline(_ role:ModelRole, edit:OnlineReference? = nil, add:Bool = false) {
+    editingProfile = edit
+    addingProfile = add
+    voice.cancel()
+    editingRole = role
+    settings = true
+  }
+  func useLocal(_ role:ModelRole, id:String) {
+    guard role == .vision else { return }
+    emit("select",id:id)
+    assignments.select(role,nil)
+  }
   @Published var settings = false
   var ready: Bool { online != nil || data.ready }
   let voice = VoiceInput()
@@ -79,13 +85,12 @@ final class AssistantModel: ObservableObject {
     guard let job = running, !panelPaused, !panelWaiting else { return false }
     return job.duplex != true || panelJob == job.id
   }
-  var edgeGlowBusy: Bool { taskAnimating || !phase.isEmpty }
+  var edgeGlowBusy: Bool { taskAnimating }
   var panelQuestion = false
   func panelAction(_ action:String, note:String = "") {
     guard let panelJob else {return}
     reply(["op":"panel","action":action,"id":panelJob,"note":note])
   }
-  var autoRevealMini: () -> Void = {}
   var revealMini: () -> Void = {}
   var revealCard: (FloatingCard) -> Void = { _ in }
   var dismissMini: () -> Void = {}
@@ -93,7 +98,7 @@ final class AssistantModel: ObservableObject {
     voice.changed = { [weak self] partial, problem in
       self?.transcript = partial
       self?.notice = problem
-      if !problem.isEmpty { self?.show() }
+      if !problem.isEmpty { self?.section = "tasks"; self?.show() }
     }
     voice.submit = { [weak self] intent in self?.handle(intent) }
   }
@@ -106,8 +111,7 @@ final class AssistantModel: ObservableObject {
     case .resume: if data.held { emit("hold") }
     case .stop: if let job = running { emit("cancel", id: job.id) }
     case .discard: break
-    case .task(let text, let length):
-      if length == nil, extra?.perform("dictation", ["text":text]) as? Bool == true { return }
+    case .task(let text, _):
       section = "tasks"
       let draft = !goal.isEmpty || !receipt.isEmpty
       goal += (goal.isEmpty ? "" : " ") + text
@@ -127,10 +131,9 @@ final class AssistantModel: ObservableObject {
     reply(["op": op, "id": id])
   }
   func submitFloating(_ text:String) -> String? {
-    guard running == nil, phase.isEmpty else { return "请等当前任务结束后再发送" }
-    guard transcript == nil, !connecting else { return "请先结束当前语音输入" }
-    if routed { return extra?.perform("submit", ["text":text]) as? String }
-    guard !data.held else {return "请先在任务看板继续队列"}
+    guard running == nil else { return "请等当前任务结束后再发送" }
+    guard transcript == nil else { return "请先结束当前语音输入" }
+    guard !data.held else {return "请在「运行与等待」中继续队列"}
     guard mode != "control" || !data.blocked else {return "系统输入已禁用"}
     var payload:JSON = ["op":"floatTask","mode":mode,"goal":text,"until":""]
     if let online { payload["remote"] = online.fields }
@@ -165,8 +168,7 @@ struct Mic: View {
     let uploading = model.voice.recordingCloud
     Button {
       model.reader.stop()
-      if model.listening || model.connecting { _ = model.extra?.perform("stopVoice",[:]) }
-      else { model.voice.toggle() }
+      model.voice.toggle()
     } label: {
       Image(systemName: uploading ? "stop.fill" : active ? "xmark" : "waveform")
         .font(.system(size: 16, weight: .medium)).foregroundStyle(Color.white)
@@ -203,7 +205,6 @@ private struct Board: View {
       }
       HStack(spacing: 12) {
         Picker("模式", selection: $model.mode) {
-          model.widget("modes")
           Text("仅指引").tag("guide")
           Text("允许操作").tag("control")
         }.labelsHidden().frame(width: 112)
@@ -228,22 +229,20 @@ private struct Board: View {
   var body: some View {
     HStack(spacing: 0) {
       SideMenu(model: model)
-      if model.extra?.pages.contains(where:{$0.first == model.section}) == true {
-        model.widget("page").id(model.section).frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if model.section != "tasks" {
+      if model.section != "tasks" {
         HarnessView(model: model).id(model.section)
       } else {
         VStack(alignment: .leading, spacing: 21) {
           HStack {
-            Text("任务管理").font(.system(size: 21, weight: .medium))
+            Text("运行与等待").font(.title2.bold())
             Spacer()
-            Button {
+            if model.data.held || model.data.jobs.contains(where: { $0.active }) { Button {
               model.emit("hold")
             } label: {
               Label(
                 model.data.held ? "继续队列" : "暂停队列",
                 systemImage: model.data.held ? "play.fill" : "pause.fill")
-            }.controlSize(.large)
+            }.controlSize(.large) }
             Button(model.miniVisible ? "关闭浮窗" : "显示浮窗") {
               if model.miniVisible { model.dismissMini() } else { model.revealMini() }
             }.controlSize(.large).help("显示或关闭任务浮窗")
@@ -254,13 +253,29 @@ private struct Board: View {
               (remote.images ? " · 将发送文字与整屏截图" : " · 将发送屏幕文字"), systemImage: "cloud")
               .foregroundStyle(.orange).font(.callout)
           }
-          composer
+          if !model.goal.isEmpty || model.transcript != nil || model.focusRequested { composer }
+          if !model.deferred.isEmpty { DeferredTasks(items: model.deferred) }
+          let active = model.data.jobs.filter { $0.active }
+          if active.isEmpty && model.deferred.isEmpty {
+            ContentUnavailableView("暂无运行或等待中的任务", systemImage: "clock",
+              description: Text("从浮窗提交本机任务。宿主发起的即时操作在浮窗显示进度。"))
+          } else {
+            ScrollView {
+              ForEach(active) { job in
+                HStack {
+                  Text(job.label).foregroundStyle(.secondary)
+                  Text(job.goal).lineLimit(2)
+                  Spacer()
+                  Button("停止", role: .destructive) { model.emit("cancel",id:job.id) }
+                }.padding(12).configurationGroup()
+              }
+            }
+          }
           if !model.notice.isEmpty { Text(model.notice).foregroundStyle(.orange) }
           if !model.data.error.isEmpty { Text(model.data.error).foregroundStyle(.orange) }
           if model.data.blocked && model.mode == "control" {
             Text("DSH 已禁用系统输入").foregroundStyle(.orange)
           }
-          TaskBoard(model: model)
         }.padding(32)
       }
     }.frame(
@@ -270,13 +285,12 @@ private struct Board: View {
     .background { ConfigurationBackground().ignoresSafeArea() }
     .foregroundStyle(.primary).tint(configurationTint)
     .onChange(of: scheme, initial: true) { Brand.setDockIcon(scheme) }
-    .background { model.widget("sheets") }
     .sheet(isPresented: $model.permissions) { PermissionSettings().configurationSheet() }
     .sheet(isPresented: $model.speechSettings) {
       CLISpeechSettings().configurationSheet()
     }
     .sheet(isPresented: $model.settings) {
-      OnlineSettings(current: model.online?.provider ?? .deepseek) { model.online = $0 }
+      OnlineSettings(model:model, role:model.editingRole)
         .configurationSheet()
     }
   }
@@ -318,7 +332,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   private var queuedCard:FloatingCard?
   private var floatingJob:String?
   private var taskAnswer:String?
-  private var thread:String?
   private var standalone: DispatchSourceProcess?
   private var item: NSStatusItem?
   private var hideAfterFullScreen = false
@@ -351,44 +364,16 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       if self.model.miniVisible { self.closeMini() } else { self.showMini() }
     }
     model.shortcut.install(model.shortcut.current)
-    menu.addItem(withTitle:"本机模型",action:#selector(modelSettings),keyEquivalent:"").target = self
+    menu.addItem(withTitle:"模型管理",action:#selector(modelSettings),keyEquivalent:"").target = self
     menu.addItem(withTitle:"设置…",action:#selector(generalSettings),keyEquivalent:",").target = self
     for (title, action) in [
-      ("屏幕画板…",#selector(boardSettings)), ("任务管理", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
+      ("屏幕画板…",#selector(boardSettings)), ("运行与等待", #selector(tasks)), ("显示浮窗", #selector(showMini)), ("关闭浮窗", #selector(closeMini)),
       ("退出 " + appDisplayName, #selector(quit)),
     ] {
       let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
       entry.target = self
     }
     status.menu = menu
-  }
-  private func attach(_ root:String) {
-    do {
-      if model.extra == nil {
-        let factory = try WindowLoader.load(root)
-        model.extra = factory.init { [weak self] key,args in
-          guard let self else {return nil}
-          switch key {
-          case "pending": return self.companion.submitting
-          case "ack": self.companion.acknowledge(error:args["error"] as? String ?? ""); return nil
-          default: return self.model.service(key,args)
-          }
-        }
-      }
-      reply(["op":"windowReady"])
-    } catch {
-      reply(["op":"windowFailed"])
-      model.notice = error.localizedDescription
-      companion.notice(model.notice)
-      generalSettings()
-    }
-  }
-
-  private func openExtension() {
-    guard let page = model.extra?.pages.first?.first else { return }
-    model.voice.cancel()
-    model.section = page
-    show()
   }
   @objc private func boardSettings() {
     model.section="board"
@@ -414,7 +399,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     updates?.cancel()
     edgeGlow.stop()
     model.voice.cancel()
-    _ = model.extra?.perform("stopVoice",[:])
     // Closing the native process closes the worker pipe and cancels the queue.
   }
   private func publishPreferences() {
@@ -435,17 +419,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   }
 
   private func syncMini() {
-    let state = model.activity
-    let currentThread = state["thread"] as? String
-    if thread != currentThread {
-      if thread != nil {
-        companion.clearCard()
-        queuedCard = nil
-        floatingJob = nil
-      }
-      thread = currentThread
-    }
-    let active = model.listening || model.transcript != nil
+    let active = model.transcript != nil
     if recording != active {
       recording = active
       companion.setRecording(active)
@@ -453,31 +427,24 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     if let run = model.running { lastJob = run.id }
     guard model.panelJob == nil else { return }
-    let preview = state["preview"] as? String ?? ""
-    let current = model.running?.goal ?? (state["goal"] as? String)
-    let detail = [model.transcript ?? "",state["caption"] as? String ?? "",model.phase,
-                  model.connecting ? "正在连接…" : "",active ? "正在听" : "",model.running?.label ?? ""]
+    let current = model.running?.goal
+    let detail = [model.transcript ?? "",active ? "正在听" : "",model.running?.label ?? ""]
                   .first(where:{!$0.isEmpty}) ?? ""
     let ended = model.data.jobs.first { $0.id == lastJob && !$0.active }
     if ended != nil { lastJob = nil }
-    let stopped = state["stopped"] as? Bool == true
+    let stopped = ended?.result == "user-stopped"
     let completion = ended.map { job in
       job.result == "user-stopped" || job.state == "cancelled" ? "已停止" :
         [job.label,job.detail].filter{!$0.isEmpty}.joined(separator:" · ")
     } ?? ""
-    companion.contextTitle = state["context"] as? String ?? "新任务"
-    let history = state["history"] as? [String] ?? []
-    var warning = model.data.error.isEmpty ? state["warning"] as? String ?? "" : model.data.error
+    var warning = model.data.error
     if ended?.state == "review" || (ended?.state == "interrupted" && ended?.result != "user-stopped") {
       warning = completion
     }
-    companion.setIdle(current ?? "", detail:detail, preview:current == nil ? (ended?.answer ?? preview) : "",
-                      busy:model.running != nil || !model.phase.isEmpty,
-                      completion:completion,error:warning,history:history,stopped:stopped)
-    guard model.running == nil, model.phase.isEmpty, standalone == nil else { return }
-    if let answer = model.extra?.perform("completion",[:]) as? String, !suppressed, !companion.ball {
-      queuedCard = FloatingCard(title:"最新回复",summary:answer)
-    }
+    companion.setIdle(current ?? "", detail:detail, preview:current == nil ? (ended?.answer ?? "") : "",
+                      busy:model.running != nil,
+                      completion:completion,error:warning,history:[],stopped:stopped)
+    guard model.running == nil, standalone == nil else { return }
     if let id = floatingJob, let job = model.data.jobs.first(where:{$0.id == id && !$0.active}) {
       floatingJob = nil
       if !suppressed, job.state == "done", UserDefaults.standard.bool(forKey:"autoSpeak") {
@@ -495,7 +462,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
   private func stopMicrophone() {
     if model.voice.active { model.voice.cancel() }
-    if model.listening || model.connecting { _ = model.extra?.perform("stopVoice",[:]) }
   }
 
   private func panelEvent(_ event:String, _ flags:JSON) {
@@ -527,8 +493,8 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
       model.panelQuestion = false
       model.miniVisible = false
       if temporaryMini && !activeFeedback { temporaryMini = false; companion.dismiss() }
-      if !suppressed && (keepMini || !window.isVisible || model.listening) { showMini() }
-    case "home" where id == model.panelJob: if model.routed { openExtension() } else { tasks() }
+      if !suppressed && (keepMini || !window.isVisible) { showMini() }
+    case "home" where id == model.panelJob: tasks()
     case "microphone" where id == model.panelJob: stopMicrophone()
     case "hide" where id == model.panelJob: closeMini()
     case "stop" where id == model.panelJob: model.emit("cancel",id:id)
@@ -591,7 +557,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
   @objc private func closeMini() {
     temporaryMini = false
     queuedCard = nil
-    _ = model.extra?.perform("dismiss",[:])
     floatingJob = nil
     suppressed = true
     UserDefaults.standard.set(true,forKey:"float.closed")
@@ -652,7 +617,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     model.hide = { [weak self] in self?.hideBoard() }
     model.toggleFullScreen = { [weak self] in self?.window.toggleFullScreen(nil) }
-    model.autoRevealMini = { [weak self] in if self?.suppressed == false { self?.showMini() } }
     model.revealCard = { [weak self] in self?.showCard($0) }
     model.revealMini = { [weak self] in self?.showMini() }
     model.dismissMini = { [weak self] in self?.closeMini() }
@@ -684,20 +648,17 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     companion.onCancelTask = { [weak self] in
       guard let self else {return}
       if let job = self.model.running { self.model.emit("cancel",id:job.id) }
-      else { _ = self.model.extra?.perform("stop",[:]) }
     }
     companion.onHide = { [weak self] in self?.closeMini() }
     companion.onHome = { [weak self] in
-      if self?.model.routed == true { self?.openExtension() } else { self?.tasks() }
+      self?.tasks()
     }
-    companion.extraMenu = { [weak self] menu,primary in self?.model.extra?.menu(menu,primary) }
     companion.onMicrophone = { [weak self] in self?.stopMicrophone() }
     companion.onPreferences = { [weak self] _ in self?.publishPreferences() }
     companion.resize()
     updates = model.objectWillChange.sink { [weak self] _ in
       DispatchQueue.main.async {
         guard let self else { return }
-        _ = self.model.extra?.perform("refresh",[:])
         self.syncMini()
       }
     }
@@ -725,7 +686,7 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #endif
   }
   private func openRequested(_ mode:String) {
-    if mode == "--desktop" || mode == "--activity" { return }
+    if mode == "--activity" { return }
     if mode == "--board-settings" {boardSettings();return}
     if mode == "--float" { showMini(); return }
     if ["--config","--store"].contains(mode) {
@@ -763,7 +724,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     DispatchQueue.global().async {
       guard let line = readLine() else { exit(0) }
       Task { @MainActor in
-        self.model.extra?.receive(Data(line.utf8))
         if let data = try? JSONDecoder().decode(Snapshot.self, from: Data(line.utf8)) {
           if let value = self.companion.submitting {
             if !data.error.isEmpty { self.companion.acknowledge(error:data.error) }
@@ -772,9 +732,8 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }) { self.floatingJob = created.id; self.taskAnswer = nil; self.companion.acknowledge() }
           }
           self.model.data = data
-          if !data.error.isEmpty { self.show() }
+          if !data.error.isEmpty { self.model.section = "tasks"; self.show() }
         } else if let event = try? JSONDecoder().decode(InkEvent.self, from: Data(line.utf8)) {
-          _ = self.model.extra?.perform("ink",[:])
           self.model.showInk(event.inkPlan,id:event.cardId)
         } else if let event = try? JSONDecoder().decode(DeferredUpdate.self, from: Data(line.utf8)) {
           self.model.deferred = event.deferred
@@ -784,17 +743,6 @@ final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
           self.model.visionStore = event.store
         } else if let flags = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON {
           if let page = flags["navigate"] as? String { self.openRequested("--" + page) }
-          if let root = flags["attachWindow"] as? String { self.attach(root) }
-          if flags["detachWindow"] as? Bool == true { self.model.detachExtension() }
-          if flags["desktopOpen"] as? Bool == true {
-            self.openExtension()
-            if !self.suppressed && !self.model.miniVisible { self.showMini() }
-          }
-          if let error = flags["windowError"] as? String {
-            self.model.notice = error
-            self.companion.acknowledge(error:error)
-            self.companion.notice(error)
-          }
           if let cfg=flags["boardSettings"] as? JSON, let bg=cfg["background"] as? Int,
              let el=cfg["elements"] as? Int, let path=cfg["path"] as? String {
             self.model.boardBackground=bg;self.model.boardElements=el;self.model.boardPath=path

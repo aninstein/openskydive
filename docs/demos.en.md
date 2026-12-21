@@ -4,7 +4,7 @@
 
 Each preview comes from the linked recording. Erupt combines macOS window recordings and shows the local demo address. Some early recordings show an older task panel.
 
-[Evaluation notes in Chinese](benchmarks.md#录屏与核验) · [Floating result cards](https://github.com/aninstein/openskydive-desktop/blob/main/docs/guide.en.md#result-cards)
+[Evaluation notes in Chinese](benchmarks.md#录屏与核验) · [Floating result cards](window-states.md)
 
 ## PianoEcho
 
@@ -44,7 +44,7 @@ The local Qwen3-VL 4B model chose the click strategy and timing parameters. A de
 
 The first task used guided mode and the second used direct execution. Each started with a single request through the packaged `ask` entry point. The worker read Chrome accessibility controls, located the search button again after suggestions appeared and checked the destination. This local test did not go through Codex or Claude Code.
 
-[See the on-screen guidance demo](https://github.com/aninstein/openskydive-desktop/blob/main/docs/README.en.md#on-screen-guidance) · [Watch the 27-second recording](https://github.com/aninstein/openskydive-desktop/raw/refs/heads/main/docs/media/guide.mp4)
+[On-screen guidance](cli.en.md)
 
 ## Visual tasks
 

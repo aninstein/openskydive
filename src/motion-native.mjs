@@ -118,7 +118,7 @@ async function session(
     frames = 0,
     maxAge = 0
   try {
-    // A shared Desktop session owns its own panel and transport. Standalone
+    // A shared UI session owns its own panel and transport. Standalone
     // CLI and MCP runs announce themselves even during browser startup.
     helper = makeHelper ? makeHelper() : new Bridge(executable, ['--service', '--motion'])
     if (!makeHelper) {

@@ -5,16 +5,22 @@ struct ProfileInput: Decodable {
     let provider: Provider
     let base, model, key: String?
     let images: Bool?
+    let fingerprint: String?
 
     func handle(_ op: String) async throws -> JSON {
+        let profiles = try OnlineProfile.store.read().filter { $0.provider == provider && $0.vision == true }
+        let saved = fingerprint == nil ? profiles.last : profiles.first { $0.reference.fingerprint == fingerprint }
+        if fingerprint != nil && saved == nil { throw Failure("配置已变化，请刷新模型列表") }
         if op == "forget" {
-            try OnlineProfile.remove(provider)
+            if let saved { try OnlineProfile.store.remove(saved.reference) }
             return ["saved":false]
         }
-        let saved = try OnlineProfile.read(provider)
         var profile = saved ?? OnlineProfile(provider)
+        profile.vision = true
         if op == "profile" {
-            return ["base":profile.base,"model":profile.model,"images":profile.images,"saved":saved != nil]
+            return ["base":profile.base,"model":profile.model,"images":profile.images,"saved":saved != nil,
+                    "fingerprint":saved?.reference.fingerprint ?? "",
+                    "options":profiles.map { $0.reference.fields }]
         }
         let url = (base ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
         let secret = (key ?? "").trimmingCharacters(in:.whitespacesAndNewlines)

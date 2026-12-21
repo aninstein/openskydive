@@ -188,7 +188,7 @@ export class Runtime {
           .get(owner) ?? {}
       )
     if (['begin', 'resolve'].includes(command))
-      check(owner === 'cli' || owner.startsWith('desktop:') || command === 'begin', 'Review from local CLI')
+      check(owner === 'cli' || command === 'begin', 'Review from local CLI')
     const result = this.db.tx(() =>
       ['auto', 'wait', 'schedule'].includes(command)
         ? this.db.register(owner, spec, command, mode ?? 'notify_only')

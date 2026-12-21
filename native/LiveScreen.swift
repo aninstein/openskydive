@@ -10,6 +10,7 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
         let sequence: UInt32
         let revision: UInt32
         let captured: Double
+        var changedRows: CGRect? = nil
     }
     let display: Display
     private let queue = DispatchQueue(label: "openskydive.live.frames", qos: .userInitiated)
@@ -17,6 +18,9 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var gate = FrameGate()
     private var history = FrameHistory(staleMs: 0, capacity: 256)
+    // The bounding box of two distant animations can cover a stationary target.
+    // Remember the last revision of each cell, including changes that reverted.
+    private var changes = [UInt32](repeating:0,count:FrameGate.rows * FrameGate.cols)
     private var sequence: UInt32 = 0
     private var revision: UInt32 = 0
     private var latest: Frame?
@@ -106,6 +110,11 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
         if let rect = gate.feed(grid, width: display.width, height: display.height) {
             revision = sequence
             history.record(seq: sequence, ts: time, changedRect: rect)
+            if let priorGrid {
+                for index in grid.indices where abs(Int(grid[index])-Int(priorGrid[index])) > gate.threshold {
+                    changes[index] = revision
+                }
+            }
             if let priorGrid, Self.largeChange(priorGrid,grid) {
                 sceneVersion = sequence
                 listener?(sequence)
@@ -142,18 +151,40 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
         return false
     }
 
-    func current() throws -> Frame? {
+    func current(since base: UInt32? = nil) throws -> Frame? {
         try queue.sync {
             guard !stopped else { throw Failure("取景流已停止") }
-            return latest
+            guard var sample = latest, let base, base < sample.revision,
+                  let index = history.entries.firstIndex(where: { $0.seq == base }) else { return latest }
+            // Include skipped revisions under backpressure. Full-width strips
+            // preserve labels spanning the edge of a small changed rectangle.
+            var rows = CGRect.null
+            for change in history.entries.dropFirst(index + 1) {
+                guard let r = change.changedRect, r.count == 4 else { return latest }
+                rows = rows.union(CGRect(x:0,y:r[1]-32,width:display.width,height:r[3]+64))
+            }
+            let bounds = CGRect(x:0,y:0,width:display.width,height:display.height)
+            sample.changedRows = rows.intersection(bounds)
+            return sample
         }
     }
     func now() -> Double { clock.now() }
 
     func stale(_ base: UInt32, x: Int, y: Int) -> Bool {
         queue.sync {
-            stopped || !history.entries.contains { $0.seq == base } ||
-                history.isStale(seq: base, now: clock.now(), point: (x,y), radius: 24)
+            guard !stopped, history.entries.contains(where:{ $0.seq == base }), sceneVersion <= base,
+                  (0..<display.width).contains(x), (0..<display.height).contains(y) else { return true }
+            if revision == base { return false }
+            func span(_ pixel:Int,_ size:Int,_ cells:Int) -> ClosedRange<Int> {
+                let first = max(0,(pixel - 25) * cells / size)
+                let last = min(cells - 1,(pixel + 25) * cells / size)
+                return first...last
+            }
+            let columns = span(x,display.width,FrameGate.cols)
+            for row in span(y,display.height,FrameGate.rows) {
+                for column in columns where changes[row * FrameGate.cols + column] > base {return true}
+            }
+            return false
         }
     }
 }
@@ -163,7 +194,7 @@ extension LiveScreen {
     @MainActor static func selfTest(_ display: Display) throws {
         let feed = LiveScreen(display)
         let w = display.width, h = display.height
-        func pixels(_ value: Int32, patch: Bool = false) throws -> CVPixelBuffer {
+        func pixels(_ value: Int32, patch: Bool = false, opposite:Bool = false) throws -> CVPixelBuffer {
             var buffer: CVPixelBuffer?
             let attrs = [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary
             guard CVPixelBufferCreate(nil,w,h,kCVPixelFormatType_32BGRA,attrs,&buffer) == kCVReturnSuccess,
@@ -174,6 +205,7 @@ extension LiveScreen {
             memset(bytes,255,stride*h)
             for row in 0..<(patch ? h/8 : h) {
                 memset(bytes.advanced(by:row*stride),value,(patch ? w/8 : w)*4)
+                if opposite { memset(bytes.advanced(by:(h-1-row)*stride+(w-w/8)*4),value,w/8*4) }
             }
             return buffer
         }
@@ -188,6 +220,14 @@ extension LiveScreen {
         guard feed.latest?.revision == 3, feed.history.entries.count == 2,
               feed.stale(1,x:10,y:10), !feed.stale(1,x:w/2,y:h/2),
               !feed.changedScene(since:1) else { throw Failure("live frame drift") }
+        guard let band = try feed.current(since:1)?.changedRows, band.minY == 0, band.maxY < CGFloat(h),
+              try feed.current(since:0)?.changedRows == nil else { throw Failure("missing changed rows") }
+        let corners = try pixels(0,patch:true,opposite:true)
+        feed.queue.sync { feed.ingest(white,0.0022);feed.ingest(corners,0.0025);feed.ingest(white,0.0028) }
+        guard feed.stale(4,x:10,y:10), feed.stale(4,x:w-10,y:h-10), !feed.stale(4,x:w/2,y:h/2)
+        else {throw Failure("disjoint changes should not invalidate an unchanged target")}
+        guard let combined = try feed.current(since:4)?.changedRows, combined.height == CGFloat(h)
+        else { throw Failure("missed skipped screen revision") }
         feed.queue.sync { feed.ingest(black,0.003) }
         guard feed.changedScene(since:3) else { throw Failure("scene replacement") }
         feed.stop()
@@ -198,6 +238,15 @@ extension LiveScreen {
 
 
 extension LiveScreen.Frame {
+    // Only a local preview consumer receives this hint. No action coordinates,
+    // and the foreground planner always reads the actual decision frame again.
+    func preview(maxEdge: Int) -> (jpeg: String, words: [String]) {
+        let jpeg = previewJPEG(maxEdge:maxEdge)
+        let crop = changedRows.flatMap { image.cropping(to:$0) } ?? image
+        let rows = (try? Display.readText(crop,detailed:false)) ?? []
+        return (jpeg, rows.prefix(64).compactMap { $0["text"] as? String })
+    }
+
     func previewJPEG(maxEdge: Int) -> String {
         let w = image.width, h = image.height
         let scale = min(1,Double(maxEdge)/Double(max(w,h)))

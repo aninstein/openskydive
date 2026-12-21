@@ -93,7 +93,6 @@ function useCompanion(data) {
   return state
 }
 
-const lanes=[['待执行',['queued']],['执行中',['running']],['待处理',['review','interrupted','cancelled']],['已完成',['done']]]
 const dur=ms=>ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' 秒':Math.floor(ms/60000)+' 分 '+Math.floor(ms/1000)%60+' 秒'
 const clock=at=>new Date(at).toLocaleTimeString('zh-CN',{hour12:false})
 function Deferred({items=[],run,busy}){
@@ -121,34 +120,36 @@ function Deferred({items=[],run,busy}){
 function Jobs({data,run,busy,share,receiver}) {
   const [selected,choose]=useState(null)
   const [search,find]=useState('')
-  const jobs=data.jobs.filter(j=>[j.goal,j.id,j.traceId,j.remote?.model||j.model].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const job=data.jobs.find(j=>j.id===selected)
   const root=j=>j.traceId||j.id
   const attempts=job?data.jobs.filter(j=>root(j)===root(job)):[]
   const elapsed=j=>Math.max(0,(j.ended||(active(j)?Date.now():j.created))-j.created)
+  const pending=data.jobs.filter(active)
+  const history=data.jobs.filter(j=>!active(j)&&[j.goal,j.id,j.traceId,j.remote?.model||j.model]
+    .join(' ').toLowerCase().includes(search.trim().toLowerCase())).reverse()
+  const row=j=><div className="os-job" key={j.id}>
+    <div>
+      <strong>{j.goal}</strong>
+      <small>{clock(j.created)} · {active(j)&&j.trace?.length?j.trace.at(-1).title:names[j.state]} · {j.completed} 步</small>
+    </div>
+    <button onClick={()=>choose(j.id)}>详情</button>
+    {active(j)&&<button disabled={busy} onClick={()=>run('cancel',{id:j.id})}>停止</button>}
+  </div>
   return <section className="os-jobs">
     <Deferred items={data.deferred} run={run} busy={busy}/>
     <SessionTasks items={data.cooperation} select={choose}/>
-    <div className="os-nav">
-      {job?<button onClick={()=>choose(null)}>← 任务看板</button>:<strong>任务看板 · {jobs.length}</strong>}
-      {job?<strong>执行链路 #{root(job).slice(0,8)}</strong>:
-        <label><Icon name="search" size={15}/><input aria-label="搜索任务" placeholder="搜索任务或 ID" value={search} onChange={e=>find(e.target.value)}/></label>}
-    </div>
-    {!job?<div className="os-board">
-      {lanes.map(([title,states],i)=>{
-        const list=jobs.filter(j=>states.includes(j.state))
-        if(i>0)list.reverse()
-        return <div key={title} className="os-lane">
-          <strong><i/>{title}　{list.length}</strong>
-          {!list.length&&<small>暂无任务</small>}
-          {list.map(j=><button className="os-card" key={j.id} onClick={()=>choose(j.id)}>
-            <small>#{j.id.slice(0,6)} · {clock(j.created)}</small>
-            <b>{j.goal}</b>
-            <small>{active(j)&&j.trace?.length?j.trace.at(-1).title:names[j.state]} · {j.completed} 步</small>
-          </button>)}
-        </div>
-      })}
-    </div>:<>
+    {!job?<>
+      {pending.map(row)}
+      {data.jobs.some(j=>!active(j))&&<details className="os-history">
+        <summary>执行记录</summary>
+        <label className="os-nav"><Icon name="search" size={15}/><input aria-label="搜索执行记录" placeholder="搜索任务或 ID" value={search} onChange={e=>find(e.target.value)}/></label>
+        {history.length?history.map(row):<small>没有匹配的记录</small>}
+      </details>}
+    </>:<>
+      <div className="os-nav">
+        <button onClick={()=>choose(null)}>← 返回</button>
+        <strong>执行链路 #{root(job).slice(0,8)}</strong>
+      </div>
       <div className="os-job">
         <div><strong>{job.goal}</strong>
           <small>{job.mode==='guide'?'仅指引':job.mode==='read'?'只读提取':'允许操作'} · {job.routine?'本机工具':job.remote?.model||job.model} · {job.completed} 步 {job.ended||active(job)?' · '+dur(elapsed(job)):''}</small>

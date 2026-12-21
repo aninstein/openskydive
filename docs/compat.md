@@ -1,8 +1,8 @@
 # OpenSkydive 兼容插件与原版演示
 
-[返回 OpenSkydive](../README.md) · [个人助理使用指南](personal.md)
+[返回 OpenSkydive](../README.md)
 
-以下保留原版 OpenSkydive 的演示和 DSH 兼容入口。CLI、MCP 和 Desktop 共享基础设置，任务按来源保存。
+DSH 插件与 CLI、MCP 共用执行器，各入口的权限和历史分开管理。
 
 [观看 22 秒本机实录](https://github.com/aninstein/openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](comparison.md)　·　[English](README.en.md)
 
@@ -16,7 +16,7 @@
 
 ## 在 DSH 里使用
 
-点输入框右侧的降落伞，或键入 `/sky`。Desktop 和本机 Web 使用同一个 React 面板。降落伞会显示任务状态，点「语音」即可下达普通话指令。DSH 自带的麦克风仍负责聊天听写。
+点输入框右侧的降落伞，或键入 `/sky`。不同的 DSH 配置 使用同一个 React 面板。降落伞会显示任务状态，点「语音」即可下达普通话指令。DSH 自带的麦克风仍负责聊天听写。
 
 ![旧版 DSH 输入框中的插件入口，现已换成降落伞图标](media/dsh-entry.png)
 
@@ -52,7 +52,7 @@ npm run build
 npm run assistant
 ```
 
-上面的命令启动或聚焦共享界面。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
+运行 `openskydive config` 选择本机模型或配置在线视觉 API。
 
 | 想先试什么 | 怎么做 |
 | --- | --- |
@@ -63,11 +63,9 @@ npm run assistant
 
 ### 安装到 DeepSeek Harness
 
-在仓库根目录运行 `npm run pack:compat`，生成内含原生程序的安装包。在 Desktop 插件管理器中选择这个文件，或退出桌面版后执行以下命令。Desktop 和 Web 使用各自的配置，只装你使用的一端即可。
+在仓库根目录运行 `npm run pack:compat`，然后按配置名安装生成的插件。
 
 ```sh
-# Desktop
-dsh plugin --profile desktop add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 # Web
 dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
@@ -115,7 +113,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 - **本机**　在「本机模型」中切换 Qwen3-VL 2B、4B、8B。✓ 表示已下载。权重分别约 1.9、3.3、6.2 GB，首次另需 Ollama 运行程序。选择会保留到下次启动。命令行可用 `npm run setup:local -- qwen3-vl:2b-instruct` 和 `npm run local -- --model qwen3-vl:2b-instruct 标出保存按钮`。
 - **在线**　点 **配置在线 API**，选服务商，确认模型 ID，填入 API Key。可点 **测试连接** 发送一条测试文本，可能计费。点 **保存并使用** 后，新任务才走在线接口。无需下载本地模型。点 **纯本地** 即可退出在线模式。
-- **数据范围**　在线模式默认仅发送任务、可见文字、控件、应用信息和操作记录。支持图片的模型可单独开启整屏截图。请在提交前隐藏敏感信息。保存时密钥经本机 DSH 插件传给 Mac 钥匙串，任务记录不含密钥。重新打开会话默认使用 DSH 协同。切换服务不会改派已入队任务，原配置变化时请新建任务。
+- **数据范围**　在线模式默认仅发送任务、可见文字、控件、应用信息和操作记录。支持图片的模型可单独开启整屏截图。请在提交前隐藏敏感信息。密钥仅保存到本机 online-credentials.json 文件，任务记录不含密钥。重新打开会话默认使用 DSH 协同。切换服务不会改派已入队任务，原配置变化时请新建任务。
 
 | 服务商 | 预设 Base URL | 模型 ID 示例 |
 | --- | --- | --- |
@@ -129,18 +127,8 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 
 ## 任务管理
 
-任务看板按 **待执行、执行中、待处理、已完成** 分列。点卡片查看每次观察、规划、执行与核对的时间。状态由执行结果决定，只有模型报告完成时仍需人工核对。取消、中断和未确认任务都归入待处理。界面参考了 [Vibe Kanban 的分列和卡片](https://github.com/BloopAI/vibe-kanban/blob/main/packages/ui/src/components/KanbanBoard.tsx)。
-
-![原生任务看板，点击卡片可打开执行链路](media/kanban.png)
-
-本次离屏练习让 Qwen3-VL 4B 根据每轮随机变化的文字选择按钮。它依次选择 WIND、STAR、JADE，收到完成回执。总耗时 5.6 秒，记录 15 个事件。该练习只在测试视图内操作。
-
-![本机模型三轮测试的执行链路，展示时间、动作类型与耗时](media/trace.png)
-
-- **调查失败**　搜索目标、任务 ID 或链路 ID。重试创建新记录，同一链路下可以切换执行记录。旧版任务缺少逐步数据，会保留原结果。
-- **跟踪耗时**　横条表示阶段相对整次任务的位置和时长，包含等待、模型调用和工具执行。观察节点记录控件和文字区域数量。链路不额外记录截图、屏幕原文、键入内容或模型思维过程。
 - **控制执行**　新任务按提交顺序串行运行，每项上限 24 步、15 分钟。队列暂停只影响下一项。运行中的任务可在控制条暂停或停止。重启后未完成的任务不会自动重放。
-- **区分执行来源**　独立版、DSH Desktop 和 Web 分别保存队列。DSH 协同面板显示当前会话的提交、接收及回传阶段。若调用了本机执行器，可从协同记录打开本机链路。DSH 内部工具详情以原对话为准。
+浮窗显示即时操作的进度。DSH 协同面板显示当前会话的提交、接收及回传阶段。
 
 [调度实现](../src/tasks.mjs) · [事件字段](../src/trace.mjs) · [链路测试](../tests/trace.test.mjs)
 
@@ -155,7 +143,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-1.0.1.tgz"
 - **先隐藏敏感信息。** 常规桌面模式按需读取整个目标屏。屏幕录制权限用于观察，辅助功能权限用于控件和键鼠。首次授权后可能要重启宿主。点红色方块可以中断，已经执行的操作不会撤销。
 - **本机模式**将截图和控件交给本机推理进程。任务页在本地保存任务文字、回执条件和执行进度。任务面板经本机 DSH 插件处理任务文字，不写入聊天草稿。已经发到 DSH 的消息仍由 DSH 处理。
 - **DSH 工具的独立 start 模式**会将可见文字交给当前模型，显式开启图像后还会传递截图。付款、发送、删除、授权及密码输入请手动接管。
-- 面板的语音指令使用 [Freefall 的本机语音模块](../native/Freefall/OnDeviceSpeech.swift) 和 Apple Speech。仅导入了这个模块。当前支持多屏选屏、文字和单句语音指令。连续语音边说边做和与系统鼠标分离的桌面操作仍未提供。
+- 面板的语音指令使用 [Freefall 的本机语音模块](../native/Freefall/OnDeviceSpeech.swift) 和 Apple Speech。桌面识别另复用了 [Freefall 的画面变化和控件上下文组件](realtime.md#通用本机识别)。当前支持多屏选屏、文字和单句语音指令。连续语音边说边做和与系统鼠标分离的桌面操作仍未提供。
 
 ## 开发与复现
 

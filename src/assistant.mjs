@@ -1,12 +1,14 @@
 import { commandFor } from './navigation-keys.mjs'
 import { displayIntent, displayRequest, transferRequest } from './displays.mjs'
+import { withPlanner } from './visual-model.mjs'
+import { manageEngine } from './engine-plugins.mjs'
+import { weightInfo } from './weights.mjs'
 import { boardConfig, boardRequest, explainBoard } from './board.mjs'
 import { inkIntent } from './ink.mjs'
 import { taskPanel } from './task-panel.mjs'
 import { planTasks, executePlan, gameRequest } from './workflow.mjs'
 import { playGame } from './motion-auto.mjs'
 import { gameReceipt } from './live-game.mjs'
-import { DesktopLink } from './desktop-link.mjs'
 import { serveCards } from './result.mjs'
 import { BrowserRun, formPlan, fillForm } from './browser.mjs'
 import { journal } from './journal.mjs'
@@ -51,7 +53,7 @@ async function executeDesktop(job, signal, phase, progress = () => {}, blocked =
     } finally { if(scoped.logId)original.logId=scoped.logId }
   }
   // These already have their own planner or an explicit, fixed user-selected action.
-  if((!job.host && job.mode==='control' && job.goal && commandFor(job.goal)) || job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
+  if((!job.host && job.mode==='control' && job.goal && commandFor(job.goal)) || weightInfo(job.model)?.adapter || job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
     return runStep(job,...args)
   const plan=async api=>{
     if (!job.host) await phase?.('plan')
@@ -164,8 +166,8 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
       await send({op:'activity',...fields})
     }
     const follow=submitted && !job.remote && job.mode==='control' && !plan && !lesson && webContinuation(job.goal)
-    const run=api=>runLocal(api,send,{...job,...(follow&&{goal:follow.remaining,navigate:follow.page}),
-      shortcuts:job.shortcuts,shortcutsOnly,context:job.context,interactive:submitted && !job.remote,rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
+    const run=api=>runLocal(api,send,{...job,bridge,video:!job.remote && job.video!==false,...(follow&&{goal:follow.remaining,navigate:follow.page}),
+      navigation:{channel:job.cli?'workflow':'panel'},shortcuts:job.shortcuts,shortcutsOnly,context:job.context,interactive:submitted && !job.remote,rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
     const launching = ['wechat','application','webpage','calculator'].includes(plan?.routine)
     if (launching) trace('act',{step:1,action:'open'})
     let result
@@ -173,7 +175,7 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
     if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
     else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
     else if(plan)result=await runRoutine(plan,send,combined)
-    else result=job.remote||shortcutsOnly?await run(null):await withModel(combined,run)
+    else result=job.remote||shortcutsOnly?await run(null):await withPlanner(combined,run,job.model)
     if((search||lesson) && result.answer)onAnswer?.(result.answer)
     if (launching) {
       if (result.completed>0) progress(result.completed,'open')
@@ -217,11 +219,9 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const localSubmissions = new WeakSet()
   let queue
   let preparing = false, download, syncing = false
-  const send = message => {
+  const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
-  const desktop = !demo && !transport ? new DesktopLink(send,lifetime.signal) : null
-  const write = desktop ? message=>desktop.publish(message) : send
   const panel=taskPanel(write)
   let boardControl, lastConfig
   function syncBoard(patch) {
@@ -267,7 +267,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   let snapshot
   const signature = (id,items) => JSON.stringify([id,items,catalogWarning,catalogUpdatedAt])
-  const publishModels = (busy='',message='',items=choices(!!desktop?.child)) => {
+  const publishModels = (busy='',message='',items=choices()) => {
     snapshot = signature(model,items)
     write({harness:{
       models:items,catalogWarning,catalogUpdatedAt,running:false,canRestore:false,vision:model,busy,message
@@ -289,13 +289,9 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       if (command.op === 'quit') { ui.kill(); return }
       if (command.op === 'existing') return started.resolve('existing')
       if (command.op === 'cardReceipt') return cardReceipt?.(command)
-      if (queue && desktop?.route(command)) return
       if (command.op === 'ready' && !queue) {
         if (!demo) {
-          cardReceipt = serveCards(write,lifetime.signal,board,navigate=>{
-            if(navigate==='desktop') desktop?.route({op:'desktopOpen'})
-            else write({navigate})
-          })
+          cardReceipt = serveCards(write,lifetime.signal,board,navigate=>write({navigate}))
           syncBoard()
           const timer=setInterval(syncBoard,1200)
           timer.unref()
@@ -315,13 +311,12 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
           }), update
         })
         if(!demo) {
-          if(entry==='desktop')desktop?.route({op:'desktopOpen'})
           publishModels()
           // A CLI pull/use may finish while the settings window is already open.
           const sync=setInterval(()=>{
             if(preparing)return
             reloadCatalog()
-            const id=selectedModel(settings), items=choices(!!desktop?.child)
+            const id=selectedModel(settings), items=choices()
             if(snapshot===signature(id,items))return
             model=id
             refresh()
@@ -389,7 +384,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         panel.control(command)
       } else if(!demo && command.op==='modelStop') {
         download?.abort()
-      } else if(!demo && ['modelInstall','modelVerify','prepare'].includes(command.op)) {
+      } else if(!demo && ['modelInstall','modelVerify','prepare','engineInstall','engineUpdate'].includes(command.op)) {
         if(preparing)return
         const id=command.id||model
         preparing=true
@@ -398,8 +393,12 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         publishModels('正在准备模型')
         let message=''
         try {
-          message=await manageModel(command.op==='modelVerify'?'verify':'pull',id,
-            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s),!!desktop?.child)
+          if(command.op.startsWith('engine')){
+            const updated=await manageEngine(command.op==='engineInstall'?'install':'update',
+              AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s))
+            message='推理引擎已就绪 · '+updated.id+' '+updated.version
+          }else message=await manageModel(command.op==='modelVerify'?'verify':'pull',id,
+            AbortSignal.any([download.signal,lifetime.signal]),s=>publishModels(s))
         } catch(e) { message=download.signal.aborted?'下载或校验已停止':'未完成 · '+e.message.slice(0,160) }
         finally { preparing=false;download=null;refresh();publishModels('',message) }
       } else if (command.op === 'select' && !preparing && !demo) {

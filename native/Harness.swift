@@ -32,24 +32,10 @@ struct SideMenu: View {
             .frame(width: 30, height: 30).contentShape(Rectangle())
         }.help(screenTitle + "  ⌃⌘F").accessibilityLabel(screenTitle)
       }.padding(.leading, 8).padding(.bottom, 16)
-      if let first = model.extra?.pages.first { nav(first[0],first[1],first[2]) }
-      nav("tasks", "任务看板", "rectangle.split.3x1")
-      nav("models", "本机模型", "cube")
+      if model.data.held || !model.deferred.isEmpty || model.data.jobs.contains(where: { $0.active }) || model.section == "tasks" { nav("tasks", "运行与等待", "clock") }
+      nav("models", "模型管理", "cube")
       nav("board","屏幕画板","pencil.and.scribble")
-      if let extra = model.extra {
-        if !model.compact {
-          Text(extra.group).font(.system(size: 12, weight: .medium)).foregroundStyle(faded).padding(
-            .leading, 12
-          ).padding(.top, 19).padding(.bottom, 4)
-        } else {
-          Divider().padding(.vertical, 9)
-        }
-        ForEach(Array(extra.pages.dropFirst()), id: \.first) { page in
-          nav(page[0], page[1], page[2])
-        }
-      } else {
-        nav("settings", "设置", "gearshape")
-      }
+      nav("settings", "设置", "gearshape")
       Spacer()
       if !model.compact, !model.library.busy.isEmpty {
         HStack {
@@ -61,7 +47,6 @@ struct SideMenu: View {
         Text(j.goal).lineLimit(2).padding(.horizontal, 12)
         Text(j.trace?.last?.title ?? "执行中").foregroundStyle(lime).padding(.horizontal, 12)
       }
-      if model.extra != nil { nav("settings", "设置", "gearshape") }
     }.font(.system(size: 14)).buttonStyle(.plain).padding(12).padding(.top, 14)
       .frame(width: model.compact ? 70 : (appDisplayName == "OpenSkydive" ? 208 : 250))
       .background {
@@ -84,7 +69,6 @@ struct SideMenu: View {
         if !model.compact {
           Text(text)
           Spacer()
-          if key == "tasks" { Text("\(model.data.jobs.count)").font(.caption).monospacedDigit() }
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 38)
         .foregroundStyle(model.section == key ? Color.white : Color.primary)
@@ -107,11 +91,10 @@ struct SideMenu: View {
 struct HarnessView: View {
   @ObservedObject var model: AssistantModel
   @State private var search = ""
-  @State private var remove: ModelChoice?
   private var state: LibraryState { model.library }
   private var heading: String {
     [
-      "board":"屏幕画板", "models":"本机模型", "settings":"设置"
+      "board":"屏幕画板", "models":"模型管理", "settings":"设置"
     ][model.section] ?? "Harness"
   }
   var body: some View {
@@ -128,8 +111,6 @@ struct HarnessView: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除搜索")
             }
           }.padding(.horizontal, 12).frame(maxWidth: 226, minHeight: 34).configurationGroup()
-          Button("配置在线 API") { model.voice.cancel(); model.settings = true }
-            .controlSize(.large)
         }
       }
       if model.section == "models" { CatalogTools(model:model) }
@@ -164,15 +145,6 @@ struct HarnessView: View {
           .padding(.vertical, 8)
       }
     }.padding(.horizontal, 32).padding(.top, 20)
-      .alert(
-        "删除本机模型文件？", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
-        presenting: remove
-      ) { item in
-        Button("取消", role: .cancel) {}
-        Button("删除", role: .destructive) { _ = model.extra?.perform("removeModel",["id":item.id]) }
-      } message: { item in
-        Text(item.name + " 可在模型市场重新安装。")
-      }
   }
   func matches(_ value: String) -> Bool {
     search.isEmpty || value.localizedCaseInsensitiveContains(search)
@@ -213,7 +185,7 @@ struct HarnessView: View {
           } catch {model.notice="无法打开截图文件夹"}
         }
       }.configurationGroup()
-      setting("folder","画板配置 · board.json","CLI、MCP 和桌面版共用，修改后自动生效。",tint:.teal){
+      setting("folder","画板配置 · board.json","CLI 和 MCP 共用，修改后自动生效。",tint:.teal){
         Button("打开配置目录"){
           NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:model.boardPath)])
         }.disabled(model.boardPath.isEmpty).help(model.boardPath)
@@ -254,9 +226,8 @@ struct HarnessView: View {
         setting("lock.shield", "系统权限", "检查屏幕录制、辅助功能与语音输入权限。", tint: .teal) {
           Button("权限检查") { model.permissions = true }.controlSize(.large)
         }
-        model.widget("settings")
         Divider().padding(.leading, 66)
-        setting("folder", "本机数据", "查看本机模型偏好和任务看板记录。") {
+        setting("folder", "本机数据", "查看本机模型偏好和任务记录。") {
           Menu("在 Finder 中查看") {
             let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
             ForEach(["dsh-openskydive","OpenSkydive"],id:\.self) { path in
@@ -267,7 +238,6 @@ struct HarnessView: View {
                 }
               }
             }
-            model.widget("folders")
           }.fixedSize().controlSize(.large)
         }
       }.configurationGroup()
@@ -282,12 +252,15 @@ struct HarnessView: View {
 
   @ViewBuilder func modelRow(_ item: ModelChoice) -> some View {
     HStack(spacing:14) {
-      Image(systemName: item.ready ? "checkmark.circle.fill" : "arrow.down.circle")
-        .font(.system(size:20)).foregroundStyle(item.ready ? (configurationTint) : faded).frame(width:25)
+      Image(systemName: item.ready ? (item.weightsOnly == true ? "shippingbox" : "checkmark.circle.fill") : "arrow.down.circle")
+        .font(.system(size:20)).foregroundStyle(item.ready && item.weightsOnly != true ? configurationTint : faded).frame(width:25)
       VStack(alignment:.leading,spacing:5) {
         Text(item.name).font(.system(size:15,weight:.medium))
         Text(item.size + " · " + (item.backend ?? (item.vision == true ? "本机视觉" : "本机对话")))
           .foregroundStyle(faded).font(.callout)
+        if let engine = item.engine {
+          Text(engine + " · 仅桌面视觉").foregroundStyle(faded).font(.caption)
+        }
         if let bench=item.bench {
           Text(bench).foregroundStyle(faded).font(.caption).monospacedDigit()
         }
@@ -295,25 +268,21 @@ struct HarnessView: View {
       Spacer()
       if item.ready {
         if item.weightsOnly == true {
-          Text("仅权重").font(.caption).foregroundStyle(faded)
+          Text(item.engine == nil ? "仅权重 · 暂不可运行" : "需安装引擎").font(.caption).foregroundStyle(faded)
+            .help("已下载模型文件，OpenSkydive 尚未接入此模型的推理引擎。")
           if let path = item.path {
             Button("查看权重") {NSWorkspace.shared.open(URL(fileURLWithPath:path))}
           }
         } else {
-          model.widget("model",["id":item.id])
           if item.vision == true {
-            Button(state.vision == item.id && (model.extra != nil || model.online == nil) ? "当前视觉" : "用于视觉") {
-              model.emit("select",id:item.id)
-              model.online=nil
+            Button(state.vision == item.id && model.online == nil ? "当前视觉" : "用于视觉") {
+              model.useLocal(.vision,id:item.id)
             }
           }
         }
         Button("校验") { model.emit("modelVerify",id:item.id) }
-        if model.extra != nil {
-          Button { remove=item } label: { Image(systemName:"trash") }.help("删除模型")
-        }
       } else {
-        Button(item.weightsOnly == true ? "下载权重" : "安装") { model.emit("modelInstall",id:item.id) }
+        Button(item.weightsOnly == true && item.engine == nil ? "下载权重" : "安装") { model.emit("modelInstall",id:item.id) }
       }
       Link(destination:URL(string:item.repo.map{"https://huggingface.co/"+$0} ?? "https://ollama.com/library/"+item.id)!) {
         Image(systemName:"arrow.up.right")
@@ -322,22 +291,52 @@ struct HarnessView: View {
   }
   var models: some View {
     let filtered=state.models.filter { matches($0.name+" "+$0.id) }
-    let installed=filtered.filter{$0.ready}
+    let runnable=filtered.filter{$0.ready && $0.weightsOnly != true}
+    let weights=filtered.filter{$0.ready && $0.weightsOnly == true}
+    let installed=runnable + weights
     let available=filtered.filter{!$0.ready}
     return VStack(alignment:.leading,spacing:14) {
-      if model.extra != nil {
-        model.widget("modelSummary",["vision":state.vision])
-      } else if let remote = model.online {
-        title(remote.provider.rawValue + " · " + remote.model, remote.images ? "发送文字与整屏截图" : "仅发送屏幕文字")
-      }
-      if model.online != nil { Button("切回本机模型") { model.online = nil } }
       HStack {
-        Text("已安装 · "+String(installed.count)).font(.headline)
+        Text("当前分工").font(.headline)
         Spacer()
         Text("切换仅影响新任务").font(.caption).foregroundStyle(faded)
       }
-      if installed.isEmpty {Text("暂无匹配的已安装模型").foregroundStyle(faded)}
-      ModelList(items: installed) { modelRow($0) }
+      HStack(spacing:12) {
+        VStack(alignment:.leading,spacing:7) {
+          Label("文本理解",systemImage:"text.bubble").font(.callout.weight(.medium))
+          Text("宿主处理目标与对话，本机任务可用视觉模型理解文字。")
+            .font(.callout).foregroundStyle(faded).fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).configurationGroup()
+        ModelAssignment(model:model, role:.vision)
+      }.disabled(model.catalogBusy)
+      OnlineModelList(model:model, search:search)
+      VStack(alignment:.leading,spacing:9) {
+        HStack {
+          Text("本机模型").font(.headline)
+          Text("可运行 " + String(runnable.count) + (weights.isEmpty ? "" : "  ·  仅权重 " + String(weights.count)))
+            .font(.callout).foregroundStyle(faded)
+        }
+        VStack(spacing:0) {
+          if installed.isEmpty {
+            Text("暂无匹配的已安装模型").foregroundStyle(faded)
+              .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12)
+          } else {
+            ModelRows(items:installed) { modelRow($0) }
+          }
+          if let plugin = state.models.first(where: { $0.engine != nil }), let engine = plugin.engine {
+            Divider().padding(.horizontal,16)
+            HStack(spacing:14) {
+              Image(systemName:"puzzlepiece.extension").foregroundStyle(faded).frame(width:25)
+              Text("本机推理引擎").font(.callout.weight(.medium))
+              Text(engine + " · " + (plugin.engineVersion ?? "未安装")).foregroundStyle(faded)
+              Spacer()
+              Button(plugin.engineVersion == nil ? "安装引擎" : "检查并更新") {
+                model.emit(plugin.engineVersion == nil ? "engineInstall" : "engineUpdate",id:engine)
+              }.disabled(model.catalogBusy)
+            }.font(.callout).padding(.horizontal,16).padding(.vertical,10)
+          }
+        }.configurationGroup()
+      }.padding(.top,6)
       HStack {
         Text("可安装").font(.headline)
         Picker("模型来源",selection:$model.shop) {
@@ -394,5 +393,162 @@ private struct InkPreferences: View {
         .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,54)
     }.padding(.bottom,16)
       .disabled(model.boardPath.isEmpty)
+  }
+}
+
+extension ModelChoice {
+  func unavailableReason(for role: ModelRole) -> String? {
+    if !ready { return "未安装" }
+    if weightsOnly == true { return engine == nil ? "仅权重，暂不可运行" : "请先安装推理引擎" }
+    if role == .chat && visionOnly == true { return "仅桌面视觉" }
+    if role == .vision && vision != true { return "不支持视觉" }
+    return nil
+  }
+}
+
+private struct ModelAssignment: View {
+  @ObservedObject var model: AssistantModel
+  let role: ModelRole
+  private var installed: [ModelChoice] {
+    model.library.models.filter { $0.ready }
+  }
+  private var local: String {
+    if role == .vision { return model.library.vision }
+    return ""
+  }
+  private var remote: OnlineReference? { model.assignments.selected(role) }
+  private var detail: String {
+    guard let remote else { return "本机" }
+    if role == .chat { return remote.provider.rawValue }
+    return remote.images ? "在线 · 含主屏截图" : "在线 · 仅屏幕文字"
+  }
+  var body: some View {
+    let current = local
+    let choices = installed
+    let name = remote?.model ?? choices.first(where: { $0.id == current && $0.unavailableReason(for:role) == nil })?.name ?? "选择模型"
+    HStack(spacing:11) {
+      Image(systemName:role == .vision ? "viewfinder" : "bubble.left")
+        .font(.system(size:16,weight:.medium)).foregroundStyle(configurationTint)
+        .frame(width:32,height:32).background(configurationTint.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
+      VStack(alignment:.leading,spacing:4) {
+        HStack(spacing:7) {
+          Text(role.rawValue).font(.callout.weight(.medium))
+          Text(detail).font(.caption).foregroundStyle(remote == nil ? faded : Color.orange)
+        }.lineLimit(1)
+        Menu {
+          options(choices, current:current)
+        } label: {
+          Text(name).lineLimit(1).truncationMode(.middle)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.visible).font(.system(size:14,weight:.medium))
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityLabel(role.rawValue + "模型").accessibilityValue(name + " · " + detail)
+        .help((remote?.provider.rawValue ?? "本机") + " · " + (remote?.model ?? current))
+      }
+    }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,14).padding(.vertical,10)
+      .configurationGroup()
+  }
+
+  @ViewBuilder private func options(_ choices:[ModelChoice], current:String) -> some View {
+      Section("本机模型") {
+        if choices.isEmpty { Text("暂无可用的本机模型") }
+        ForEach(choices.filter { $0.unavailableReason(for:role) == nil }) { item in
+          Button {
+            model.useLocal(role,id:item.id)
+          } label: {
+            if remote == nil && current == item.id { Label(item.name,systemImage:"checkmark") }
+            else { Text(item.name) }
+          }
+        }
+        ForEach(choices) { item in
+          if let reason = item.unavailableReason(for:role) {
+            Text(item.name + " · " + reason).disabled(true)
+          }
+        }
+      }
+      Section("在线模型") {
+        ForEach(model.assignments.options(role), id:\.fingerprint) { ref in
+          let title = ref.provider.rawValue + " · " + ref.model
+          Button {
+            model.assignments.select(role,ref)
+          } label: {
+            if remote == ref { Label(title,systemImage:"checkmark") }
+            else { Text(title) }
+          }
+        }
+        Button { model.configureOnline(role) } label: {
+          Label("配置在线 API…",systemImage:"slider.horizontal.3")
+        }
+      }
+  }
+}
+
+private struct OnlineModelList: View {
+  @ObservedObject var model:AssistantModel
+  let search:String
+  @State private var removing:OnlineReference?
+
+  private var saved:[OnlineReference] {
+    let roles = ModelRole.allCases
+    return roles.flatMap { model.assignments.options($0) }
+  }
+  var body:some View {
+    let rows = saved.filter { ref in
+      search.isEmpty || (ref.provider.rawValue + " " + ref.model + " " + ref.role.rawValue)
+        .localizedCaseInsensitiveContains(search)
+    }
+    VStack(alignment:.leading,spacing:9) {
+      HStack {
+        Text("在线模型").font(.headline)
+        Text("已配置 " + String(saved.count)).font(.callout).foregroundStyle(faded)
+        Spacer()
+        Button { model.configureOnline(.vision,add:true) } label: {
+          Label("添加在线模型",systemImage:"plus")
+        }
+      }
+      if rows.isEmpty {
+        Text(saved.isEmpty ? "添加服务商和模型 ID 后，可在这里管理和切换在线模型。" : "没有匹配的在线模型")
+          .font(.callout).foregroundStyle(faded)
+          .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12)
+          .configurationGroup()
+      } else {
+        ModelList(items:rows) { ref in row(ref) }
+      }
+    }
+    .alert("删除在线模型配置？",isPresented:Binding(get:{removing != nil},set:{if !$0 { removing=nil }}),
+           presenting:removing) { ref in
+      Button("取消",role:.cancel) {}
+      Button("删除",role:.destructive) {
+        do {
+          try OnlineProfile.store.remove(ref)
+          model.assignments.remove(ref.role,ref)
+        } catch {model.notice = error.localizedDescription}
+      }
+    } message: { ref in
+      Text(ref.provider.rawValue + " · " + ref.model + "（" + ref.role.rawValue + "）的本机配置将被移除。其他模型不受影响。")
+    }
+  }
+
+  private func row(_ ref:OnlineReference) -> some View {
+    let active = ref.role == .vision && model.assignments.selected(ref.role) == ref
+    let scope = ref.role == .chat ? "对话" : (ref.images ? "桌面视觉 · 含主屏截图" : "桌面视觉 · 仅屏幕文字")
+    return HStack(spacing:14) {
+      Image(systemName:active ? "checkmark.circle.fill" : "cloud")
+        .font(.system(size:20)).foregroundStyle(active ? configurationTint : faded).frame(width:25)
+      VStack(alignment:.leading,spacing:4) {
+        Text(ref.model).font(.system(size:15,weight:.medium)).lineLimit(1).truncationMode(.middle).help(ref.model)
+        Text(ref.provider.rawValue + " · " + scope).font(.callout).foregroundStyle(faded).lineLimit(2)
+      }
+      Spacer()
+      if ref.role == .chat {
+        Text("已保存 · 不切换宿主").font(.callout).foregroundStyle(faded)
+      } else if active {
+        Text("当前视觉").font(.callout.weight(.medium)).foregroundStyle(configurationTint)
+      } else {
+        Button("用于视觉") { model.assignments.select(.vision,ref) }
+      }
+      Button("编辑") { model.configureOnline(ref.role,edit:ref) }
+      Button { removing=ref } label: { Image(systemName:"trash") }.help("删除此在线模型")
+    }
   }
 }

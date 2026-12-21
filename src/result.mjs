@@ -7,10 +7,7 @@ import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 const channel='float'
-// Preserve navigation to common pages across releases. A v1 owner must not
-// acknowledge a Desktop launch that requires the dynamic window interface.
-const desktopRoute='desktop-v2'
-const pages=new Set(['activity','config','board-settings','settings','store','float','desktop','assistant'])
+const pages=new Set(['activity','config','board-settings','settings','store','float','assistant'])
 // The lock winner opens this socket only after the native host is ready.
 // Navigation never carries task data and is safe to retry during cold start.
 export async function focusAssistant(navigate, waitForOwner=false) {
@@ -21,7 +18,7 @@ export async function focusAssistant(navigate, waitForOwner=false) {
     try {
       await once(socket,'connect')
       socket.setTimeout(2000,()=>socket.destroy(Error('OpenSkydive 界面未响应')))
-      socket.write(JSON.stringify({navigate:navigate==='desktop'?desktopRoute:navigate})+'\n')
+      socket.write(JSON.stringify({navigate})+'\n')
       let response=''
       for await(const chunk of socket)response+=chunk
       if(response==='ok')return true
@@ -105,8 +102,7 @@ function listen(write,signal,board,navigate) {
       try {
         const payload=JSON.parse(input)
         if(navigate) {
-          if (payload.navigate===desktopRoute) navigate('desktop')
-          else if (payload.navigate!=='desktop' && pages.has(payload.navigate)) navigate(payload.navigate)
+          if (pages.has(payload.navigate)) navigate(payload.navigate)
           else return socket.destroy()
           return socket.end('ok')
         }

@@ -1,6 +1,7 @@
 [
   {
     "id": "swooplet-omni-2b",
+    "adapter": "swooplet-v1",
     "repo": "kareemgameel/Swooplet-Omni-2B",
     "revision": "0f8d064e60c59f5667f71f74227ac145b0d3e4b9",
     "files": [

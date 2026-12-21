@@ -103,6 +103,11 @@ import Security
           motion.position(5+motion.duration/2).y>100 else {throw Failure("pointer flight")}
     motion.fly(from:.zero,to:CGPoint(x:20,y:80),at:6,reduce:true)
     guard motion.position(6)==CGPoint(x:20,y:80) else {throw Failure("reduce motion")}
+    try StreamingVoice.checkAccess(microphone:"allowed",speech:"not-required",localAnalyzer:true)
+    try StreamingVoice.checkAccess(microphone:"allowed",speech:"allowed",localAnalyzer:false)
+    guard (try? StreamingVoice.checkAccess(microphone:"denied",speech:"not-required",localAnalyzer:true)) == nil,
+          (try? StreamingVoice.checkAccess(microphone:"allowed",speech:"not-required",localAnalyzer:false)) == nil
+    else { throw Failure("continuous speech permissions") }
     var activity = VoiceActivity()
     guard !activity.hear(0.001,at:0), !activity.hear(0.08,at:0.08),
           activity.hear(0.09,at:0.15), !activity.transcript(at:0.3),
@@ -170,11 +175,6 @@ import Security
         reply(["applications":requestedApplications("打开计算器应用"),"jpeg": jpeg.base64EncodedString(), "width": screen.width, "height": screen.height])
         return
     }
-    let home = Controls(goal:"",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
-    var sent = [String]()
-    home.onCompose = { sent.append($0); return nil }
-    home.setIdle("",detail:"")
-    let compact = home.panel.frame
     // The gap, reveal and angle must share the same phase in both directions.
     for mirrored in [false,true] {
         let circle = CGRect(x:mirrored ? 390 : 0,y:0,width:54,height:54)
@@ -192,6 +192,11 @@ import Security
             else { throw Failure("floating input roll at step \(step)") }
         }
     }
+    let home = Controls(goal:"",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    var sent = [String]()
+    home.onCompose = { sent.append($0); return nil }
+    home.setIdle("",detail:"")
+    let compact = home.panel.frame
     guard !home.panel.styleMask.contains(.titled),home.panel.canBecomeKey,
           home.panel.isMovableByWindowBackground, !home.panel.isVisible,
           home.headline.isHidden, home.status.isHidden, home.primary.isHidden, home.stop.isHidden,
@@ -220,7 +225,7 @@ import Security
         else { throw Failure("resident restore") }
     home.toggleBall()
     let collapsed = home.panel.frame
-    home.presentActivity(.analyze,title:"OpenSkydive Desktop",note:TaskPhase.analyze.label)
+    home.presentActivity(.analyze,title:"OpenSkydive CLI",note:TaskPhase.analyze.label)
     guard home.panel.frame.minX + home.logo.frame.midX == collapsed.midX,
           home.headline.frame.maxX < home.logo.frame.minX else {throw Failure("ball jumped near right edge")}
     home.presentActivity(nil)
@@ -415,6 +420,12 @@ import Security
     bar.edit.stringValue = "new goal"
     bar.submit()
     guard !bar.paused, bar.feedback == "new goal" else { throw Failure("panel correction failed") }
+    let band = CGRect(x:0,y:screen.height-180,width:screen.width,height:160)
+    let sample = LiveScreen.Frame(image:bitmap.cgImage!,sequence:2,revision:2,captured:0,changedRows:band)
+    let preview = sample.preview(maxEdge:512)
+    guard !preview.jpeg.isEmpty, preview.words.contains(where: { $0.contains("2026") }),
+          ElementContext.layer(role:"AXGroup",subrole:"AXApplicationAlertDialog") == "dialog",
+          ElementContext.isSecure(role:"AXSecureTextField",subrole:"") else { throw Failure("change strip and AX context") }
     let lines = try screen.recognize(bitmap.cgImage!)
     guard lines.contains(where: { ($0["text"] as? String)?.contains("2026") == true }) else { throw Failure("OCR failed") }
 }
@@ -427,6 +438,64 @@ private func testOnlineAndVoice() throws {
           VoiceIntent("停止当前任务") == .stop, VoiceIntent("打开任务管理") == .board,
           VoiceIntent("取消") == .discard, VoiceIntent("请不要暂停队列") == .task("请不要暂停队列",nil),
           AppleOnDeviceSpeech.request().requiresOnDeviceRecognition else { throw Failure("voice command test") }
+    let choices = try JSONDecoder().decode([ModelChoice].self,from:Data("""
+      [{"id":"image","name":"V","size":"","ready":true,"vision":true},
+       {"id":"text","name":"T","size":"","ready":true,"vision":false},
+       {"id":"weights","name":"W","size":"","ready":true,"vision":true,"weightsOnly":true}]
+      """.utf8))
+    guard choices.filter({ $0.unavailableReason(for:.vision) == nil }).map(\.id) == ["image"],
+          choices.filter({ $0.unavailableReason(for:.chat) == nil }).map(\.id) == ["image","text"],
+          choices[2].unavailableReason(for:.vision)?.contains("仅权重") == true
+    else { throw Failure("assignment menu eligibility") }
+    let suite = "test.assignments." + UUID().uuidString
+    let defaults = UserDefaults(suiteName:suite)!
+    defer { defaults.removePersistentDomain(forName:suite) }
+    var assignments = ModelAssignments()
+    var chat = OnlineProfile(.custom)
+    chat.key = "fixture-only"
+    chat.model = "dialog"
+    var vision = chat
+    vision.vision = true
+    vision.model = "screen"
+    vision.images = true
+    assignments.select(.chat,chat.reference)
+    assignments.select(.vision,vision.reference)
+    assignments.save(defaults)
+    assignments = ModelAssignments.load(defaults)
+    guard assignments.selected(.vision) == vision.reference, assignments.selected(.chat) == chat.reference,
+          vision.reference.fields["vision"] as? Bool == true,
+          !String(decoding:try JSONEncoder().encode(assignments),as:UTF8.self).contains(chat.key)
+    else { throw Failure("independent online roles") }
+    assignments.select(.vision,nil)
+    assignments.select(.vision,chat.reference)
+    guard assignments.selected(.vision) == nil, assignments.selected(.chat) == chat.reference,
+          assignments.options(.vision) == [vision.reference] else { throw Failure("local vision selection") }
+    assignments.select(.vision,vision.reference)
+    let testStore = ProfileFile(directory:FileManager.default.temporaryDirectory.appendingPathComponent(suite))
+    defer { try? FileManager.default.removeItem(at:testStore.directory) }
+    var first = OnlineProfile(.openai)
+    first.key = "test-only"
+    var second = first
+    second.model = "second"
+    try testStore.upsert(first)
+    try testStore.upsert(second)
+    var savedModels = ModelAssignments()
+    savedModels.select(.chat,first.reference)
+    savedModels.select(.chat,second.reference)
+    let onlineAttrs = try FileManager.default.attributesOfItem(atPath:testStore.file.path)
+    guard try testStore.read().count == 2, onlineAttrs[.posixPermissions] as? Int == 0o600,
+          savedModels.options(.chat).count == 2 else {throw Failure("file profile storage")}
+    var renamed = first
+    renamed.model = "renamed"
+    try testStore.upsert(renamed,replacing:first.reference)
+    let edited = try testStore.read()
+    guard edited.count == 2, edited.last?.model == renamed.model,
+          (try? testStore.upsert(second,inserting:true)) == nil else {throw Failure("online model list edit")}
+    try testStore.remove(renamed.reference)
+    guard try testStore.read().first?.model == second.model else {throw Failure("file profile removal")}
+    assignments.remove(.chat,chat.reference)
+    guard assignments.selected(.chat) == nil, assignments.selected(.vision) == vision.reference
+    else { throw Failure("remove by role") }
     for provider in Provider.allCases {
         var profile = OnlineProfile(provider)
         if provider == .custom {
