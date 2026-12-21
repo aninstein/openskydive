@@ -85,9 +85,10 @@ struct AnnotationLayout {
 
     func illustrate(_ point:CGPoint, tool:MarkTool, size:CGSize, label:String, seconds:Double?=nil) {
         clearAnnotation()
-        let screen=CGDisplayBounds(CGMainDisplayID())
-        let target=CGPoint(x:point.x,y:screen.height-point.y)
-        let window=NSPanel(contentRect:screen,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        guard let tile=DisplayLayout.current().tiles.first(where:{$0.rect.contains(point)}) else{return}
+        let screen=CGRect(origin:.zero,size:tile.rect.size)
+        let target=CGPoint(x:point.x-tile.rect.minX,y:tile.rect.maxY-point.y)
+        let window=NSPanel(contentRect:tile.appKit,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         window.level = .floating
         window.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
         window.ignoresMouseEvents=true
@@ -106,7 +107,7 @@ struct AnnotationLayout {
         let width=min(maxWidth,ceil(fit.width))+58
         let height=max(42,ceil(fit.height)+20)
         let layout=AnnotationLayout(screen:screen,target:target,size:size,caption:CGSize(width:width,height:height),
-                                    tool:tool,avoid:panel.isVisible ? panel.frame : .null,controls:visibleControls)
+                                    tool:tool,avoid:panel.isVisible ? panel.frame.offsetBy(dx:-tile.appKit.minX,dy:-tile.appKit.minY) : .null,controls:visibleControls)
         let ink=NSColor(srgbRed:0.33,green:0.25,blue:0.98,alpha:1)
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let path=layout.path(for:tool)

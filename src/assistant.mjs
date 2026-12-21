@@ -1,3 +1,5 @@
+import { commandFor } from './navigation-keys.mjs'
+import { displayIntent, displayRequest, transferRequest } from './displays.mjs'
 import { boardConfig, boardRequest, explainBoard } from './board.mjs'
 import { inkIntent } from './ink.mjs'
 import { taskPanel } from './task-panel.mjs'
@@ -37,8 +39,19 @@ export async function runDesktop(job, signal, ...args) {
 
 async function executeDesktop(job, signal, phase, progress = () => {}, blocked = () => false, submitted = false, onAnswer, trace = () => {}, caption = () => {}, attach = () => {}) {
   const args=[signal,progress,blocked,submitted,onAnswer,trace,caption,attach]
+  const intent=displayIntent(job.goal,job)
+  if (Object.keys(intent.scope).length || transferRequest(job)) {
+    const original=job
+    const scoped={...job,shortcuts:job.shortcuts,...intent.scope,goal:intent.goal}
+    if (sharedJobs.has(job)) sharedJobs.add(scoped)
+    try {
+      if (intent.scope.dockOnly && !direct(scoped)) throw Error('请明确要点击的程序坞应用')
+      if (transferRequest(scoped) || (direct(scoped) && !job.host)) return await runStep(scoped,...args)
+      job=scoped
+    } finally { if(scoped.logId)original.logId=scoped.logId }
+  }
   // These already have their own planner or an explicit, fixed user-selected action.
-  if(job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
+  if((!job.host && job.mode==='control' && job.goal && commandFor(job.goal)) || job.duplex || job.remote || job.shortcut || !job.goal || (!job.host && !ready(job.model)))
     return runStep(job,...args)
   const plan=async api=>{
     if (!job.host) await phase?.('plan')
@@ -52,7 +65,7 @@ async function executeDesktop(job, signal, phase, progress = () => {}, blocked =
     trace('workflow',{step:index+1,total,controller:step.controller})
     if(completed>=job.limit)return {status:'step-limit',completed:0}
     if(step.mode==='control' && blocked())throw Error('DSH 已禁止系统输入')
-    const part={...job,...step,context:job.context,limit:job.limit-completed}
+    const part={...job,...step,shortcuts:job.shortcuts,context:job.context,limit:job.limit-completed}
     if (sharedJobs.has(job)) sharedJobs.add(part)
     const count=(n,kind)=>progress(completed+n,kind)
     let result
@@ -83,15 +96,23 @@ async function executeDesktop(job, signal, phase, progress = () => {}, blocked =
 }
 
 async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,caption,attach) {
+  const intent=displayIntent(job.goal,job)
   const log = journal()
   job.logId = log.info.logId
+  if (job.goal!==intent.goal) {
+    const previous=job
+    job={...job,shortcuts:job.shortcuts,...intent.scope,goal:intent.goal}
+    if (sharedJobs.has(previous)) sharedJobs.add(job)
+  }
+  const transfer=transferRequest(job)
   log.write('begin',{route:'desktop'})
   const form = !job.remote && !job.duplex && job.mode === 'control' && !job.until && formPlan(job.goal)
   const search=(!job.controller||job.controller==='search') && (submitted||job.host) && !job.remote && !job.duplex && job.kind==="conversation" && job.mode==="control" && searchTask(job.goal)
   const lesson=(job.mode==='control'||!lessonPlan(job.goal)?.demo) && !annotationIntent(job.goal) && !search && submitted && !job.remote && !job.duplex && job.kind==='conversation' && lessonPlan(job.goal)
   const plan=lesson||search||(job.controller&&job.controller!=='quick')?null:
     submitted||job.controller==='quick'?personalPlan(job):direct(job)
-  if (!form && !plan && !search && !job.remote && !ready(job.model)) {
+  const shortcutsOnly=!job.remote && job.mode==='control' && job.goal && commandFor(job.goal) && !ready(job.model)
+  if (!transfer && !form && !plan && !search && !job.remote && !shortcutsOnly && !ready(job.model)) {
     log.write('error',{status:'model-unavailable'})
     throw Error('请先准备本地模型')
   }
@@ -104,12 +125,22 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
   const send = async request => {
     if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
     const start = request.op === 'webStart' || request.op === 'routine' || request.op === 'start' || request.op === 'duplex'
+    request=displayRequest(request,request.op==='observe'?{}:intent.scope)
     const response = await bridge.send(start ? {...request, submitted, panel:bridge.preferences} : request, combined)
     if (['start','observe','act','routine'].includes(request.op))
-      log.write(request.op,{status:response.status,completed:response.completed,interrupted:response.interrupted})
+      log.write(request.op,{status:response.status,completed:response.completed,interrupted:response.interrupted,
+        displayID:response.displayID,inputDisplay:response.inputDisplay,windowID:response.windowID,displayReason:response.displayReason,
+        windowDisplay:response.windowDisplay,sourceDisplay:response.sourceDisplay,layoutVersion:response.layoutVersion,route:response.route})
+    if (response.displayID || response.inputDisplay) trace('display',response)
     return response
   }
   try {
+    if (transfer) {
+      const result=await send(transfer)
+      progress(result.completed,'type')
+      log.write('result',result)
+      return result
+    }
     if (form) {
       const browser = new BrowserRun({makeBridge:()=>({send,closed:bridge.closed,stop:()=>bridge.stop()})})
       try {
@@ -134,15 +165,15 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
     }
     const follow=submitted && !job.remote && job.mode==='control' && !plan && !lesson && webContinuation(job.goal)
     const run=api=>runLocal(api,send,{...job,...(follow&&{goal:follow.remaining,navigate:follow.page}),
-      context:job.context,interactive:submitted && !job.remote,rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
+      shortcuts:job.shortcuts,shortcutsOnly,context:job.context,interactive:submitted && !job.remote,rounds:job.limit,activity,onAnswer,trace,turn:()=>bridge.turn.signal},combined,progress)
     const launching = ['wechat','application','webpage','calculator'].includes(plan?.routine)
     if (launching) trace('act',{step:1,action:'open'})
     let result
-    if(!search && !plan && !job.remote) await bridge.preload?.(combined)
+    if(!search && !plan && !job.remote && !shortcutsOnly) await bridge.preload?.(combined)
     if(search)result=await runSearch(send,job,search,combined,progress,trace,caption)
     else if(lesson)result=await withModel(combined,api=>tutorial(api,send,job,lesson,combined,()=>bridge.turn.signal,progress,trace,caption))
     else if(plan)result=await runRoutine(plan,send,combined)
-    else result=job.remote?await run(null):await withModel(combined,run)
+    else result=job.remote||shortcutsOnly?await run(null):await withModel(combined,run)
     if((search||lesson) && result.answer)onAnswer?.(result.answer)
     if (launching) {
       if (result.completed>0) progress(result.completed,'open')
@@ -170,7 +201,7 @@ export function localSubmission({op,goal,mode,until,remote}) {
     const lesson=lessonPlan(goal)
     if(annotationIntent(goal) || (lesson && !lesson.demo))mode='guide'
     else if(/^(?:请|帮我)?(?:读一下屏幕|看看屏幕)/u.test(goal))mode='read'
-    else if(explicitDesktop(goal))mode='control'
+    else if(explicitDesktop(displayIntent(goal).goal) || transferRequest({goal,mode:'control'}))mode='control'
   }
   return {goal,mode,until,remote,kind:'conversation'}
 }

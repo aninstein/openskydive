@@ -6,6 +6,28 @@ import AppKit
     var notes: [JSON] = []
     var speaking = false
     var monitor: Any?
+    var keyMonitor: Any?
+    private var keyTimeout:Task<Void,Never>?
+    func stopKeys() {
+        if let keyMonitor {NSEvent.removeMonitor(keyMonitor)}
+        keyMonitor=nil
+        keyTimeout?.cancel()
+        keyTimeout=nil
+    }
+    func watchKeys(_ receive:@escaping (NSEvent)->Void) {
+        stopKeys()
+        keyMonitor=NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self,self.keyMonitor != nil else{return}
+                self.stopKeys()
+                receive(event)
+            }
+        }
+        keyTimeout=Task { [weak self] in
+            do {try await Task.sleep(for:.seconds(10))} catch {return}
+            self?.stopKeys()
+        }
+    }
     let glow = EdgeGlow()
     let caption = NSTextField(labelWithString: "")
     var topic = ""
@@ -24,6 +46,7 @@ import AppKit
     }
 
     func close() {
+        stopKeys()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         caption.removeFromSuperview()

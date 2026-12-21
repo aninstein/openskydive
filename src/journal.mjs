@@ -48,9 +48,9 @@ function file(id, flags, use) {
 function evidence(data) {
   const labels = (items = []) => items.slice(0, 64).map(item => clean(item.text, 150)).filter(Boolean)
   const record = {}
-  for (const key of ['status','bundle','phase','route','title','origin','action'])
+  for (const key of ['status','bundle','phase','route','title','origin','action','displayReason','layoutVersion'])
     if (typeof data[key] === 'string') record[key] = clean(data[key], 140)
-  for (const key of ['completed','matched','interrupted','verified','stale','step'])
+  for (const key of ['completed','matched','interrupted','verified','stale','step','displayID','windowID','inputDisplay','windowDisplay','startDisplay','sourceDisplay'])
     if (typeof data[key] === 'boolean' || Number.isSafeInteger(data[key])) record[key] = data[key]
   if (data.controls) record.labels = labels(data.controls.filter(c => !/textfield|textarea|secure|password/i.test(c.role)))
   if (data.ocr) record.ocr = labels(data.ocr)

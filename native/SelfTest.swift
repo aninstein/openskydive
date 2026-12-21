@@ -4,6 +4,7 @@ import Security
 // No desktop access or generated input. Exercise the same OCR and action checks as a session.
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
+    try DisplayLayout.checkMapping()
     let page=CGRect(x:0,y:0,width:1280,height:800)
     let path = try MotionSession.gesturePath([[0.25, 0.5], [0.75, 0.75]], in: page)
     guard path == [CGPoint(x: 320, y: 400), CGPoint(x: 960, y: 600)]
@@ -121,6 +122,18 @@ import Security
         let action = try JSONDecoder().decode(Action.self, from: Data(raw.utf8))
         if (try? action.validate(screen, control: true)) != nil { throw Failure("invalid action accepted") }
     }
+    guard NavigationKey.decode("project",code:3,flags:1)?.modifiers == ["cmd","shift"],
+          NavigationKey.decode("project",code:3,flags:8)==nil,
+          NavigationKey.name("Find in Files…")=="project",
+          NavigationKey.name("显示全部历史记录")=="history",
+          NavigationKey.name("选择下一个标签")=="nextTab",
+          NavigationKey.name("Delete line")==nil else {throw Failure("shortcut resolution")}
+    for raw in [#"{"kind":"key","key":"tab","modifiers":["cmd"],"repeats":9}"#,
+                #"{"kind":"click","x":0,"y":0,"modifiers":["cmd","cmd"]}"#,
+                #"{"kind":"key","key":"k","modifiers":["cmd"],"then":{"key":"q","modifiers":["cmd"]}}"#] {
+        let action=try JSONDecoder().decode(Action.self,from:Data(raw.utf8))
+        if (try? action.validate(screen,control:true)) != nil {throw Failure("invalid gesture accepted")}
+    }
     let click = try JSONDecoder().decode(Action.self, from: Data(#"{"kind":"click","x":0,"y":0}"#.utf8))
     try click.validate(screen, control: true)
     let radio = ElementSnapshot(role:"AXRadioButton",name:"效果",frame:[440,264,256,44],enabled:true,pid:1)
@@ -167,8 +180,8 @@ import Security
           home.headline.isHidden, home.status.isHidden, home.primary.isHidden, home.stop.isHidden,
           compact.size == NSSize(width:444,height:54), !home.animatingLogo,
           home.composer.editor.focusRingType == .none, home.composer.frame.contains(home.speak.frame),
-          home.composer.frame.maxX + 6 == home.fold.frame.minX, home.more.frame.minX > home.fold.frame.maxX,
-          [home.fold,home.more,home.speak].allSatisfy({$0.image != nil && !$0.isHidden})
+          home.composer.frame.contains(home.fold.frame), home.more.isHidden, home.logo.frame.maxX+8 == home.composer.frame.minX,
+          [home.fold,home.speak].allSatisfy({$0.image != nil && !$0.isHidden})
     else {throw Failure("unexpected single row \(compact)")}
     guard let more = home.logo.contextMenu?(),
           more.item(withTitle:"打开屏幕画板")?.action != nil,
@@ -207,6 +220,14 @@ import Security
     strip.beginStrip("OpenSkydive",note:"实时控制")
     guard strip.animatingLogo,strip.glowBusy,!strip.status.isHidden,!strip.stop.isHidden,
           strip.composer.isHidden,strip.primary.isHidden else {throw Failure("running task strip")}
+    strip.learn("测试教学")
+    guard strip.panel.frame.height==54,strip.headline.stringValue.contains("AI 正在学习"),
+          !strip.speak.isHidden,strip.speak.isEnabled,!strip.stop.isHidden else {throw Failure("teaching strip")}
+    strip.toggleBall()
+    guard strip.paused,!strip.speak.isEnabled else {throw Failure("teaching pause")}
+    strip.toggleBall()
+    strip.finishLesson()
+    guard !strip.paused,strip.speak.isHidden else {throw Failure("teaching resume")}
     strip.finishStrip()
     guard !strip.animatingLogo,!strip.glowBusy,strip.stop.isHidden else {throw Failure("ended task strip")}
     home.boardPreparing=true
@@ -236,7 +257,7 @@ import Security
     home.transcription(prefix:"草",text:"稿",final:false)
     guard sent.isEmpty && home.composer.value == "草稿" else {throw Failure("partial transcript")}
     home.logo.performClick(nil)
-    guard home.ball, home.panel.frame.size == NSSize(width:50,height:50),
+    guard home.ball, home.panel.frame.size == NSSize(width:54,height:54),
           home.composer.isHidden,home.more.isHidden else {throw Failure("ball")}
     home.logo.performClick(nil)
     home.fold.performClick(nil)

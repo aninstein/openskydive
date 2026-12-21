@@ -8,11 +8,11 @@ struct Display {
     let width: Int
     let height: Int
 
-    init(_ id: CGDirectDisplayID) {
+    init(_ id: CGDirectDisplayID, region:CGRect?=nil, density:CGFloat?=nil) {
         self.id = id
-        let r = CGDisplayBounds(id)
+        let r = region ?? CGDisplayBounds(id)
         bounds = r
-        let scale = min(1, 1600 / max(r.width, r.height))
+        let scale = density ?? min(1, 1600 / max(1,r.width,r.height))
         width = Int((r.width * scale).rounded())
         height = Int((r.height * scale).rounded())
     }
@@ -43,6 +43,9 @@ struct Display {
         }
         let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: hostContent)
         let config = SCStreamConfiguration()
+        let full=CGDisplayBounds(id)
+        guard full.contains(bounds), width>0,height>0 else {throw Failure("截图区域已失效")}
+        if bounds != full {config.sourceRect=bounds.offsetBy(dx:-full.minX,dy:-full.minY)}
         config.width = width
         config.height = height
         config.showsCursor = false
@@ -54,17 +57,24 @@ struct Display {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    func recognize(_ image: CGImage) throws -> [JSON] {
+    func recognize(_ image: CGImage, detailed: Bool = false) throws -> [JSON] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["zh-Hans", "en-US"]
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).prefix(120).compactMap { item in
+        // A dense sidebar can exhaust the ordinary preview before the active
+        // conversation or editor. Detailed frames stay in the local planner.
+        return (request.results ?? []).prefix(detailed ? 512 : 120).compactMap { item in
             guard let candidate = item.topCandidates(1).first else { return nil }
             let box = item.boundingBox
-            return ["text": String(candidate.string.prefix(140)),
+            var result: JSON = ["text": String(candidate.string.prefix(140)),
                     "at": [Int(box.midX * CGFloat(width)), Int((1-box.midY) * CGFloat(height))]]
+            if detailed {
+                result["box"] = [Int(box.minX * CGFloat(width)), Int((1-box.maxY) * CGFloat(height)),
+                                 Int(box.width * CGFloat(width)), Int(box.height * CGFloat(height))]
+            }
+            return result
         }
     }
 }
@@ -154,6 +164,7 @@ func observedControls(_ window: AXUIElement, _ display: Display) -> [ObservedCon
         let (node,ancestor) = queue[index]
         index += 1
         AXUIElementSetMessagingTimeout(node, 0.08)
+        if let r=elementRect(node), !r.intersects(display.bounds) {continue}
         let role = attribute(node, kAXRoleAttribute) as? String ?? ""
         if role == "AXTextField" && attribute(node, kAXSubroleAttribute) as? String == "AXSecureTextField" { continue }
         let container = ["AXGroup","AXWindow","AXScrollArea","AXLayoutArea","AXSplitGroup"].contains(role)

@@ -9,6 +9,8 @@ enum ActionReview {
     }
 
     static func requiresTakeover(_ action:Action, labels:[String], bundle:String?) -> Bool {
+        if action.then != nil || action.repeats != nil ||
+            (action.kind != "key" && !(action.modifiers ?? []).isEmpty) {return true}
         switch action.kind {
         case "wait","mark","move","scroll": return false
         case "open": return false // Launch restrictions also apply in the planner.

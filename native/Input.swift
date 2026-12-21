@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 let eventTag: Int64 = 0x5350414345
 // Physical shortcuts follow the macOS ANSI layout. Text uses Unicode events.
-private let keys: [String: CGKeyCode] = [
+let keys: [String: CGKeyCode] = [
     "a": CGKeyCode(kVK_ANSI_A), "b": CGKeyCode(kVK_ANSI_B), "c": CGKeyCode(kVK_ANSI_C),
     "d": CGKeyCode(kVK_ANSI_D), "e": CGKeyCode(kVK_ANSI_E), "f": CGKeyCode(kVK_ANSI_F),
     "g": CGKeyCode(kVK_ANSI_G), "h": CGKeyCode(kVK_ANSI_H), "i": CGKeyCode(kVK_ANSI_I),
@@ -33,12 +33,16 @@ struct Action: Decodable {
     let text, key: String?
     let tool: MarkTool?
     let modifiers: [String]?
+    let repeats: Int?
+    let command: String?
+    struct Chord:Decodable { let key:String; let modifiers:[String] }
+    let then:Chord?
 
     var summary: String {
         switch kind {
         case "open": return "打开应用 " + (text ?? "")
-        case "type": return "输入「\(text ?? "")」"
-        case "key": return ((modifiers ?? []) + [key ?? ""]).joined(separator: "+")
+        case "type": return "正在输入"
+        case "key": return "正在按键"
         case "scroll": return "滚动 \(dy ?? 0)"
         case "wait": return "等待 \(ms ?? 0) ms"
         case "drag": return "拖动 (\(x ?? 0),\(y ?? 0)) → (\(toX ?? 0),\(toY ?? 0))"
@@ -50,6 +54,19 @@ struct Action: Decodable {
 
     func validate(_ display: Display, control: Bool) throws {
         guard control || ["mark", "wait"].contains(kind) else { throw Failure("仅指引模式禁止输入") }
+        let mods = modifiers ?? []
+        guard mods.allSatisfy({modifierKeys[$0] != nil}), Set(mods).count == mods.count,
+              mods.isEmpty || ["key","click","doubleClick","rightClick","drag"].contains(kind),
+              repeats == nil || (kind=="key" && key=="tab" && mods.contains("cmd") && (1...8).contains(repeats!)),
+              command == nil || (kind=="key" && then == nil && repeats == nil)
+        else {throw Failure("无效的组合手势")}
+        if let then {
+            guard kind=="key", repeats == nil, !mods.isEmpty, !then.modifiers.isEmpty,
+                  keys[then.key] != nil, Set(then.modifiers).count==then.modifiers.count,
+                  then.modifiers.allSatisfy({modifierKeys[$0] != nil}),
+                  !["q","enter","delete","backspace","tab"].contains(then.key),
+                  key != "tab" else {throw Failure("无效的连续按键")}
+        }
         switch kind {
         case "move","click","doubleClick","rightClick","mark","scroll","drag":
             _ = try position(display)
@@ -77,17 +94,21 @@ private func post(_ event: CGEvent?) {
     event?.post(tap: .cghidEventTap)
 }
 
-func mouse(_ type: CGEventType, _ point: CGPoint, right: Bool = false, count: Int = 1) {
+func mouse(_ type: CGEventType, _ point: CGPoint, right: Bool = false, count: Int = 1, flags:CGEventFlags = []) {
     let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
                         mouseButton: right ? .right : .left)
+    if !flags.isEmpty {event?.flags = flags}
     event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
     post(event)
 }
 
 // Shared release point for normal drags and timed motion on SIGTERM.
 var dragging: CGPoint?
+private var pressedPointer:(CGPoint,Bool)?
 func terminateHelper() -> Never {
-    if let point = dragging { mouse(.leftMouseUp, point) }
+    if let point = dragging { mouse(.leftMouseUp, point,flags:gestureFlags) }
+    if let (point,right)=pressedPointer {mouse(right ? .rightMouseUp : .leftMouseUp,point,right:right,flags:gestureFlags)}
+    releaseGesture()
     exit(0)
 }
 
@@ -98,6 +119,85 @@ func keyboard(_ code: CGKeyCode, flags: CGEventFlags = [], units: [UniChar] = []
         if !units.isEmpty { event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units) }
         post(event)
     }
+}
+
+private let modifierKeys:[String:(CGKeyCode,CGEventFlags)] = [
+    "cmd": (55,.maskCommand), "shift": (56,.maskShift), "ctrl": (59,.maskControl), "alt": (58,.maskAlternate)
+]
+// Only the foreground lease owner can post a gesture. Track our own pressed
+// keys so cancellation and SIGTERM can release them in reverse order.
+private var held:[(CGKeyCode,CGEventFlags)] = []
+private var gestureFlags=CGEventFlags()
+private func pushKey(_ code:CGKeyCode,_ flag:CGEventFlags = []) throws {
+    guard let event=CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:true) else {throw Failure("无法生成按键")}
+    held.append((code,flag))
+    gestureFlags.formUnion(flag)
+    event.flags=gestureFlags
+    post(event)
+}
+private func popKey() {
+    guard let (code,flag)=held.popLast() else {return}
+    gestureFlags.subtract(flag)
+    let event=CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:false)
+    event?.flags=gestureFlags
+    post(event)
+}
+private func releaseGesture() {while !held.isEmpty {popKey()}}
+
+@MainActor private func gesture(_ mods:[String],key:String?,button:String?,repeats:Int=1,
+                                display:Display,bar:Controls,avoid:[CGRect],
+                                verify:() throws -> Void, pointer:() async throws -> Void) async throws {
+    let generation=bar.generation
+    let deadline=ProcessInfo.processInfo.systemUptime+3
+    let feedback=bar.keyFeedback
+    let show = !mods.isEmpty || ["tab","esc","enter","up","down","left","right"].contains(key ?? "")
+    func check() throws {
+        try Task.checkCancellation()
+        guard !bar.paused, !bar.hidden, bar.feedback==nil, generation==bar.generation,
+              ProcessInfo.processInfo.systemUptime < deadline else {throw Failure("组合操作已中断")}
+        try verify()
+    }
+    try check()
+    guard held.isEmpty, NSEvent.pressedMouseButtons == 0,
+          CGEventSource.flagsState(.hidSystemState).intersection([.maskCommand,.maskControl,.maskAlternate,.maskShift]).isEmpty
+    else {throw Failure("用户正在操作键鼠，请重新观察")}
+    var complete=false
+    defer {
+        releaseGesture()
+        if !complete {feedback.clear()}
+        else if show {feedback.finish()}
+    }
+    if show {
+        var label=key ?? button ?? ""
+        if let key,let code=keys[key],key.count==1,
+           let actual=NavigationKey.characterCodes().first(where:{$0.value==Int(code)})?.key {label=actual}
+        feedback.begin(mods + [label],display:display,avoid:avoid+[bar.panel.frame])
+    }
+    else { feedback.clear() }
+    try check()
+    for (i,mod) in mods.enumerated() {
+        let (code,flag)=modifierKeys[mod]!
+        try pushKey(code,flag)
+        feedback.set(i,true)
+        try await Task.sleep(for:.milliseconds(32))
+        try check()
+    }
+    if let key {
+        for n in 0..<repeats {
+            if n>0 {try await Task.sleep(for:.milliseconds(100));try check()}
+            try pushKey(keys[key]!)
+            feedback.set(mods.count,true)
+            if show {try await Task.sleep(for:.milliseconds(65))}
+            popKey()
+            feedback.set(mods.count,false)
+        }
+    } else {try await pointer()}
+    while !held.isEmpty {
+        popKey()
+        feedback.set(held.count,false)
+        if !held.isEmpty {try await Task.sleep(for:.milliseconds(20))}
+    }
+    complete=true
 }
 
 @MainActor
@@ -143,16 +243,15 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, target: Obse
             left-=chunk
         }
     case "key":
-        var flags = CGEventFlags()
-        for modifier in action.modifiers ?? [] {
-            switch modifier {
-            case "cmd": flags.insert(.maskCommand)
-            case "shift": flags.insert(.maskShift)
-            case "ctrl": flags.insert(.maskControl)
-            default: flags.insert(.maskAlternate)
-            }
+        let avoid=target.flatMap {elementRect($0.node)}.map { r in
+            [CGRect(x:r.minX,y:CGDisplayBounds(CGMainDisplayID()).height-r.maxY,width:r.width,height:r.height)]
+        } ?? []
+        try await gesture(action.modifiers ?? [],key:action.key,button:nil,repeats:action.repeats ?? 1,
+                          display:display,bar:bar,avoid:avoid,verify:verify,pointer:{})
+        if let then=action.then {
+            try await Task.sleep(for:.milliseconds(80))
+            try await gesture(then.modifiers,key:then.key,button:nil,display:display,bar:bar,avoid:avoid,verify:verify,pointer:{})
         }
-        keyboard(keys[action.key!]!, flags: flags)
     case "type":
         // Never use the user's clipboard. Keep surrogate pairs within one event.
         var units = [UniChar]()
@@ -191,52 +290,74 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, target: Obse
         try await bar.check()
         try verify()
         try beforePress()
-        if action.kind=="click", try pressControl() {
+        if action.kind=="click", (action.modifiers ?? []).isEmpty, try pressControl() {
             bar.pointer.press()
             try await Task.sleep(for:.milliseconds(delay))
             return
         }
         // Hover, dragging, scrolling and pixel-only targets still need a
         // physical pointer. Only move it once the virtual cursor arrives.
-        mouse(.mouseMoved,p)
-        try await Task.sleep(for:.milliseconds(45))
-        try await bar.check()
-        try verify()
-        try beforePress()
-        switch action.kind {
-        case "move": break
-        case "scroll":
-            post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                         wheel1: Int32(-(action.dy ?? 0)), wheel2: Int32(-(action.dx ?? 0)), wheel3: 0))
-        case "drag":
-            let end = try display.global(action.toX!, action.toY!)
-            guard !bar.covers(end) else { throw Failure("拖动终点被控制条遮挡") }
-            bar.pointer.press()
-            dragging = p
-            mouse(.leftMouseDown, p)
-            bar.pointer.beginDrag(at:p)
-            defer {
-                mouse(.leftMouseUp, dragging ?? p)
-                bar.pointer.endDrag()
-                dragging = nil
-            }
-            for i in 1...24 {
-                try await Task.sleep(for: .milliseconds(8 + delay / 24))
-                if bar.paused || bar.feedback != nil { throw Failure("拖动中断") }
-                try verify()
-                let t = CGFloat(i) / 24
-                let next = CGPoint(x: p.x+(end.x-p.x)*t, y: p.y+(end.y-p.y)*t)
-                dragging = next
-                mouse(.leftMouseDragged, next)
-                bar.pointer.drag(to:next)
-            }
-        default:
-            let right = action.kind == "rightClick"
-            for n in 1...(action.kind == "doubleClick" ? 2 : 1) {
+        let mods=action.modifiers ?? []
+        let generation=bar.generation
+        func physical() async throws {
+            mouse(.mouseMoved,p,flags:gestureFlags)
+            try await Task.sleep(for:.milliseconds(45))
+            guard !bar.paused, generation==bar.generation,bar.feedback==nil else {throw Failure("手势已中止")}
+            try verify()
+            try beforePress()
+            switch action.kind {
+            case "move": break
+            case "scroll":
+                post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                             wheel1: Int32(-(action.dy ?? 0)), wheel2: Int32(-(action.dx ?? 0)), wheel3: 0))
+            case "drag":
+                let end = try display.global(action.toX!, action.toY!)
+                guard !bar.covers(end) else { throw Failure("拖动终点被控制条遮挡") }
                 bar.pointer.press()
-                mouse(right ? .rightMouseDown : .leftMouseDown, p, right: right, count: n)
-                mouse(right ? .rightMouseUp : .leftMouseUp, p, right: right, count: n)
+                dragging = p
+                bar.keyFeedback.set(mods.count,true)
+                mouse(.leftMouseDown, p,flags:gestureFlags)
+                bar.pointer.beginDrag(at:p)
+                defer {
+                    mouse(.leftMouseUp, dragging ?? p,flags:gestureFlags)
+                    bar.keyFeedback.set(mods.count,false)
+                    bar.pointer.endDrag()
+                    dragging = nil
+                }
+                for i in 1...24 {
+                    try await Task.sleep(for: .milliseconds(8 + delay / 24))
+                    if bar.paused || bar.feedback != nil || generation != bar.generation { throw Failure("拖动中断") }
+                    try verify()
+                    let t = CGFloat(i) / 24
+                    let next = CGPoint(x: p.x+(end.x-p.x)*t, y: p.y+(end.y-p.y)*t)
+                    dragging = next
+                    mouse(.leftMouseDragged, next,flags:gestureFlags)
+                    bar.pointer.drag(to:next)
+                }
+            default:
+                let right = action.kind == "rightClick"
+                for n in 1...(action.kind == "doubleClick" ? 2 : 1) {
+                    bar.pointer.press()
+                    if !mods.isEmpty {bar.keyFeedback.set(mods.count,true)}
+                    pressedPointer=(p,right)
+                    mouse(right ? .rightMouseDown : .leftMouseDown, p, right: right, count: n,flags:gestureFlags)
+                    if !mods.isEmpty {try? await Task.sleep(for:.milliseconds(60))}
+                    mouse(right ? .rightMouseUp : .leftMouseUp, p, right: right, count: n,flags:gestureFlags)
+                    pressedPointer=nil
+                    if !mods.isEmpty {bar.keyFeedback.set(mods.count,false)}
+                    if n==1 && action.kind=="doubleClick" {
+                        try Task.checkCancellation()
+                        guard !bar.paused, generation==bar.generation else {throw Failure("手势已中止")}
+                        try verify()
+                    }
+                }
             }
+        }
+        if mods.isEmpty {bar.keyFeedback.clear();try await physical()}
+        else {
+            let avoid=CGRect(x:p.x-48,y:CGDisplayBounds(CGMainDisplayID()).height-p.y-48,width:96,height:96)
+            try await gesture(mods,key:nil,button:action.kind=="rightClick" ? "右键" : "左键",
+                              display:display,bar:bar,avoid:[avoid],verify:verify,pointer:physical)
         }
     }
     try await Task.sleep(for: .milliseconds(delay))

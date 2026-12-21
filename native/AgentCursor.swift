@@ -135,6 +135,16 @@ struct DragTrail {
 @MainActor final class AgentCursor {
     private let surface=CursorView()
     private let overlay:CGRect?
+    private var origin:CGPoint = .zero
+    private var activeFrame:CGRect?
+    private func local(_ p:CGPoint)->CGPoint { CGPoint(x:p.x-origin.x,y:p.y-origin.y) }
+    private func select(_ p:CGPoint) {
+        guard overlay==nil,let tile=DisplayLayout.current().nearest(p),activeFrame != tile.appKit else{return}
+        hide()
+        origin=tile.rect.origin
+        activeFrame=tile.appKit
+        panel?.setFrame(tile.appKit,display:false)
+    }
     init(overlay:CGRect?=nil){self.overlay=overlay}
     private var panel:NSPanel?
     private var timer:Timer?
@@ -145,7 +155,7 @@ struct DragTrail {
     private func show(seconds:Double) {
         expires=now+seconds
         if panel==nil {
-            let rect=overlay ?? CGDisplayBounds(CGMainDisplayID())
+            let rect=overlay ?? activeFrame ?? CGDisplayBounds(CGMainDisplayID())
             let w=NSPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
             w.level = overlay == nil ? .statusBar : NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.overlayWindow))+2)
             w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
@@ -184,21 +194,22 @@ struct DragTrail {
         timer=nil
     }
     func fly(to point:CGPoint,speed:Double=1,hold:Double=2.4)->Double {
-        var start=CGEvent(source:nil)?.location ?? point
+        select(point)
+        var start=local(CGEvent(source:nil)?.location ?? point)
         if let overlay {
             start.x-=overlay.minX
             start.y-=NSScreen.screens[0].frame.maxY-overlay.maxY
         }
         if panel?.isVisible==true {start=surface.motion.position(now)}
-        surface.motion.fly(from:start,to:point,at:now,speed:speed,reduce:reduce)
+        surface.motion.fly(from:start,to:local(point),at:now,speed:speed,reduce:reduce)
         show(seconds:hold+surface.motion.duration)
         return surface.motion.duration
     }
-    func connect(from:CGPoint,to:CGPoint) { surface.connection = (from,to,now) }
+    func connect(from:CGPoint,to:CGPoint) { select(to); surface.connection = (local(from),local(to),now) }
     func beginDrag(at point:CGPoint) {
         surface.connection=nil
         surface.motion.reduced=reduce
-        surface.trail.begin(point, at:now)
+        surface.trail.begin(local(point), at:now)
     }
     func endDrag() {
         surface.trail.end()
@@ -209,13 +220,14 @@ struct DragTrail {
         show(seconds:1.25)
     }
     func track(to point:CGPoint, arriving:Bool=false) {
-        if !arriving || surface.motion.destination != point { drag(to:point) }
+        if !arriving || surface.motion.destination != local(point) { drag(to:point) }
         if panel?.isVisible == true { expires=now+1.25 }
         else { show(seconds:1.25) }
     }
     func drag(to point:CGPoint) {
-        surface.trail.append(point, at:now)
-        surface.motion.destination=point
+        select(point)
+        surface.trail.append(local(point), at:now)
+        surface.motion.destination=local(point)
         surface.motion.duration=0
         surface.needsDisplay=true
     }

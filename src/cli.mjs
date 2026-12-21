@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { displayFields,displayIntent } from './displays.mjs'
 import pkgInfo from '../package.json' with { type: 'json' }
 import { readFileSync } from 'node:fs'
 import { cases, score } from './bench.mjs'
@@ -50,8 +51,9 @@ openskydive bench [review.json] | schema`)
       const {task}=await import('./scheduler/client.mjs')
       return print(await task(args[1]?'decide':'auto',{...payload.wait,goal:payload.goal}))
     }
-    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','source'].includes(k)))throw Error('Unknown workflow option')
-    const {goal,mode='guide',controllers:host,video=true,source=''}=payload
+    if(Object.keys(payload).some(k=>!['goal','mode','controllers','video','source',...Object.keys(displayFields)].includes(k)))throw Error('Unknown workflow option')
+    const {goal,scope}=displayIntent(payload.goal,payload)
+    const {mode='guide',controllers:host,video=true,source=''}=payload
     if(typeof source!=='string'||source.length>120)throw Error('Invalid workflow source')
     if(typeof video!=='boolean')throw Error('Expected boolean video option')
     const {selectedModel}=await import('./models.mjs')
@@ -73,7 +75,7 @@ openskydive bench [review.json] | schema`)
           return host?build():withModel(active,build)
         }))
       }
-      return print(await runDesktop({goal,mode,model,host,video,source,cli:true,kind:'conversation',limit:24},signal))
+      return print(await runDesktop({goal,...scope,mode,model,host,video,source,cli:true,kind:'conversation',limit:24},signal))
     } finally {process.off('SIGINT',cancel)}
   }
   if (op === 'listen') {

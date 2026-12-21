@@ -1,3 +1,4 @@
+import { displayFields } from './displays.mjs'
 // One owner per transport. Native Service enforces the cross-process desktop lease.
 import { taskHelp,taskFields,deferredIntent,decide } from './scheduler/policy.mjs'
 import { taskCall } from './scheduler/host.mjs'
@@ -29,6 +30,7 @@ export function createEngine(makeBridge, { taskOwner, get = () => undefined, bro
   const { goal, mode, frame, actions, ocr, until, model, rounds } = tool.parameters.properties
   const properties = {
     ...taskFields,
+    ...displayFields,
     op: { type: 'string', enum: ['task','status', 'listen', 'play', 'motion', 'executors', 'local', 'start', 'observe', 'act', 'watch', 'ask', 'stop', 'web', 'log', 'report'] },
     demo:{type:'boolean',description:'Show a native learning panel during play. With audio, introduce controls and audition a clearly labeled performance replay after scoring.'},
     audio:{type:'boolean',description:'Explicit opt-in to local system output analysis. Other apps may be audible. Never uses the microphone.'},
@@ -93,6 +95,7 @@ export function createEngine(makeBridge, { taskOwner, get = () => undefined, bro
     count = 0,
     busy = false
   const execute = (args, signal) => tool.execute(args, { agent, signal,
+    onDisplay:info=>log?.write('display',info),
     video:args.op==='local' && args.video!==false, onAnswer:answer=>log?.write('local-answer',{answer}) })
   async function stop() {
     realtime?.abort()

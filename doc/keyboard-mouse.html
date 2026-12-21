@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>快捷键学习 · OpenSkydive</title>
+<link rel="icon" href="../brand/light.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff2f6;color:#192539;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(1110px,94%);margin:clamp(16px,3vh,48px) auto}
+header,nav,footer,.row,.bar,.tools,.keys,.apps{display:flex;align-items:center;gap:10px}
+header,footer,.row{justify-content:space-between;flex-wrap:wrap}
+.brand{font-weight:650;font-size:16px;display:flex;align-items:center;gap:9px}
+.brand img{width:32px}
+small,.note{color:#637187;font-size:13px}
+h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.5px;margin:30px 0 17px}
+button,select{font:inherit;cursor:pointer;color:inherit;border:1px solid #dce1e9;background:white;padding:8px 15px;border-radius:9px}
+button:hover,select:hover{border-color:#5093d8}
+nav{gap:3px;background:#dfe5ee;padding:4px;border-radius:12px;flex-wrap:wrap}
+nav button{background:transparent;border:0;color:#536279;padding:7px 14px}
+nav [aria-pressed=true]{background:white;color:#17273d;box-shadow:0 2px 5px #182b4a16}
+section{display:grid;grid-template-columns:minmax(0,1fr) 306px;background:#fff;border-radius:20px;overflow:hidden;margin:16px 0;box-shadow:0 10px 40px #25354b0f}
+.stage{background:radial-gradient(ellipse at 10% 0,#364c6e,transparent 70%),#172237;padding:32px 6% 0;color:#dae7fc;min-width:0;position:relative}
+.window{height:308px;background:#101929;border:1px solid #b7c4e133;border-radius:13px;box-shadow:0 18px 40px #07132540;overflow:hidden;position:relative}
+.bar{background:#202d43;padding:13px 18px;font-size:13px;color:#d2def0}
+.bar:before{content:"";width:10px;height:10px;border-radius:50%;background:#ef8177;box-shadow:17px 0 #f6ca69,34px 0 #5ac7a1;margin-right:42px}
+#page{padding:26px 7%;font-size:16px}
+pre{font:clamp(12px,1.5vw,16px)/2 Menlo,Consolas,monospace;color:#b8c9e7;margin:15px 0}
+i{color:#a8d2ff;font-style:normal}
+em{color:#f2be97;font-style:normal}
+#symbol{position:relative;color:#8de3ce}
+.hover #symbol{text-decoration:underline;text-underline-offset:4px}
+.hover #symbol:after{content:"";position:absolute;top:85%;left:50%;width:17px;height:24px;background:white;clip-path:polygon(0 0,100% 68%,57% 68%,79% 99%,57% 100%,38% 70%,0 100%)}
+.clicked #symbol:before{content:"";position:absolute;top:85%;left:50%;width:32px;height:32px;transform:translate(-50%,-50%);border:2px solid #73dfc3;border-radius:50%;background:#73dfc333}
+.popup,.apps{position:absolute;inset:22% 6% auto;background:#273753;border:1px solid #526583;border-radius:12px;padding:18px;box-shadow:0 12px 42px #0b1326aa}
+.field{border:2px solid #77b5ff;border-radius:7px;padding:7px 12px;margin:14px 0;color:#98abc9;background:#142138}
+.field:before{content:"";display:inline-block;height:16px;width:1px;background:white;margin-right:3px;vertical-align:middle}
+.apps{justify-content:space-evenly;inset:32% 5% auto}
+.apps span{padding:12px;border-radius:9px}
+.active{background:#4f709e;outline:2px solid #9ac6ff}
+.keys{height:126px;justify-content:center;gap:8px;pointer-events:none}
+kbd{font:600 21px/1 -apple-system,BlinkMacSystemFont,sans-serif;min-width:55px;height:53px;padding:0 13px;display:grid;place-items:center;background:linear-gradient(#fff,#e5eaf2);color:#263653;border-radius:10px;box-shadow:0 5px #a2adbf,0 10px 14px #0004;transition:transform .09s,box-shadow .09s}
+kbd.down{background:#95f0d7;box-shadow:0 2px #40b99c,0 0 26px #58ecce44;transform:translateY(3px);color:#0f4139}
+aside{padding:28px 24px;display:flex;flex-direction:column}
+h2{font-size:18px;margin:0 0 22px}
+#binding{font:600 18px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;min-height:40px;color:#16539a}
+ol{padding:0;list-style:none;margin:15px 0 24px}
+li{padding:10px 0;display:flex;gap:10px;font-size:14px;color:#718097}
+li:before{content:"";width:9px;height:9px;flex:none;border-radius:50%;margin-top:6px;background:#dce4ef}
+li.on{font-weight:600;color:#152b4e}
+li.on:before{background:#2878d2;box-shadow:0 0 0 4px #e1edff}
+li.done:before{background:#20ae8b}
+#receipt{border-top:1px solid #e5ebf4;padding-top:15px;margin-top:auto;color:#506281;font-size:14px}
+#play{background:#186ac2;color:white;border-color:#186ac2;min-width:104px}
+#play:hover{background:#1056a1}
+.note{margin-top:20px}
+.tools{flex-wrap:wrap}
+@media(max-width:820px){section{grid-template-columns:1fr}main{margin:20px auto}.stage{padding:18px 4% 0}.window{height:268px}.keys{height:94px}aside{padding:18px}h2{margin-bottom:8px}ol{margin:0 0 8px}li{padding:4px 0}kbd{font-size:16px;height:44px;min-width:44px;padding:0 10px}.apps{padding:9px;gap:2px}.apps span{padding:7px;font-size:13px}nav button,button,select{font-size:14px;padding:7px 9px}.popup{inset:19% 4% auto;padding:12px}.field{margin:9px 0}}
+@media(min-width:821px) and (max-height:780px){h1{margin:14px 0;font-size:26px}.window{height:270px}.keys{height:104px}.note{margin-top:12px}}
+@media(prefers-reduced-motion:reduce){kbd{transition:none}kbd.down{transform:none}}
+</style>
+<main>
+<header><div class="brand"><img src="../brand/light.svg" alt="">OpenSkydive</div><small>交互原型　·　模拟环境</small></header>
+<h1>换台电脑，照样会用快捷键</h1>
+<div class="row">
+<nav aria-label="操作目标"></nav>
+<select id="device" aria-label="模拟电脑">
+<option>电脑 A · macOS</option><option>电脑 B · Windows</option><option>电脑 C · Linux</option>
+</select>
+</div>
+<section>
+<div class="stage">
+<div class="window"><div class="bar" id="title"></div><div id="page"></div></div>
+<div class="keys" id="keys" aria-hidden="true"></div>
+</div>
+<aside>
+<h2 id="goal"></h2><small id="source"></small><div id="binding"></div>
+<ol id="steps"></ol>
+<div id="receipt" role="status"></div>
+</aside>
+</section>
+<footer>
+<div class="tools"><button id="play">播放</button><button id="change">模拟改键</button><button id="forget">忘记此策略</button></div>
+<label><input type="checkbox" id="slow"> 慢放 0.5×</label>
+</footer>
+<p class="note">切换电脑观察不同按法。首次演示结束后再执行一次，或模拟用户改键。示例键位均为假设配置，记忆只在本页保留。不会接收真实按键、控制桌面或写入策略库。</p>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const cases = [
+  {label:'项目搜索', goal:'在整个项目中查找', source:'编辑器菜单', result:'项目搜索框已聚焦',
+   keys:['⌘ ⇧ F','Ctrl K > Ctrl S','Ctrl Shift F'], alt:['⌘ ⇧ U','Ctrl Shift F','Alt F']},
+  {label:'切换应用', goal:'从浏览器切到编辑器', source:'系统快捷键设置', result:'编辑器已在前台',
+   keys:['⌘ Tab','Alt Tab','Super Tab'], alt:['⌥ Tab','Ctrl Tab','Alt Tab']},
+  {label:'跳到定义', goal:'按住修饰键点击符号', source:'编辑器鼠标设置', result:'已定位到函数声明',
+   keys:['⌘ 左键','Ctrl 左键','Alt 左键'], alt:['⌥ 左键','Alt 左键','Ctrl 左键']},
+  {label:'常用页面', goal:'打开浏览器下载页', source:'浏览器菜单', result:'下载内容页已打开',
+   keys:['⌘ ⇧ J','Ctrl J','Ctrl Shift J'], alt:['⌘ ⌥ J','Alt J','Ctrl J']}
+]
+let task=0, timer, running=false
+const memory=new Map(), revisions=new Map()
+const scope=()=> $('device').selectedIndex+'-'+task
+const nav=document.querySelector('nav')
+cases.forEach(({label},i)=>{
+  const btn=document.createElement('button')
+  btn.textContent=label
+  btn.onclick=()=>{task=i;start()}
+  nav.append(btn)
+})
+function screen(state='idle'){
+  const appSwitch=task===1, done=state==='done'
+  const browser=task===3 || (appSwitch&&!done)
+  $('title').textContent=browser?'浏览器　 /　 '+(done?'下载内容':'新标签页'):
+    '编辑器　 /　 sample　 /　 '+(task===2&&done?'order.ts':'main.ts')
+  const editor='<pre><i>12</i>   <em>function</em> preview(id) {\n<i>13</i>     <em>return</em> <span id="symbol">resolveOrder</span>(id)\n<i>14</i>   }</pre>'
+  const page=$('page')
+  page.className=state
+  page.innerHTML=browser?'<h3>新标签页</h3><div class="field">搜索或输入地址</div>':editor
+  if(task===0&&done) page.innerHTML+='<div class="popup">在文件中查找<div class="field">输入搜索词</div>范围　整个项目</div>'
+  if(appSwitch&&state.startsWith('tab')) page.innerHTML+='<div class="apps"><span>浏览器</span><span class="'+(state==='tab1'?'active':'')+'">文件管理</span><span class="'+(state==='tab2'?'active':'')+'">编辑器</span></div>'
+  if(task===2&&done) page.innerHTML='<pre><i>26</i>   <em>function</em> <span id="symbol">resolveOrder</span>(id) {\n<i>27</i>     <em>return</em> orders.get(id)\n<i>28</i>   }</pre>'
+  if(task===3&&done) page.innerHTML='<h3>下载内容</h3><p>暂无下载记录</p>'
+}
+function start(auto=true){
+  clearTimeout(timer)
+  const c=cases[task], id=scope(), rev=revisions.get(id)||0
+  const old=memory.get(id), hit=old?.rev===rev, changed=old&&!hit
+  const keys=hit?old.keys:(rev%2?c.alt:c.keys)[$('device').selectedIndex]
+  const title=hit?'命中策略，复核当前焦点':changed?'旧键位已停用，重新识别':'读取'+c.source
+  const labels=[title,'派发组合手势','核对目标变化',hit?'更新成功记录':'保存已验证的绑定']
+  ;[...nav.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===task)))
+  $('goal').textContent=c.goal
+  $('source').textContent=(hit?'已学策略':c.source)+'　·　版本 '+(rev+1)
+  $('binding').textContent=keys.split(' > ').map(x=>x.replaceAll(' ',' + ')).join(' → ')
+  $('steps').innerHTML=labels.map(label=>'<li>'+label+'</li>').join('')
+  $('keys').replaceChildren()
+  screen()
+  function mark(n,msg){
+    ;[...$('steps').children].forEach((li,i)=>li.className=i<n?'done':i===n?'on':'')
+    $('receipt').textContent=msg
+  }
+  running=auto
+  $('play').textContent=auto?'停止演示':hit?'再次执行':'开始学习'
+  mark(auto?0:-1,auto?title:'已就绪，点击左下方按钮播放。')
+  if(!auto)return
+  const events=[]
+  const after=(ms,fn)=>events.push([ms,fn])
+  after(hit?450:1050,()=>mark(1,'按下快捷键'))
+  for(const chord of keys.split(' > ')){
+    const parts=chord.split(' ')
+    const caps=parts.map(name=>{
+      const cap=document.createElement('kbd')
+      cap.textContent=name
+      return cap
+    })
+    after(130,()=>$('keys').replaceChildren(...caps))
+    const last=caps.at(-1)
+    caps.slice(0,-1).forEach(cap=>after(150,()=>cap.classList.add('down')))
+    if(task===2)after(380,()=>{screen('hover');mark(1,'保持修饰键，定位符号')})
+    for(let n=1;n<=(task===1?2:1);n++){
+      after(task===2?440:180,()=>{
+        last.classList.add('down')
+        if(task===1)screen('tab'+n)
+        if(task===2)screen('clicked')
+      })
+      after(260,()=>{
+        last.classList.remove('down')
+        if(task===2)screen('done')
+      })
+      if(task===1)after(340,()=>mark(1,n===1?'保持修饰键，继续切换':'已选中编辑器，松开修饰键'))
+    }
+    caps.slice(0,-1).reverse().forEach(cap=>after(170,()=>cap.classList.remove('down')))
+    after(260,()=>{})
+  }
+  after(30,()=>{screen('done');mark(2,c.result)})
+  after(320,()=>$('keys').replaceChildren())
+  after(550,()=>{
+    const count=hit?old.count+1:1
+    memory.set(id,{rev,keys,count})
+    mark(4,c.result+' · 本版本成功 '+count+' 次')
+    running=false
+    $('play').textContent='再次执行'
+  })
+  function next(){
+    if(!events.length)return
+    const [ms,fn]=events.shift()
+    timer=setTimeout(()=>{fn();next()},ms*($('slow').checked?2:1))
+  }
+  next()
+}
+$('play').onclick=()=>start(!running)
+$('device').onchange=()=>start()
+$('change').onclick=()=>{revisions.set(scope(),(revisions.get(scope())||0)+1);start()}
+$('forget').onclick=()=>{memory.delete(scope());start(false);$('receipt').textContent='已忘记这台电脑上的此项策略。'}
+start(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+</script>
+</html>

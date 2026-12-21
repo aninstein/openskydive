@@ -72,11 +72,12 @@ export function sameAction(last,action){
   if(!last||last.kind!==action.kind||['scroll','wait'].includes(action.kind))return false
   if(last.owner!==action.owner || (last.page && action.page && last.page!==action.page))return false
   if(pointer.has(action.kind)){
+    if(String(last.modifiers||[])!==String(action.modifiers||[]))return false
     if(last.label&&action.label)return last.label===action.label &&
       (Math.hypot(action.x-last.x,action.y-last.y)<5 ||
         (last.unique && action.unique && last.role===action.role && ['AXButton','AXLink','AXHeading'].includes(action.role)))
     return Math.hypot(action.x-last.x,action.y-last.y)<5
   }
-  if(action.kind==='key')return last.key===action.key&&String(last.modifiers||[])===String(action.modifiers||[])
+  if(action.kind==='key')return last.key===action.key&&String(last.modifiers||[])===String(action.modifiers||[]) && last.repeats===action.repeats && JSON.stringify(last.then)===JSON.stringify(action.then)
   return last.text===action.text
 }

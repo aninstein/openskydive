@@ -35,6 +35,6 @@ The canopy defaults to DSH 协同. It submits your request to the selected conve
 
 The board groups desktop tasks by status. Open a card to inspect the timed steps and related retries. New tasks run in submission order with a limit of 24 steps or 15 minutes each. A missing confirmation or an interruption holds the queue for review.
 
-Hide sensitive content before starting. Standard desktop mode reads the main display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Use Pause to take control and Play to resume. Mouse and keyboard activity no longer pauses the agent. The red square stops the task. The pulsing red circle stops microphone input only. Completed operations are not rolled back.
+Hide sensitive content before starting. Standard desktop mode reads the target display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Use Pause to take control and Play to resume. Mouse and keyboard activity no longer pauses the agent. The red square stops the task. The pulsing red circle stops microphone input only. Completed operations are not rolled back.
 
 This independent project does not include OpenAI models or claim matching speed. See [notices](../NOTICE.md) and [license](../LICENSE).

@@ -110,6 +110,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         if lease >= 0 { close(lease); lease = -1 }
     }
     private var window: SCWindow?
+    private var layout=DisplayLayout.current()
     private var stream: SCStream?
     private let frames = WindowFrames()
     private let config = SCStreamConfiguration()
@@ -195,9 +196,15 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             $0.owningApplication?.processID == pid && $0.owningApplication?.bundleIdentifier == "com.google.Chrome"
                 && $0.windowLayer == 0 && $0.frame.width > 320 && $0.frame.height > 240
         }
+        layout=DisplayLayout.current()
         guard candidates.count == 1, let win = candidates.first, let name = win.title, !name.isEmpty,
-            CGDisplayBounds(CGMainDisplayID()).contains(win.frame)
-        else { throw Failure("Expected one unobstructed browser window on the main display") }
+            layout.owner(win.frame)?.rect.contains(win.frame)==true
+        else { throw Failure("Expected one unobstructed browser window on a single display") }
+        if let route=sharedPanel?.route,let tile=layout.owner(win.frame) {
+            guard route.current(),!route.explicit || route.id==tile.id else {throw Failure("窗口不在指定屏幕")}
+            try route.move(tile.id,reason:"unique-window")
+            sharedPanel?.activityLink?.screen=route.label
+        }
         window = win
         title = name
         try check(win)
@@ -242,7 +249,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
 
     private func check(_ win: SCWindow, at point: CGPoint? = nil) throws {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        guard session?["CGSSessionScreenIsLocked"] as? Bool != true,
+        guard sharedPanel?.route?.current() != false,layout==DisplayLayout.current(),session?["CGSSessionScreenIsLocked"] as? Bool != true,
             !cancelled, let pid = win.owningApplication?.processID,
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
             let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -415,7 +422,8 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             let img = try await SCScreenshotManager.captureImage(
                 contentFilter:SCContentFilter(desktopIndependentWindow:win),configuration:cfg)
             try check(win)
-            let display = Display(CGMainDisplayID())
+            guard let tile=layout.owner(win.frame) else {throw Failure("Display disconnected")}
+            let display = Display(tile.id)
             return ["labels":try display.recognize(img),"width":display.width,"height":display.height]
         }
 

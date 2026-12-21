@@ -192,7 +192,8 @@ private final class InkWatch: @unchecked Sendable {
         update()
         let p=Process(), commands=Pipe(), events=Pipe()
         p.executableURL=Bundle.main.executableURL
-        p.arguments=["--screen-ink"]
+        let screenID=companion?.route?.id ?? companion?.manualScreen?.0 ?? TaskActivityHost.position()?.0 ?? CGMainDisplayID()
+        p.arguments=["--screen-ink",String(screenID)]
         p.standardInput=commands
         p.standardOutput=events
         p.standardError=FileHandle.nullDevice
@@ -274,7 +275,12 @@ private final class BoardWeb: WKWebView {
     private var heartbeat=false
     private var lastPing=0.0
     private let toggle=NSButton()
-    private let screen=NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+    private let screen:NSScreen = {
+        guard let arg=CommandLine.arguments.dropFirst(2).first,let id=UInt32(arg),
+              let match=NSScreen.screens.first(where:{($0.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value==id})
+        else {exit(2)}
+        return match
+    }()
 
     private let camera=NSButton()
     private let result=NSButton()

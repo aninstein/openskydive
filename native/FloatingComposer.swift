@@ -2,6 +2,7 @@ import AppKit
 
 /// The artwork moves, the hit target stays fixed. An actual drag never sends a click.
 final class CanopyButton: NSButton {
+    var dropped: (() -> Void)?
     var contextMenu: (() -> NSMenu)?
     override func rightMouseDown(with event: NSEvent) {
         if let menu = contextMenu?() { NSMenu.popUpContextMenu(menu, with:event, for:self) }
@@ -21,7 +22,7 @@ final class CanopyButton: NSButton {
                                               y:max(area.minY,min(area.maxY-frame.height, frame.minY+dy))))
             }
             if next.type == .leftMouseUp {
-                if !dragged { performClick(nil) }
+                if dragged { dropped?() } else { performClick(nil) }
                 return
             }
         }
@@ -51,7 +52,7 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
     // The panel owns one microphone across dictation, live speech and teaching.
     // Reserve its hit area in the editor even before recording starts.
     var microphoneFrame: NSRect {
-        NSRect(x: wide ? send.frame.minX - 40 : bounds.width - 36,
+        NSRect(x: wide ? send.frame.minX - 40 : bounds.width - (bounds.height == 54 ? 82 : 36),
                y: (wide ? send.frame.midY : bounds.midY) - 17, width: 34, height: 34)
     }
     override var isFlipped: Bool { true }
@@ -121,7 +122,9 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
         frame = rect
         send.isHidden = !wide
         send.frame = NSRect(x:rect.width-38,y:rect.height-38,width:30,height:30)
-        var textArea = bounds.insetBy(dx:12,dy:9)
+        let pill = !wide && rect.height == 54
+        layer?.cornerRadius = pill ? 27 : 14
+        var textArea = bounds.insetBy(dx:pill ? 20 : 12,dy:pill ? 17 : 9)
         textArea.size.width = max(1, microphoneFrame.minX - textArea.minX - 6)
         scroll.frame = textArea
         hint.frame = textArea

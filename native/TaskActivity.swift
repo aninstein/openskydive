@@ -3,7 +3,7 @@ import AppKit
 // Workers report only a fixed phase and counters. Never send goals, pixels,
 // recognized labels, URLs or approval responses to the display channel.
 enum TaskPhase: String, Codable {
-    case input, open, mark, warmup, cleanup
+    case input, open, mark, warmup, cleanup, teaching
     case model, plan, browser, analyze, instructions, learn, locate, recognize, execute, track
     case click, drag, hold, scroll, review, listen, read, process, wait, pause, access, speak, prepare
     var label: String {
@@ -18,6 +18,7 @@ enum TaskPhase: String, Codable {
         case .browser: return "正在打开浏览器…"
         case .analyze: return "正在分析当前画面…"
         case .instructions: return "正在读取页面说明…"
+        case .teaching: return "AI 正在学习"
         case .learn: return "正在学习操作规则…"
         case .locate: return "正在定位操作区域…"
         case .recognize: return "正在识别目标…"
@@ -49,6 +50,7 @@ private struct TaskSignal: Codable {
     let count: Int
     let passive: Bool
     let avoid: Bool
+    let screen: String?
     let canPause: Bool
 }
 
@@ -69,12 +71,28 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
     private var jobs: [TaskSignal] = []
     private var monitors: [UUID:DispatchSourceProcess] = [:]
 
+    // A read-only request, separate from the activity messages. Only manual
+    // cross-display drops change the epoch. Automatic avoidance never does.
+    static func position() -> (UInt32,UInt64)? {
+        if let controls=owner?.controls {return controls.manualScreen}
+        guard let host=CFMessagePortCreateRemote(nil,activityName as CFString) else {return nil}
+        var result:Unmanaged<CFData>?
+        guard CFMessagePortSendRequest(host,1,Data() as CFData,0.08,0.16,CFRunLoopMode.defaultMode.rawValue,&result)==kCFMessagePortSuccess,
+              let bytes=result?.takeRetainedValue(),let s=String(data:bytes as Data,encoding:.utf8) else{return nil}
+        let pair=s.split(separator:"|")
+        guard pair.count==2,let id=UInt32(pair[0]),let serial=UInt64(pair[1]) else{return nil}
+        return (id,serial)
+    }
+
     func start(_ controls:Controls) {
         guard port == nil else {return}
         self.controls = controls
         Self.owner = self
-        port = CFMessagePortCreateLocal(nil,activityName as CFString,{ _,_,data,_ in
+        port = CFMessagePortCreateLocal(nil,activityName as CFString,{ _,op,data,_ in
             MainActor.assumeIsolated {
+                if op==1,let p=TaskActivityHost.owner?.controls?.manualScreen {
+                    return Unmanaged.passRetained(Data("\(p.0)|\(p.1)".utf8) as CFData)
+                }
                 guard let data, CFDataGetLength(data) <= 512,
                       let request = try? JSONDecoder().decode(TaskSignal.self,from:data as Data),
                       let host = TaskActivityHost.owner, let reply = host.receive(request)
@@ -111,12 +129,24 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             controls.moveAside(CGPoint(x:controls.panel.frame.midX,
                 y:CGDisplayBounds(CGMainDisplayID()).height-controls.panel.frame.midY))
         } else { render() }
-        return Data("\(getpid())|\(NSStringFromRect(controls.panel.frame))".utf8)
+        let center = event.phase == .teaching ? "|"+NSStringFromPoint(NSPoint(
+            x:controls.panel.frame.minX+controls.logo.frame.midX,y:controls.panel.frame.maxY-controls.logo.frame.midY)) : ""
+        return Data("\(getpid())|\(NSStringFromRect(controls.panel.frame))\(center)".utf8)
     }
 
+    private var coveredByTeacher=false
     private func render() {
+        if coveredByTeacher {
+            coveredByTeacher=false
+            if controls?.hidden==false {controls?.panel.orderFrontRegardless()}
+        }
         guard let current = jobs.last(where:{!$0.passive}) ?? jobs.last else {
             controls?.presentActivity(nil)
+            return
+        }
+        if current.phase == .teaching, let controls {
+            coveredByTeacher=controls.panel.isVisible
+            controls.panel.orderOut(nil)
             return
         }
         let title = current.entry == "mcp" ? "OpenSkydive MCP" :
@@ -131,7 +161,7 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             DistributedNotificationCenter.default().postNotificationName(pauseName(current.ticket),
                 object:nil,userInfo:nil,deliverImmediately:true)
         } : nil
-        controls?.presentActivity(current.phase,title:title,note:current.phase.label+count,stop:stop,pause:pause)
+        controls?.presentActivity(current.phase,title:title,note:(current.screen.map{$0+" · "} ?? "")+current.phase.label+count,stop:stop,pause:pause)
     }
 }
 
@@ -143,6 +173,8 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
     private var phase: TaskPhase
     private var count = 0
     private var bounds = NSRect.zero
+    private(set) var ballCenter:CGPoint?
+    var screen:String? { didSet { if screen != oldValue { _ = send() } } }
     private var monitor: DispatchSourceProcess?
 
     init?(_ initial:TaskPhase, entry:String?, passive:Bool = false) {
@@ -177,7 +209,7 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
 
     private func send(avoid:Bool = false) -> Int32? {
         let value = TaskSignal(pid:getpid(),ticket:ticket,entry:entry,phase:phase,count:count,
-                               passive:passive,avoid:avoid,canPause:onPause != nil)
+                               passive:passive,avoid:avoid,screen:screen,canPause:onPause != nil)
         guard let data = try? JSONEncoder().encode(value) else {return nil}
         var result: Unmanaged<CFData>?
         let status = CFMessagePortSendRequest(port,0,data as CFData,0.1,monitor == nil ? 1 : 0.06,
@@ -185,7 +217,8 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
         guard status == kCFMessagePortSuccess, let bytes = result?.takeRetainedValue(),
               let text = String(data:bytes as Data,encoding:.utf8) else {return nil}
         let fields = text.split(separator:"|")
-        guard fields.count == 2, let pid = Int32(fields[0]) else {return nil}
+        guard (2...3).contains(fields.count), let pid = Int32(fields[0]) else {return nil}
+        ballCenter = fields.count==3 ? NSPointFromString(String(fields[2])) : nil
         bounds = NSRectFromString(String(fields[1]))
         return pid
     }

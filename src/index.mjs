@@ -1,3 +1,6 @@
+import { commandFor } from './navigation-keys.mjs'
+import { displayIntent, displayRequest, transferRequest } from './displays.mjs'
+import { displayFields } from './displays.mjs'
 import { pluginDelivery } from './scheduler/host.mjs'
 import { taskHelp,taskFields,deferredIntent,decide } from './scheduler/policy.mjs'
 import { runRoutine } from './routines.mjs'
@@ -26,6 +29,7 @@ const parameters = {
   type: 'object', required: ['op'], additionalProperties: false,
   properties: {
     ...taskFields,
+    ...displayFields,
     op: { type: 'string', enum: ['task','status','assistant','assist','prepare','local','start','observe','act','flow','watch','stop'] },
     model: { type: 'string', enum: catalog.map(m => m.id), description:'Local model override for status, prepare or local. Defaults to the task page selection.' },
     goal: { type: 'string', description: 'User goal for local or start.' },
@@ -60,7 +64,9 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
   }
 
   async function execute(args, exec) {
-    const { op, goal = '', mode = 'guide', until } = args
+    const { op, mode = 'guide', until } = args
+    const {goal,scope}=displayIntent(['start','local'].includes(op) ? args.goal ?? '' : '',args)
+    if (op==='observe' && (args.lockDisplay!==undefined || args.dockOnly!==undefined)) throw Error('屏幕限制只能在启动时设置')
     const { agent, signal } = exec
     signal.throwIfAborted()
     const model = args.model === undefined ? selectedModel() : checkModel(args.model)
@@ -93,8 +99,11 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     if (args.rounds !== undefined && (!Number.isInteger(args.rounds) || args.rounds < 1 || args.rounds > 12)) throw new Error('步数应为 1–12')
     if (op === 'watch' && !until?.trim()) throw new Error('请指定等待文字')
     if ((starting || op === 'prepare') && session) throw new Error('请先结束已有会话')
+    const transfer=op==='local' && transferRequest({goal,mode,until,...scope})
     const plan=op==='local' && direct({goal,mode,until})
-    if (op === 'local' && !plan && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
+    if (scope.dockOnly && !['application','wechat'].includes(plan?.routine)) throw Error('请指定一个可识别的应用进行程序坞点击')
+    const shortcutsOnly=op==='local' && mode==='control' && commandFor(goal) && !ready(model)
+    if (op === 'local' && !transfer && !plan && !shortcutsOnly && !ready(model)) throw new Error('请先用 prepare 准备所选本地模型')
     const preference = ctx.get('cuaInputPreference')
     if (mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
     busy = true
@@ -110,12 +119,20 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
       const current = session
       if (!current) throw new Error('会话未开始或用户已停止，请勿自行重启')
       const combined = AbortSignal.any([signal, current.abort.signal])
-      const send = (request, requestSignal = combined) => {
+      const send = async (request, requestSignal = combined) => {
         if (current.mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
-        return current.bridge.send(request, requestSignal)
+        const outgoing=displayRequest(request,request.op==='observe' && op!=='observe' ? {}:scope)
+        const response=await current.bridge.send(outgoing,requestSignal)
+        if(op==='local' && response.displayID) {
+          const {displayID,windowID,inputDisplay,displayReason,layoutVersion,stale}=response
+          exec.onDisplay?.({displayID,windowID,inputDisplay,displayReason,layoutVersion,stale})
+        }
+        return response
       }
       if (op === 'local') {
         const bounded = AbortSignal.any([combined, AbortSignal.timeout(600000)])
+        if (transfer) return await send(transfer,bounded)
+        if (scope.dockOnly && plan) return await runRoutine(plan,send,bounded)
         if (plan) return await runRoutine(plan,send,bounded)
         const video = { observations:0, streamObservations:0, historyFrames:0 }
         const localSend = async request => {
@@ -127,6 +144,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
           }
           return state
         }
+        if(shortcutsOnly)return await runLocal(null,localSend,{model,goal,mode,until,shortcutsOnly:true},bounded)
         await current.bridge.preload?.(bounded)
         const result=await withModel(bounded,api=>runLocal(api,localSend,{
           model,goal,mode,until,video:exec.video,turn:()=>current.bridge.turn?.signal,

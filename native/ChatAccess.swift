@@ -35,8 +35,12 @@ enum ChatAccess: String {
         guard let app=workspace.frontmostApplication,app.bundleIdentifier==bundle,
               !secureInput(app.processIdentifier),let win=focusedWindow(app.processIdentifier) else {return failed}
         let pid=app.processIdentifier
+        guard let region=elementRect(win),let screen=DisplayLayout.current().owner(region),
+              panel.route?.current() != false else {return failed}
+        try panel.route?.move(screen.id,reason:"unique-window")
+        panel.activityLink?.screen=panel.route?.label
         if self == .view {
-            let labels=controls(win,Display(CGMainDisplayID())).filter{$0["role"] as? String == "AXStaticText"}
+            let labels=controls(win,Display(screen.id)).filter{$0["role"] as? String == "AXStaticText"}
                 .compactMap{$0["text"] as? String}.prefix(32)
             guard !labels.isEmpty,app.isActive else {return failed}
             return ["status":"chat-view","text":String(labels.joined(separator:"\n").prefix(1800))]
@@ -45,6 +49,7 @@ enum ChatAccess: String {
         var writable:DarwinBoolean=false
         guard Self.validDraft(text),let field=axElement(root,kAXFocusedUIElementAttribute),
               attribute(field,kAXRoleAttribute) as? String=="AXTextArea",
+              elementRect(field).map(screen.rect.contains)==true,
               let owner=axElement(field,kAXWindowAttribute),CFEqual(owner,win),
               AXUIElementIsAttributeSettable(field,kAXValueAttribute as CFString,&writable) == .success,
               writable.boolValue,attribute(field,kAXValueAttribute) as? String=="",

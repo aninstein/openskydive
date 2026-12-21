@@ -4,7 +4,7 @@ import { outcomes } from './intent.mjs'
 // Persist a small vocabulary of phases, verified actions and counts only.
 // Never store the planner's prompt, input text, screen labels or an image.
 const phases = {
-  game:'核对游戏成绩',workflow:'任务规划',listen:'实时协作',utterance:'语音指令',connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
+  display:'操作屏幕',game:'核对游戏成绩',workflow:'任务规划',listen:'实时协作',utterance:'语音指令',connect:'检查环境',host:'核对结果',provision:'创建沙箱',released:'回收沙箱',
   queued:'进入队列', start:'启动执行器', observe:'观察屏幕', plan:'规划下一步',
   repair:'重新定位', act:'执行动作', verify:'检查结果', cancel:'请求停止',
   done:'已完成', review:'待核对', cancelled:'已取消', interrupted:'已中断'
@@ -26,6 +26,10 @@ export function record(job,phase,info={}) {
   const at=Math.max(Date.now(),prev?.at??job.created)
   if(prev && prev.end==null)prev.end=at
   let detail=notes[phase]??''
+  if(phase==='display'){
+    const reason=({transfer:'跨屏填写',floating:'悬浮窗',primary:'主屏',requested:'指定屏幕',locked:'锁定屏幕',drag:'手动换屏',dock:'程序坞点击','app-search':'应用搜索','unique-window':'唯一匹配窗口','opened-window':'启动后窗口'})[info.displayReason]??'当前屏'
+    detail=reason+(info.sourceDisplay?' · 来源 ID '+count(info.sourceDisplay):'')+(info.displayID?' · 观察 ID '+count(info.displayID):'')+(info.inputDisplay?' · 输入 ID '+count(info.inputDisplay):'')+(info.windowID?' · 窗口 '+count(info.windowID):'')
+  }
   if(phase==='game')detail=Number.isInteger(info.score)?'最高 '+count(info.score)+' 分 · 目标 '+count(info.target)+' 分':'未核实本局分数'
   if(phase==='workflow')detail='第 '+count(info.step)+' / '+count(info.total)+' 步 · '+({quick:'快捷操作',game:'实时控制',vision:'视觉操作',read:'读取画面',guide:'指引',search:'网页搜索'}[info.controller]??'核对目标')
   if(phase==='listen')detail=info.recording?'已载入本机语音 · 麦克风关闭':'本机收音中，可随时打断'

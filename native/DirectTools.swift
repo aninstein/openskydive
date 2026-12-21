@@ -8,6 +8,10 @@ import Carbon.HIToolbox
     guard let target=URL(string:value), ["https","http"].contains(target.scheme),
           target.host?.isEmpty == false, target.user == nil, target.password == nil,
           value.utf8.count<=8192 else { return failed }
+    // Opening a URL through the system cannot guarantee a particular window.
+    if let route=panel.route,route.layout.tiles.count>1 && (route.locked || route.explicit) {
+        return ["status":"display-restricted","completed":0]
+    }
     let space=NSWorkspace.shared
     let known=["chrome":"com.google.Chrome","safari":"com.apple.Safari",
                "firefox":"org.mozilla.firefox","edge":"com.microsoft.edgemac"]
@@ -78,7 +82,7 @@ struct SimpleArithmetic {
         "-":kVK_ANSI_KeypadMinus,"=":kVK_ANSI_KeypadEnter,"C":kVK_Escape]
     for key in "C"+text+"=" {
         try await panel.check()
-        guard app.isActive, !app.isTerminated, let current=focusedWindow(pid), CFEqual(win,current),
+        guard panel.route?.current() != false,app.isActive, !app.isTerminated, let current=focusedWindow(pid), CFEqual(win,current),
               !secureInput(pid), let code=codes[key] else { return fallback }
         for down in [true,false] {
             let event=CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:down)
@@ -92,7 +96,8 @@ struct SimpleArithmetic {
     try await panel.check()
     guard app.isActive else {return fallback}
     guard let current=focusedWindow(pid), CFEqual(win,current) else { return fallback }
-    let visible=observedControls(win,Display(CGMainDisplayID()))
+    guard let r=elementRect(win),let tile=DisplayLayout.current().owner(r) else {return fallback}
+    let visible=observedControls(win,Display(tile.id))
     for control in visible where ["AXStaticText","AXTextField"].contains(control.snapshot.role) {
         // Calculator labels the display as an edit field. Only its AXValue is numeric.
         if let label=attribute(control.node,kAXValueAttribute) as? String,

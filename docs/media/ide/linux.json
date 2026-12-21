@@ -1,0 +1,206 @@
+[
+  {
+    "status": "matched",
+    "route": "ide-workbench",
+    "verified": 5,
+    "persisted": true,
+    "version": 1,
+    "reads": 2,
+    "keys": [
+      "palette",
+      "Control+Shift+f",
+      "F12",
+      "Control+Alt+-"
+    ],
+    "receipts": [
+      {
+        "action": "switchWindow",
+        "focused": true
+      },
+      {
+        "action": "project",
+        "results": 5,
+        "files": 3
+      },
+      {
+        "action": "openResult",
+        "file": "entry.ts",
+        "line": 2,
+        "column": 16,
+        "selected": 5
+      },
+      {
+        "action": "definition",
+        "file": "lib.ts",
+        "line": 1,
+        "column": 17,
+        "selected": 0
+      },
+      {
+        "action": "back",
+        "file": "entry.ts",
+        "line": 2,
+        "column": 16,
+        "selected": 5
+      }
+    ],
+    "ms": 4611,
+    "system": "linux",
+    "edition": "1.151.1",
+    "layoutDetected": true,
+    "sourceUnchanged": true
+  },
+  {
+    "status": "matched",
+    "route": "ide-memory",
+    "verified": 5,
+    "persisted": true,
+    "version": 1,
+    "reads": 1,
+    "keys": [
+      "palette",
+      "Control+Shift+f",
+      "F12",
+      "Control+Alt+-"
+    ],
+    "receipts": [
+      {
+        "action": "switchWindow",
+        "focused": true
+      },
+      {
+        "action": "project",
+        "results": 5,
+        "files": 3
+      },
+      {
+        "action": "openResult",
+        "file": "entry.ts",
+        "line": 4,
+        "column": 19,
+        "selected": 8
+      },
+      {
+        "action": "definition",
+        "file": "lib.ts",
+        "line": 3,
+        "column": 17,
+        "selected": 0
+      },
+      {
+        "action": "back",
+        "file": "entry.ts",
+        "line": 4,
+        "column": 19,
+        "selected": 8
+      }
+    ],
+    "ms": 3512,
+    "system": "linux",
+    "edition": "1.151.1",
+    "layoutDetected": true,
+    "sourceUnchanged": true
+  },
+  {
+    "status": "matched",
+    "route": "ide-workbench",
+    "verified": 5,
+    "persisted": true,
+    "version": 2,
+    "reads": 3,
+    "keys": [
+      "Control+Shift+9",
+      "Control+Shift+8",
+      "Control+k Control+7",
+      "Control+Shift+6"
+    ],
+    "receipts": [
+      {
+        "action": "switchWindow",
+        "focused": true
+      },
+      {
+        "action": "project",
+        "results": 5,
+        "files": 3
+      },
+      {
+        "action": "openResult",
+        "file": "entry.ts",
+        "line": 2,
+        "column": 16,
+        "selected": 5
+      },
+      {
+        "action": "definition",
+        "file": "lib.ts",
+        "line": 1,
+        "column": 17,
+        "selected": 0
+      },
+      {
+        "action": "back",
+        "file": "entry.ts",
+        "line": 2,
+        "column": 16,
+        "selected": 5
+      }
+    ],
+    "ms": 5032,
+    "system": "linux",
+    "edition": "1.151.1",
+    "layoutDetected": true,
+    "sourceUnchanged": true
+  },
+  {
+    "status": "matched",
+    "route": "ide-memory",
+    "verified": 5,
+    "persisted": true,
+    "version": 2,
+    "reads": 0,
+    "keys": [
+      "Control+Shift+9",
+      "Control+Shift+8",
+      "Control+k Control+7",
+      "Control+Shift+6"
+    ],
+    "receipts": [
+      {
+        "action": "switchWindow",
+        "focused": true
+      },
+      {
+        "action": "project",
+        "results": 5,
+        "files": 3
+      },
+      {
+        "action": "openResult",
+        "file": "entry.ts",
+        "line": 4,
+        "column": 19,
+        "selected": 8
+      },
+      {
+        "action": "definition",
+        "file": "lib.ts",
+        "line": 3,
+        "column": 17,
+        "selected": 0
+      },
+      {
+        "action": "back",
+        "file": "entry.ts",
+        "line": 4,
+        "column": 19,
+        "selected": 8
+      }
+    ],
+    "ms": 3145,
+    "system": "linux",
+    "edition": "1.151.1",
+    "layoutDetected": true,
+    "sourceUnchanged": true
+  }
+]

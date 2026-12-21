@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../brand/light.svg">
+<title>OpenSkydive · 悬浮窗交互预览</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#162c44;--glass:#fcfdffcb;--rim:#ffffffde;--ink:#172839;--muted:#556574;--blue:#2463ed;--hover:#58769b1a;--sky:#9ac5ed;--haze:#ffe9d3;--ridge:#245580;--deep:#153c60}
+body{margin:0;overflow:hidden;user-select:none;background:var(--sky)}
+body.night{color:#fbfcff;--glass:#212c3add;--ink:#f8fbff;--rim:#ffffff3b;--muted:#c0cddd;--blue:#518eff;--hover:#ffffff26;--sky:#101f44;--haze:#9487b5;--ridge:#172f5d;--deep:#081329}
+button,textarea{font:inherit;color:inherit;border:0;background:none;padding:0}
+button{cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:12px;white-space:nowrap}
+button:where(:not(#ball)):hover{background:var(--hover)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+[hidden]{display:none!important}
+#land{position:fixed;inset:0;width:100%;height:100%;background:linear-gradient(var(--sky),color-mix(in srgb,var(--sky),white 38%) 33%,var(--haze) 61%,var(--ridge));pointer-events:none}
+.night #land{background:linear-gradient(var(--sky),#364778 36%,var(--haze) 60%,var(--ridge))}
+header,footer{position:fixed;display:flex;align-items:center;z-index:2}
+header{top:24px;left:3%;right:3%;justify-content:space-between}
+.brand,.tools,nav{display:flex;align-items:center}
+.brand{gap:10px;font-size:17px;font-weight:650;letter-spacing:-.4px}
+.brand img{width:31px}
+.brand small{font-size:13px;font-weight:500;letter-spacing:.5px;padding-left:13px;border-left:1px solid #71859a75;opacity:.8}
+.tools,nav{padding:4px;border-radius:24px;background:#ffffff42;box-shadow:0 1px 1px #fff6 inset,0 3px 14px #102e4d0a;backdrop-filter:blur(22px)}
+.tools button{height:34px;min-width:37px;padding:0 10px;font-size:13px;border-radius:22px;font-weight:500}
+.tools button:last-child{padding:0}
+.tools svg{width:16px}
+.tools button[aria-pressed=true]{background:var(--glass);color:var(--ink)}
+footer{bottom:5.5%;left:0;width:100%;flex-direction:column;color:white;gap:19px;pointer-events:none}
+#hint{font-size:13px;text-shadow:0 1px 5px #0d2a49b3;letter-spacing:.4px;text-align:center;padding:0 12px}
+nav{pointer-events:auto;background:#122c4866;border:1px solid #ffffff2b;box-shadow:0 4px 18px #06243a24;gap:3px}
+nav button{font-size:14px;height:36px;padding:0 20px;border-radius:20px}
+nav button:hover{background:#ffffff1c}
+nav button[aria-pressed=true]{color:#122a43;background:#fffffff2;box-shadow:0 2px 6px #17354e30;font-weight:550}
+#stage{position:fixed;inset:82px 0 130px}
+.glass{background:var(--glass);color:var(--ink);box-shadow:inset 0 0 0 1px var(--rim),0 1px 3px #17345420,0 9px 25px -6px #16304e40,0 20px 55px -15px #233b5624;backdrop-filter:blur(26px) saturate(145%);-webkit-backdrop-filter:blur(26px) saturate(145%)}
+#ball,#bar,#menu{position:absolute}
+#ball{width:54px;height:54px;border-radius:50%;touch-action:none;z-index:1;cursor:grab}
+#ball:active{cursor:grabbing}
+#ball img{width:34px;height:34px;pointer-events:none}
+#ball:hover{box-shadow:inset 0 0 0 1px var(--rim),0 5px 24px #1a529450}
+#ball.busy img{animation:float 1.5s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-3px) rotate(5deg)}}
+#bar{border-radius:21px;display:flex;align-items:center;height:54px;padding:0 9px 0 18px}
+#bar button{width:34px;height:34px;flex-shrink:0}
+#bar button+button{margin-left:2px}
+#draft{outline:0;resize:none;flex:1;min-width:0;height:22px;margin-right:6px;line-height:22px;font-size:15px;user-select:text;white-space:pre;overflow:hidden;caret-color:var(--blue)}
+#draft::placeholder{color:var(--muted);opacity:.88}
+#mic[aria-pressed=true]{color:#e73744;background:#f44e5520;border-radius:50%}
+#fold{color:var(--muted)}
+#fold svg{width:17px}
+#bar.large{height:128px;align-items:flex-end;padding-bottom:9px;justify-content:flex-end}
+.large #draft{position:absolute;left:18px;top:14px;width:calc(100% - 36px);height:64px;white-space:pre-wrap;overflow:auto}
+#send{border-radius:50%;background:var(--blue);color:white}
+#status{flex:1;min-width:0}
+#status b,#status span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status b{font-weight:600;font-size:14px}
+#status span{font-size:12px;color:var(--muted);margin-top:2px}
+#stop{color:#ec4049}
+#stage.learning{--accent:#6140c2;--tint:#7455e6}
+.night #stage.learning{--accent:#d1bdff;--tint:#c1a5ff}
+#stage.running{--accent:#076541;--tint:#00ae61}
+.night #stage.running{--accent:#99f5c3;--tint:#53e79c}
+#stage.learning{--ring:#8059fa,#afa1ff55 28%,#75dbff,#a287ff66 76%,#8059fa}
+#stage.running{--ring:#009e61,#59ea9866 27%,#39ebb7,#15c75c 62%,#97f77788 81%,#009e61}
+#stage:is(.learning,.running) #ball::before{content:"";position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(from 12deg,var(--ring));mask:radial-gradient(closest-side,transparent 91%,black 94%);animation:orbit 3.8s linear infinite;pointer-events:none}
+@keyframes orbit{to{transform:rotate(1turn)}}
+#stage:is(.learning,.running) #bar{outline:1px solid color-mix(in srgb,var(--tint),transparent 56%);background:color-mix(in srgb,var(--glass) 92%,var(--tint))}
+#stage.learning #status{order:-1}
+#stage:is(.learning,.running) #status b{color:var(--accent)}
+#stage.learning #status b{display:flex;gap:8px;align-items:center}
+#stage.learning #mic[aria-pressed=false]{color:var(--accent);background:color-mix(in srgb,var(--tint) 11%,transparent);border-radius:50%}
+#stage.learning #mic:disabled{opacity:.4;cursor:default}
+#signal{height:15px;display:flex;gap:2px;align-items:center}
+#signal i{width:2.5px;height:13px;border-radius:2px;background:currentColor;animation:wave .87s ease-in-out infinite alternate}
+#signal i:nth-child(1),#signal i:nth-child(5){height:7px;animation-delay:-.45s}
+#signal i:nth-child(2){animation-delay:-.7s}
+#signal i:nth-child(3){height:10px;animation-delay:-.23s}
+#signal i:nth-child(4){animation-delay:-.15s}
+#stage.slow:is(.learning,.running) #ball::before{animation-duration:7.6s}
+#stage.slow #ball.busy img{animation-duration:3s}
+#stage.slow #signal i{animation-duration:1.74s}
+#stage.listening #signal{color:#ed4353}
+#stage.paused #ball::before{animation-play-state:paused;opacity:.4}
+#stage.paused #signal{display:none}
+@keyframes wave{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+.lesson-tap{position:absolute;width:36px;height:36px;border-radius:50%;border:2px solid var(--accent);background:#a58efb44;transform:translate(-50%,-50%);pointer-events:none}
+@media(prefers-reduced-motion:reduce){#stage:is(.learning,.running) #ball::before,#signal i{animation:none}}
+#menu{z-index:4;width:206px;padding:5px;border-radius:14px;max-height:100%;overflow:auto}
+#menu button{height:30px;width:100%;justify-content:flex-start;font-size:13px;border-radius:8px;gap:10px;padding:0 9px}
+#menu svg{width:16px;height:16px}
+#menu button:hover,#menu button:focus-visible{background:var(--blue);color:white;outline:0}
+#menu hr{border:0;border-top:1px solid #8898a944;margin:4px 9px}
+#menu i{margin-left:auto;font-style:normal}
+#toast{position:fixed;top:85px;left:50%;transform:translateX(-50%);padding:9px 15px;border-radius:17px;z-index:5;font-size:13px}
+@media(max-width:600px){
+  header{top:15px}.brand{font-size:15px;gap:5px}.brand small{display:none}.tools button{padding:0 7px}
+  nav button{padding:0 clamp(4px,2vw,12px);font-size:13px}#hint{font-size:12px}footer{bottom:26px}
+  #stage{inset:68px 0 116px}#draft{font-size:14px}
+}
+@media(max-height:520px){#stage{inset:62px 0 65px}footer{bottom:8px}header{top:8px}#hint{display:none}}
+@media(prefers-reduced-motion:reduce){#ball.busy img{animation:none}}
+</style>
+<canvas id="land" aria-hidden="true"></canvas>
+<header>
+ <div class="brand"><img src="../brand/light.svg" alt="">OpenSkydive <small>悬浮窗交互预览</small></div>
+ <div class="tools">
+  <button id="replay" title="重新播放展开动画"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>重播</button>
+  <button id="slow" aria-pressed="false" title="切换半速播放">0.5×</button>
+  <button id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/></svg></button>
+ </div>
+</header>
+<main id="stage" aria-label="悬浮窗演示区域">
+ <button id="ball" class="glass" aria-haspopup="menu" aria-label="展开输入条，右键打开菜单"><img src="../brand/light.svg" draggable="false" alt=""></button>
+ <div id="bar" class="glass" hidden>
+  <textarea id="draft" aria-label="输入指令" rows="1" placeholder="说说要做什么…" spellcheck="false"></textarea>
+  <button id="mic" aria-label="模拟语音输入" aria-pressed="false" title="模拟语音输入，不录音"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg></button>
+  <button id="fold" aria-label="展开编辑" title="展开编辑"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/></svg></button>
+  <button id="send" aria-label="模拟发送" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+  <div id="status" aria-live="polite" hidden><b><em id="signal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em><strong id="phase">OpenSkydive Desktop</strong></b><span>正在分析当前画面…</span></div>
+  <button id="stop" aria-label="停止任务演示" title="停止任务演示" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+ </div>
+ <div id="menu" class="glass" role="menu" aria-label="悬浮球菜单" hidden></div>
+</main>
+<div id="toast" class="glass" role="status" hidden></div>
+<footer>
+ <div id="hint" aria-live="polite"></div>
+ <nav aria-label="预览状态">
+  <button data-mode="ball">悬浮球</button><button data-mode="input">输入条</button>
+  <button data-mode="task">任务中</button><button data-mode="learn">学习中</button><button data-mode="menu">右键菜单</button>
+ </nav>
+</footer>
+<script>
+const $=id=>document.getElementById(id)
+const stage=$('stage'),ball=$('ball'),bar=$('bar'),draft=$('draft'),menu=$('menu')
+const clamp=(x,min,max)=>Math.max(min,Math.min(max,x))
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+// An offline desktop wallpaper. Each ridge uses the same seed across theme changes.
+function landscape(){
+ const c=$('land'),g=c.getContext('2d'),d=Math.min(devicePixelRatio,2),w=innerWidth,h=innerHeight
+ c.width=w*d;c.height=h*d;g.scale(d,d)
+ const css=getComputedStyle(document.body),color=n=>css.getPropertyValue('--'+n).trim()
+ const light=g.createRadialGradient(w*.73,h*.46,0,w*.73,h*.46,w*.48)
+ light.addColorStop(0,'#fff6de99');light.addColorStop(1,'#ffeac600')
+ g.fillStyle=light;g.fillRect(0,0,w,h)
+ let seed=2701
+ const rand=()=>((seed=seed*16807%2147483647)/2147483647)
+ function ridge(points,amount,alpha,ink){
+   let a=points
+   for(let i=0;i<9;i++){
+     const b=[a[0]]
+     for(let k=1;k<a.length;k++) b.push((a[k-1]+a[k])/2+(rand()-.5)*amount,a[k])
+     a=b;amount*=.56
+   }
+   g.beginPath();g.moveTo(0,h)
+   a.forEach((y,i)=>g.lineTo(i*w/(a.length-1),y*h))
+   g.lineTo(w,h);g.closePath()
+   const fill=g.createLinearGradient(0,h*Math.min(...a),0,h*.94)
+   fill.addColorStop(0,ink);fill.addColorStop(1,color('deep'))
+   g.globalAlpha=alpha;g.fillStyle=fill;g.fill()
+ }
+ ridge([.38,.47,.48,.55,.57,.51,.46,.52,.42],.065,.17,color('ridge'))
+ ridge([.47,.48,.54,.62,.6,.57,.54,.48,.45],.046,.25,color('ridge'))
+ ridge([.43,.51,.6,.62,.68,.62,.59,.58,.53],.042,.35,color('ridge'))
+ ridge([.62,.64,.67,.74,.69,.64,.6,.54,.50],.03,.5,color('ridge'))
+ ridge([.54,.61,.67,.72,.76,.79,.77,.74,.70],.026,.68,color('ridge'))
+ ridge([.8,.84,.85,.82,.78,.75,.71,.65,.59],.021,.8,color('deep'))
+ ridge([.69,.74,.79,.84,.88,.9,.86,.81,.78],.018,.94,color('deep'))
+ g.globalAlpha=1
+}
+let mode='ball',wide=false,paused=false,recording=false,slow=false,drag=null,toastTimer,anchor=null
+let lessons=0,verifying=false
+const active=()=>mode==='task'||mode==='learn'
+const place=(el,x,y)=>{el.style.left=x+'px';el.style.top=y+'px'}
+const D=54,gap=8,margin=12
+function layout(){
+ const w=stage.clientWidth,h=stage.clientHeight
+ const full=Math.min(382,w-D-gap-2*margin),len=mode==='task'?Math.min(276,full):full
+ const span=D+gap+full, height=wide?128:D
+ const origin=anchor||{x:(w-D)/2,y:h*.49-D/2}
+ const right=origin.right??(origin.x+D/2>=w/2)
+ // Roll toward the free side, then reveal the bar into the vacated space.
+ const left=clamp(origin.left??(origin.x-(full+gap)/2),margin,w-span-margin)
+ const x=mode==='ball'?origin.x:right?left:left+full+gap
+ const y=clamp(origin.y,0,h-height)
+ place(ball,x,y)
+ place(bar,right?left+D+gap:x-gap-len,y)
+ bar.style.width=len+'px'
+ bar.style.transformOrigin=right?'left center':'right center'
+ return {x,y,dir:right?-1:1}
+}
+function hint(){
+ const state=menu.hidden?mode:'menu'
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===state))
+ $('hint').textContent={
+  ball:'单击展开输入条　·　拖动调整位置　·　右键打开菜单',
+  input:recording?'正在模拟听写，点红色麦克风结束。不会使用真实麦克风。':'点球收起　·　右键打开菜单　·　按回车模拟执行',
+  task:paused?'演示已暂停　·　点球继续，点红色方块停止':'点球暂停　·　点红色方块停止　·　仅演示任务状态',
+  learn:paused?'学习已暂停，点球继续':recording?'正在模拟语音教学，点红色麦克风结束，不会录音':'点空白处模拟示范　·　点麦克风模拟语音教学　·　点球暂停',
+  menu:'右键点击悬浮球打开菜单　·　按 Esc 关闭'
+ }[state]
+}
+function cancelMotion(){
+ for(const el of [ball,bar]) el.getAnimations().forEach(a=>{if(!a.animationName)a.cancel()})
+}
+function render(){
+ $('mic').setAttribute('aria-pressed',recording)
+ draft.placeholder=recording?'正在听…':'说说要做什么…'
+ const task=mode==='task',learn=mode==='learn'
+ stage.classList.toggle('learning',learn)
+ stage.classList.toggle('running',task)
+ stage.classList.toggle('listening',learn&&recording)
+ stage.classList.toggle('paused',paused)
+ ball.classList.toggle('busy',task&&!paused)
+ ball.ariaLabel=(active()?(paused?'继续任务':'暂停任务'):mode==='ball'?'展开输入条':'收起输入条')+'，右键打开菜单'
+ bar.hidden=mode==='ball'
+ bar.classList.toggle('large',wide)
+ $('draft').hidden=$('fold').hidden=active()
+ $('mic').hidden=task
+ $('mic').disabled=learn&&paused
+ $('mic').title=$('mic').ariaLabel=learn?(recording?'结束模拟语音教学':'模拟语音教学'):'模拟语音输入，不录音'
+ $('send').hidden=!wide
+ $('fold').title=$('fold').ariaLabel=wide?'收起编辑':'展开编辑'
+ $('fold').querySelector('path').setAttribute('d',wide?'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7':'M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7')
+ $('stop').hidden=$('status').hidden=!active()
+ $('signal').hidden=!learn
+ $('phase').textContent=learn?(paused?'学习已暂停':recording?'正在听你的示范':'AI 正在学习'):'OpenSkydive Desktop'
+ const topic=recording?'说说下一步应该怎么做':lessons?'已收到 '+lessons+' 条教学，正在重新规划…':'正在识别页面上的操作规则…'
+ $('status').querySelector('span').textContent=paused?'点击悬浮球继续':learn?topic:verifying?'正在核对操作目标…':'正在分析当前画面…'
+ hint()
+ return layout()
+}
+function show(next,focus=false){
+ hideMenu()
+ const from=ball.getBoundingClientRect(),old=mode
+ cancelMotion()
+ mode=next;wide=recording=paused=false
+ verifying=old==='learn'&&next==='task'
+ lessons=0
+ const end=render(),to=ball.getBoundingClientRect()
+ if(next==='input'&&focus)draft.focus({preventScroll:true})
+ if(reduced.matches||old===next)return
+ const rate=slow?2:1
+ const motion=(el,frames,duration,delay=0)=>el.animate(frames,{duration:duration*rate,delay:delay*rate,easing:'cubic-bezier(.32,.02,.18,1)',fill:'backwards'})
+ const dx=from.x-to.x,dy=from.y-to.y
+ if(old==='ball'&&next==='input'){
+   motion(ball,[{transform:'translate('+dx+'px,'+dy+'px) rotate('+(-end.dir*360)+'deg)'},{transform:'translate(0,0) rotate(0deg)'}],360)
+   motion(bar,[{opacity:0,transform:'scale(.16,.8)'},{opacity:1,transform:'scale(1.025,1.01)',offset:.78},{opacity:1,transform:'scale(1)'}],210,360)
+ }else if(next==='ball'){
+   motion(ball,[{transform:'translate('+dx+'px,'+dy+'px) rotate('+(Math.sign(dx)*360)+'deg)'},{transform:'translate(0,0) rotate(0deg)'}],320)
+ }else{
+   motion(ball,[{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],180)
+   motion(bar,[{opacity:.2,transform:'scaleX(.9)'},{opacity:1,transform:'scaleX(1)'}],180)
+ }
+}
+function toggle(){
+ if(active()){paused=!paused;recording=false;render()}
+ else show(mode==='ball'?'input':'ball',true)
+}
+function notify(text){
+ clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false
+ toastTimer=setTimeout(()=>$('toast').hidden=true,1800)
+}
+function hideMenu(){menu.hidden=true;ball.setAttribute('aria-expanded','false');hint()}
+const icons={
+ route:'M5 5h4c5 0 1 14 6 14h5m-3-3 3 3-3 3M5 19h3m6-14h6l-3-3m3 3-3 3',
+ pen:'M4 16 16 4l4 4-12 12H4zM14 6l4 4',
+ adjust:'M3 7h5m4 0h9M3 17h9m4 0h5M8 4v6h4V4zM12 14v6h4v-6z',
+ circle:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+ screen:'M3 5h18v12H3zM8 21h8m-4-4v4',
+ main:'M3 5h18v14H3zM3 9h18m-12 0v10',
+ close:'m6 6 12 12M18 6 6 18',back:'m14 6-6 6 6 6'
+}
+function openMenu(sub=''){
+ cancelMotion();menu.replaceChildren();menu.hidden=false
+ ball.setAttribute('aria-expanded','true')
+ const rows=sub?[[sub,'back',()=>openMenu()],null,...(sub==='调节'?['识别速率','操作速度','语音结束自动发送']:['直接执行','个人助理']).map(v=>[v])]:[
+  ['新指令交给','route',()=>openMenu('新指令交给'),true],['打开屏幕画板','pen'],['调节','adjust',()=>openMenu('调节'),true],null,
+  [mode==='ball'?'打开输入栏':active()?(paused?'继续任务':'暂停任务'):'收为悬浮球','circle',toggle],
+  ['实时协作 · 持续看屏','screen'],['打开主窗口','main'],null,['关闭悬浮窗','close']]
+ for(const row of rows){
+   if(!row){menu.append(document.createElement('hr'));continue}
+   const [text,icon,action,more]=row,b=document.createElement('button')
+   b.setAttribute('role','menuitem')
+   if(icon)b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icons[icon]+'"/></svg>'
+   b.append(text)
+   if(more)b.insertAdjacentHTML('beforeend','<i>›</i>')
+   b.onclick=()=>{hideMenu();if(action)action();else notify('仅预览菜单入口 · '+text)}
+   menu.append(b)
+ }
+ const x=ball.offsetLeft,y=ball.offsetTop,m=menu.offsetWidth
+ const below=y+D+8,above=y-menu.offsetHeight-8
+ const onSide=below+menu.offsetHeight>stage.clientHeight&&above<0
+ const mx=onSide?(x>m+8?x-m-8:x+D+8):x
+ const my=onSide?y:below+menu.offsetHeight<=stage.clientHeight?below:above
+ place(menu,clamp(mx,4,stage.clientWidth-m-4),clamp(my,0,stage.clientHeight-menu.offsetHeight))
+ menu.querySelector('button').focus({preventScroll:true});hint()
+}
+ball.oncontextmenu=e=>{e.preventDefault();openMenu()}
+ball.onpointerdown=e=>{
+ if(e.button!==0)return
+ hideMenu()
+ const r=ball.getBoundingClientRect(),s=stage.getBoundingClientRect()
+ drag={x:e.clientX,y:e.clientY,left:r.left-s.left,top:r.top-s.top,moved:false}
+ ball.setPointerCapture(e.pointerId)
+}
+ball.onpointermove=e=>{
+ if(!drag||!(e.buttons&1))return
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+ if(!drag.moved&&Math.hypot(dx,dy)<5)return
+ drag.moved=true;cancelMotion()
+ const y=clamp(drag.top+dy,0,stage.clientHeight-Math.max(D,bar.offsetHeight))
+ const w=stage.clientWidth
+ if(mode==='ball'){
+   anchor={x:clamp(drag.left+dx,margin,w-D-margin),y}
+ }else{
+   const right=ball.offsetLeft<bar.offsetLeft
+   const full=Math.min(382,w-D-gap-2*margin)
+   const left=clamp(drag.left+dx-(right?0:full+gap),margin,w-D-full-gap-margin)
+   anchor={x:left+(full+gap)/2,y,left,right}
+ }
+ layout()
+}
+ball.onpointercancel=()=>drag=null
+ball.onclick=e=>{if(!drag?.moved||!e.detail)toggle();drag=null}
+let dismissingMenu=false
+document.addEventListener('pointerdown',e=>{
+ dismissingMenu=!menu.hidden&&e.target===stage
+ if(!menu.contains(e.target))hideMenu()
+})
+document.addEventListener('keydown',e=>{
+ if(e.isComposing)return
+ if(e.key==='Escape'){
+   if(!menu.hidden){hideMenu();ball.focus()}
+   else if(wide){wide=false;render();draft.focus()}
+   else if(mode==='input')show('ball')
+ }
+ if(e.shiftKey&&e.key==='F10'){e.preventDefault();openMenu()}
+ if(!menu.hidden&&['ArrowDown','ArrowUp'].includes(e.key)){
+   e.preventDefault()
+   const items=[...menu.querySelectorAll('button')]
+   items[(items.indexOf(document.activeElement)+(e.key==='ArrowUp'?-1:1)+items.length)%items.length].focus()
+ }
+})
+$('mic').onclick=()=>{
+ if(mode==='learn'&&recording)lessons++
+ recording=!recording;render()
+}
+stage.onclick=e=>{
+ if(e.target!==stage||mode!=='learn'||paused||recording||dismissingMenu)return
+ lessons++;render()
+ const pulse=document.createElement('div')
+ pulse.className='lesson-tap';place(pulse,e.offsetX,e.offsetY);stage.append(pulse)
+ if(reduced.matches)setTimeout(()=>pulse.remove(),200)
+ else pulse.animate([{scale:.5,opacity:1},{scale:1.6,opacity:0}],500).onfinish=()=>pulse.remove()
+}
+$('fold').onclick=()=>{wide=!wide;render();draft.focus()}
+$('send').onclick=()=>{if(draft.value.trim())show('task');else draft.focus()}
+draft.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing&&!(wide&&e.shiftKey)){e.preventDefault();$('send').click()}
+}
+$('stop').onclick=()=>show('input',true)
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>b.dataset.mode==='menu'?openMenu():show(b.dataset.mode,b.dataset.mode==='input'))
+$('slow').onclick=()=>{
+ slow=!slow;stage.classList.toggle('slow',slow);$('slow').setAttribute('aria-pressed',slow)
+ if(!active())replay()
+}
+$('theme').onclick=()=>{
+ const dark=document.body.classList.toggle('night')
+ document.querySelectorAll('img').forEach(i=>i.src='../brand/'+(dark?'dark':'light')+'.svg')
+ $('theme').querySelector('path').setAttribute('d',dark?'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1':'M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z')
+ landscape()
+}
+function replay(){
+ if(active()){
+   show(mode)
+   for(const a of stage.getAnimations({subtree:true}))a.currentTime=0
+   return
+ }
+ hideMenu();cancelMotion();anchor=null;mode='ball';wide=paused=recording=false;render()
+ show('input')
+}
+$('replay').onclick=replay
+window.onresize=()=>{anchor=null;hideMenu();cancelMotion();landscape();render()}
+landscape()
+if(location.hash==='#task')show('task')
+else if(location.hash==='#learn')show('learn')
+else replay()
+window.onhashchange=()=>{if(['#learn','#task'].includes(location.hash))show(location.hash.slice(1))}
+</script>
+</html>

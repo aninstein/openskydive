@@ -13,7 +13,9 @@ func elementRect(_ node:AXUIElement) -> CGRect? {
 
 extension Display {
     func box(_ rect:CGRect) -> [Int] {
-        let a=pixel(rect.origin), b=pixel(CGPoint(x:rect.maxX,y:rect.maxY))
+        let clipped=rect.intersection(bounds)
+        guard !clipped.isEmpty, !clipped.isNull else {return []}
+        let a=pixel(clipped.origin), b=pixel(CGPoint(x:clipped.maxX,y:clipped.maxY))
         return a+[b[0]-a[0],b[1]-a[1]]
     }
 }
@@ -43,14 +45,15 @@ struct DockIcon {
         return true
     }
 
-    static func read() -> [DockIcon] {
+    static func read(on screen:DisplayLayout.Tile?=nil) -> [DockIcon] {
         guard let proc=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first else {return []}
         let root=AXUIElementCreateApplication(proc.processIdentifier)
         AXUIElementSetMessagingTimeout(root,0.08)
         return childrenOf(root).flatMap(childrenOf).prefix(100).compactMap { n in
-            guard attribute(n,kAXRoleAttribute) as? String=="AXDockItem",
-                  let name=attribute(n,kAXTitleAttribute) as? String,!name.isEmpty,
-                  let rect=elementRect(n) else {return nil}
+            guard let rect=elementRect(n),
+                  screen.map({$0.rect.contains(CGPoint(x:rect.midX,y:rect.midY))}) ?? true,
+                  attribute(n,kAXRoleAttribute) as? String=="AXDockItem",
+                  let name=attribute(n,kAXTitleAttribute) as? String,!name.isEmpty else {return nil}
             let url=attribute(n,kAXURLAttribute) as? URL
             // Never collect minimized document titles or recent files.
             guard url?.pathExtension=="app" || attribute(n,kAXSubroleAttribute) as? String=="AXTrashDockItem" else{return nil}
@@ -94,7 +97,7 @@ struct AppGrid {
 func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
     let all=goal.range(of:"Dock|程序坞|软件栏|应用列表|所有应用|所有窗口|桌面感知|app list|all windows",options:[.regularExpression,.caseInsensitive]) != nil
     let wanted:(String)->Bool = {all || goal.localizedCaseInsensitiveContains($0)}
-    let dock:[JSON]=DockIcon.read().filter{wanted($0.name) || $0.launcher}.map { item in
+    let dock:[JSON]=DockIcon.read().filter{display.bounds.contains($0.center) && (wanted($0.name) || $0.launcher)}.map { item in
         var row:JSON=["name":item.name,"launcher":item.launcher,"visible":false]
         if let id=item.bundle {row["bundle"]=id}
         if display.bounds.contains(item.center),item.hit(){
@@ -111,9 +114,9 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             return ["app":owner,"box":display.box(rect),"frontApp":process==pid]
         }
     var map:JSON=["dock":dock,"windows":Array(windows.prefix(25))]
-    if let grid=AppGrid.read(),let r=elementRect(grid.field) {
+    if let grid=AppGrid.read(),let r=elementRect(grid.field),display.bounds.contains(r) {
         let matches:[JSON]=grid.results.compactMap { name,node in
-            guard wanted(name),let rect=elementRect(node),let hit=hitElement(CGPoint(x:rect.midX,y:rect.midY)),CFEqual(hit,node) else{return nil}
+            guard let rect=elementRect(node),display.bounds.contains(rect),wanted(name),let hit=hitElement(CGPoint(x:rect.midX,y:rect.midY)),CFEqual(hit,node) else{return nil}
             return ["name":name,"box":display.box(rect)]
         }
         map["appGrid"]=["search":display.box(r),"items":matches] as JSON
@@ -179,12 +182,18 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
     }
 
     static func launch(_ id:String, name:String, panel:Controls) async throws -> JSON {
-        let display=Display(CGMainDisplayID())
+        let layout=panel.route?.layout ?? DisplayLayout.current()
+        let start=panel.route?.id ?? layout.primary
+        let strict=panel.route?.dockOnly == true
+        let pinned=panel.route?.locked == true || panel.route?.explicit == true
+        var clickedOn:CGDirectDisplayID?
+        var clickPoint:CGPoint?
+        func permitted(_ tile:DisplayLayout.Tile) -> Bool { !pinned || tile.id==start }
         let installedURL=installed(id)
         var attempts=[String]()
         func check() async throws {
             try await panel.check()
-            guard CGMainDisplayID()==display.id, CGDisplayBounds(display.id)==display.bounds,
+            guard layout==DisplayLayout.current(), panel.route?.current() != false,
                   (CGSessionCopyCurrentDictionary() as? JSON)?["CGSSessionScreenIsLocked"] as? Bool != true
             else {throw Failure("屏幕已变化，请重新观察")}
         }
@@ -193,8 +202,18 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             try await check()
         }
         func receipt(_ route:String) -> JSON {
-            ["status":"opened","completed":1,"route":route,"attempts":attempts,"bundle":id,
-             "verifiedBy":AXIsProcessTrusted() ? "foreground-window":"foreground-app"]
+            let window=NSWorkspace.shared.frontmostApplication.flatMap{focusedWindow($0.processIdentifier)}.flatMap(elementRect)
+            let actual=window.flatMap{layout.owner($0)?.id}
+            if pinned && actual != start {return ["status":"display-restricted","completed":0,"attempts":attempts]}
+            var result:JSON=["status":"opened","completed":1,"route":route,"attempts":attempts,"bundle":id,
+              "verifiedBy":AXIsProcessTrusted() ? "foreground-window":"foreground-app","startDisplay":Int(start)]
+            if let actual {result["windowDisplay"]=Int(actual)}
+            if let clickedOn, let clickPoint {
+                result["inputDisplay"]=Int(clickedOn)
+                result["globalPoint"]=[clickPoint.x,clickPoint.y]
+                result["displayReason"]=route=="dock" ? "dock" : "app-search"
+            }
+            return result
         }
         func verify(_ rounds:Int) async throws -> Bool {
             var activated=false
@@ -214,7 +233,8 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             return false
         }
         func click(_ p:CGPoint, valid:()->Bool) async throws -> Bool {
-            guard display.bounds.contains(p),valid() else{return false}
+            guard let tile=layout.tiles.first(where:{$0.rect.contains(p)}),permitted(tile),valid() else{return false}
+            panel.activityLink?.screen=layout.label(tile.id)
             panel.moveAside(p)
             let duration=panel.pointer.fly(to:p)
             try await Task.sleep(for:.seconds(duration))
@@ -225,13 +245,18 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             guard valid(),!panel.covers(p),let now=CGEvent(source:nil)?.location,hypot(now.x-p.x,now.y-p.y)<4 else{return false}
             panel.pointer.press()
             mouse(.leftMouseDown,p);mouse(.leftMouseUp,p)
+            clickedOn=tile.id; clickPoint=p
             return true
         }
         func dockClick(_ match:(DockIcon)->Bool) async throws -> Bool {
-            guard let first=DockIcon.read().first(where:match) else{return false}
-            if !display.bounds.contains(first.center) || !first.hit() {
-                let b=display.bounds
-                let edge=CGPoint(x:min(max(first.center.x,b.minX),b.maxX-0.01),y:min(max(first.center.y,b.minY),b.maxY-0.01))
+            guard let first=DockIcon.read(on:panel.route?.locked==true ? layout.tile(start):nil).first(where:match) else{return false}
+            // Hidden Dock items sit outside the work area. Reveal at the nearest
+            // edge of the Dock's own display, never the primary screen's edge.
+            guard let tile=layout.nearest(first.center), permitted(tile) else{return false}
+            panel.activityLink?.screen=layout.label(tile.id)
+            if !tile.rect.contains(first.center) || !first.hit() {
+                let b=tile.rect
+                let edge=CGPoint(x:min(max(first.center.x,b.minX),b.maxX-1),y:min(max(first.center.y,b.minY),b.maxY-1))
                 guard !b.contains(first.center) else{return false}
                 for _ in 0..<6 {
                     try await check()
@@ -243,11 +268,31 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                 }
                 try await wait(260)
             }
-            guard let icon=DockIcon.read().first(where:match) else{return false}
+            guard let icon=DockIcon.read(on:panel.route?.locked==true ? layout.tile(start):nil).first(where:match) else{return false}
             return try await click(icon.center,valid:icon.hit)
         }
         try await check()
-        if verified(id) {return receipt("foreground")}
+        if !strict && pinned && AXIsProcessTrusted() {
+            let candidates=DesktopWindow.visible(layout).filter {
+                $0.screen==start && NSRunningApplication(processIdentifier:$0.pid)?.bundleIdentifier==id
+            }
+            if candidates.count>1 {throw Failure("目标屏有多个匹配窗口，请指定目标窗口")}
+            if let w=candidates.first,let app=NSRunningApplication(processIdentifier:w.pid) {
+                let list=attribute(AXUIElementCreateApplication(w.pid),kAXWindowsAttribute) as? [AXUIElement] ?? []
+                let hits=list.filter{elementRect($0).map(w.matches)==true}
+                guard hits.count==1 else {throw Failure("无法核对指定屏窗口")}
+                try await check()
+                attempts.append("focus-window")
+                AXUIElementPerformAction(hits[0],kAXRaiseAction as CFString)
+                if !app.isActive {_=app.activate(options:[])}
+                for _ in 0..<12 {
+                    try await wait(60)
+                    if verified(id), focusedWindow(w.pid).flatMap(elementRect).map(w.matches)==true {return receipt("window")}
+                }
+                throw Failure("目标屏窗口未获得焦点")
+            }
+        }
+        if !strict && !pinned && verified(id) {return receipt("foreground")}
         if AXIsProcessTrusted() {
             attempts.append("dock")
             panel.show("在程序坞查找 "+name)
@@ -258,14 +303,15 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                 attempts.append("dock-click")
                 if try await verify(20) {return receipt("dock")}
             }
-            if !clicked && (2...48).contains(name.count) && name.range(of:#"^[\p{L}\p{N} ]+$"#,options:.regularExpression) != nil {
+            if strict {return ["status":"dock-missed","completed":0,"attempts":attempts]}
+            if !clicked && panel.route?.locked != true && (2...48).contains(name.count) && name.range(of:#"^[\p{L}\p{N} ]+$"#,options:.regularExpression) != nil {
                 attempts.append("app-search")
                 panel.show("在应用列表搜索 "+name)
                 if AppGrid.read()==nil {
                     _ = try await dockClick { $0.launcher && $0.url?.lastPathComponent=="Apps.app" }
                     try await wait(450)
                 }
-                if let grid=AppGrid.read(),let rect=elementRect(grid.field) {
+                if let grid=AppGrid.read(),let rect=elementRect(grid.field),let owner=layout.owner(rect),permitted(owner) {
                     let p=CGPoint(x:rect.midX,y:rect.midY)
                     func field() -> AXUIElement? {
                         guard let node=hitElement(p),AppGrid.isSearch(node) else{return nil}
@@ -292,7 +338,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                         var candidate=hits.count==1 ? hits[0].1 : nil
                         if hits.count>1 {
                             attempts.append("icon-match")
-                            candidate=await iconMatch(hits.map{$0.1},installed:installedURL,display:display)
+                            candidate=await iconMatch(hits.map{$0.1},installed:installedURL,display:Display(owner.id))
                         }
                         if let candidate,let box=elementRect(candidate) {
                             let q=CGPoint(x:box.midX,y:box.midY)
@@ -315,6 +361,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             }
         }
         try await check()
+        if strict || pinned {return ["status":strict ? "dock-missed":"display-restricted","completed":0,"attempts":attempts]}
         if verified(id){return receipt("foreground")}
         guard AppGrid.read()==nil else {throw Failure("应用列表仍在前台，未切换到其他窗口")}
         attempts.append("workspace")

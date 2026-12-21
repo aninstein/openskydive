@@ -17,7 +17,12 @@ struct Request: Decodable {
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
     let mode, goal, frame: String?
+    let transfer:DisplayTransfer?
+    let display:String?
+    let lockDisplay,dockOnly,highResolution:Bool?
+    let region:[Int]?
     let image, ocr, local, realtime, web, moreMarks, video: Bool?
+    let detailed: Bool?
     let expected: String?
     let commandID: String?
     let actions: [Action]?
@@ -47,9 +52,19 @@ final class Service {
     private var planning = false
     private var online: OnlineProfile?
     private var frame: String?
+    private var observedKeys=[NavigationKey]()
+    private var observedLayout=""
     private var observedPID: pid_t?
     private var observedWindow: AXUIElement?
-    private let display = Display(CGMainDisplayID())
+    private var display = Display(CGMainDisplayID())
+    private var route:DisplayRoute?
+    private var boundWindow:DesktopWindow?
+    private var hasObserved=false
+    private var observedArea:CGRect?
+    private var observedHD=false
+    private var windowScope:CGDirectDisplayID?
+    private var activeInputDisplay:UInt32?
+    private var displayValid:Bool { route?.current() == true && route?.id == display.id }
     private var live: LiveScreen?
     private var feedStartup: Task<Void,Error>?
 #if DESKTOP_HELPER
@@ -133,8 +148,12 @@ final class Service {
 
     private func begin(_ request: Request, shortcut: String? = nil) async throws {
         try requireDesktop()
-        guard bar == nil, let goal = shortcut ?? request.goal, (!goal.isEmpty || request.local == true),
-              let screen = NSScreen.screens.first else { throw Failure("无效的会话或没有主屏幕") }
+        guard bar == nil, let goal = shortcut ?? request.goal, (!goal.isEmpty || request.local == true) else {throw Failure("无效会话")}
+        let selection=try DisplayRoute(request,follow:true)
+        guard let screen=NSScreen.screens.first(where:{ ($0.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value==selection.id })
+        else { throw Failure("目标屏不可用") }
+        route=selection
+        display=Display(selection.id)
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/dsh-openskydive")
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
@@ -150,7 +169,7 @@ final class Service {
                   profile.reference == ref, images == ref.images, let host = try profile.endpoint().host
             else { throw Failure("在线配置已改变，请重新创建任务。") }
             online = profile
-            destination = "\(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
+            destination = "\(selection.label) · \(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
                 (images ? "及整屏截图。" : "。不发送截图。")
         }
         let submitted = Self.immediate(request)
@@ -171,6 +190,8 @@ final class Service {
             if !shared { panel.attachFeedback() }
             ScreenInk.shared.companion = panel
         }
+        panel.route=selection
+        panel.activityLink?.screen=selection.label
         panel.onRate = { [weak self] hz in self?.live?.setRate(hz) }
         panel.pauseChanged = { paused in reply(["event":paused ? "panelPaused":"panelResumed"]) }
         if shared { panel.resize() }
@@ -241,7 +262,7 @@ final class Service {
                 @MainActor func valid() -> Bool {
                     guard !Task.isCancelled, self.videoScope == scope, !panel.paused,
                           generation == panel.generation, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
-                          self.display.id == CGMainDisplayID(), self.display.bounds == CGDisplayBounds(self.display.id),
+                          self.displayValid,
                           NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                           (try? self.requireDesktop()) != nil, let active = focusedWindow(pid),
                           CFEqual(window,active), !secureInput(pid) else { return false }
@@ -311,8 +332,14 @@ final class Service {
         let session=LiveConversation(panel)
         conversation=session
         session.allowed = { [weak self] in
-            guard let self, self.display.id==CGMainDisplayID(), self.display.bounds==CGDisplayBounds(self.display.id),
-                  AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure("权限或屏幕已变化") }
+            guard let self,let route=self.route,let bar=self.bar else {throw Failure("会话已结束")}
+            if try route.refresh(nil) {
+                self.invalidateScope(bar)
+                self.display=Display(route.id)
+                bar.activityLink?.screen=route.label
+                self.conversation?.screenChanged()
+            }
+            guard self.displayValid,AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure("权限或屏幕已变化") }
             try self.requireDesktop()
         }
         session.onSuspend = { [weak self] in
@@ -416,10 +443,100 @@ final class Service {
         try verify()
         guard !staleTarget(action) else {throw Failure("控件已变化")}
         // A timeout may mean the press happened. Never send a second click.
+        AXUIElementSetMessagingTimeout(button.node,0.65)
         guard AXUIElementPerformAction(button.node,kAXPressAction as CFString) == .success else {
             throw Failure("无法确认按钮是否已按下")
         }
         return true
+    }
+
+    private func invalidateScope(_ panel:Controls) {
+        stopStream()
+        frame=nil; elements=[];recognized=[];observedFocus=nil;observedWindow=nil;observedPID=nil
+        observedArea=nil;observedHD=false;boundWindow=nil;webFrame=false;browserOrigin=nil
+        panel.pointer.hide(); panel.clearAnnotation()
+    }
+
+    // Choose a window by geometry before asking AX for names or values. Never
+    // infer the operation display from the cursor or the frontmost process.
+    private func selectSurface(_ request:Request,_ panel:Controls) async throws -> DesktopWindow? {
+        guard let route else {throw Failure("没有屏幕会话")}
+        let requested = ["observe","liveGoal"].contains(request.op) ? request.display:nil
+        let switched=try route.refresh(requested)
+        let entering = !hasObserved || switched || request.op=="liveGoal"
+        let windows=DesktopWindow.visible(route.layout).filter { w in
+            guard let app=NSRunningApplication(processIdentifier:w.pid) else {return false}
+            return app.activationPolicy == .regular && ![sharedBundle,desktopBundle].contains(app.bundleIdentifier ?? "")
+        }
+        let named=Set(applications.values)
+        let candidates=windows.filter { w in
+            guard let id=NSRunningApplication(processIdentifier:w.pid)?.bundleIdentifier else{return false}
+            return named.contains(id)
+        }
+        var target:DesktopWindow?
+        if entering && !candidates.isEmpty {
+            let same=candidates.filter{$0.screen==route.id}
+            if same.count==1 { target=same[0] }
+            else if same.isEmpty && !route.locked && !route.explicit && !switched && requested==nil && online==nil {
+                guard candidates.count==1 else {throw Failure("有多个目标窗口，请指定屏幕 · "+route.layout.diagram)}
+                target=candidates[0]
+                try route.move(candidates[0].screen,reason:"unique-window")
+            } else if same.isEmpty {throw Failure("目标窗口不在"+route.label+"，已暂停")}
+            else if same.count>1 {throw Failure("同一屏有多个匹配窗口，请先定位目标窗口")}
+        }
+        if !switched, request.op=="act", let bundle=request.actions?.last(where:{$0.kind=="open"})?.text,
+           let front=NSWorkspace.shared.frontmostApplication,front.bundleIdentifier==bundle,
+           let w=windows.first(where:{$0.pid==front.processIdentifier}),!route.explicit,online==nil {
+            try route.move(w.screen,reason:"opened-window")
+            target=w
+        }
+        if switched || display.id != route.id {
+#if DESKTOP_HELPER
+            conversation?.screenChanged()
+#endif
+            guard online==nil else {throw Failure("在线视觉任务的授权屏已改变，请重新发起任务")}
+            invalidateScope(panel)
+            display=Display(route.id)
+        }
+        if request.op=="observe" || !hasObserved {
+            let full=CGDisplayBounds(route.id)
+            var region:CGRect?
+            if let xywh=request.region {
+                guard xywh.count==4,xywh.allSatisfy({(0...100000).contains($0)}),xywh[2]>0,xywh[3]>0 else{throw Failure("截图区域应为屏内 x、y、宽、高")}
+                let box=CGRect(x:xywh[0],y:xywh[1],width:xywh[2],height:xywh[3]).offsetBy(dx:full.minX,dy:full.minY)
+                guard full.contains(box) else {throw Failure("截图区域越界")}
+                region=box
+            }
+            let hd=request.highResolution==true || region != nil
+            if observedArea != region || observedHD != hd {
+                invalidateScope(panel)
+                observedArea=region;observedHD=hd
+                display=Display(route.id,region:region,density:hd ? route.layout.tile(route.id)?.scale:nil)
+            }
+        }
+        panel.activityLink?.screen=route.label
+        let frontPID=NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let local=windows.filter{$0.screen==route.id && $0.rect.intersects(display.bounds)}
+        if target==nil {target=local.first}
+        if let w=target,!display.bounds.intersects(w.rect) {throw Failure("目标不在指定截图区域")}
+        if let w=target,control,entering,AXIsProcessTrusted(),
+           let app=NSRunningApplication(processIdentifier:w.pid),
+           frontPID != w.pid || focusedWindow(w.pid).flatMap(elementRect).map(w.matches) != true {
+            guard displayValid else {throw Failure("目标屏已变化")}
+            let appAX=AXUIElementCreateApplication(w.pid)
+            let list=attribute(appAX,kAXWindowsAttribute) as? [AXUIElement] ?? []
+            let hits=list.filter {elementRect($0).map(w.matches)==true}
+            guard hits.count==1 else {throw Failure("无法唯一定位目标屏窗口")}
+            AXUIElementPerformAction(hits[0],kAXRaiseAction as CFString)
+            if frontPID != w.pid { _=app.activate(options:[]) }
+            for _ in 0..<12 {
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier==w.pid,
+                   focusedWindow(w.pid).flatMap(elementRect).map(w.matches)==true {break}
+                try await Task.sleep(for:.milliseconds(35))
+            }
+        }
+        guard displayValid else {throw Failure("目标屏已变化，请重新观察")}
+        return target
     }
 
     private func verify() throws {
@@ -427,11 +544,18 @@ final class Service {
         try conversation?.check(bar?.commandEpoch)
 #endif
         try requireDesktop()
-        guard display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id),
+        guard displayValid,
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               ProcessInfo.processInfo.systemUptime - issued < 90 else { throw Failure("画面已过期或前台应用已变，请重新观察") }
         if control {
             guard AXIsProcessTrusted(), !secureInput(pid) else { throw Failure("辅助功能不可用或当前是密码输入框，请手动处理") }
+            if boundWindow==nil,let layout=route?.layout,DesktopWindow.visible(layout).contains(where:{$0.screen==display.id && $0.pid==pid}) {
+                throw Failure("窗口已变化，请重新观察")
+            }
+            if let w=boundWindow,let layout=route?.layout {
+                guard DesktopWindow.visible(layout).contains(where:{$0.id==w.id && $0.pid==pid && $0.screen==display.id && $0.rect==w.rect})
+                else {throw Failure("目标窗口已移动或切换，请重新观察")}
+            }
             if let old = observedWindow {
                 guard let current = focusedWindow(pid), CFEqual(old, current) else { throw Failure("焦点窗口已变化，请重新观察") }
             }
@@ -471,16 +595,25 @@ final class Service {
         try conversation?.check(request.epoch)
 #endif
         try requireDesktop()
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
+        let target=try await selectSurface(request,panel)
+        let front=NSWorkspace.shared.frontmostApplication
+        let selected=target.flatMap{NSRunningApplication(processIdentifier:$0.pid)}
+        guard let app=selected ?? front, displayValid
         else { throw Failure("屏幕已变化，请结束并重新开始") }
         if panel.activityLink != nil { panel.reportPhase(.analyze) }
-        panel.show("查看中 · \(app.localizedName ?? "")")
-        let pid = app.processIdentifier
-        let ax = AXIsProcessTrusted()
-        if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
-        let win = ax ? focusedWindow(pid) : nil
-        var result: JSON = ["app": app.localizedName ?? "", "width": display.width, "height": display.height,
+        let pid=app.processIdentifier
+        let isFront=front?.processIdentifier==pid
+        let appName=target==nil ? "桌面":app.localizedName ?? ""
+        panel.show("查看中 · "+appName)
+        let ax=AXIsProcessTrusted()
+        let focused=target != nil && ax && isFront ? focusedWindow(pid):nil
+        let win=focused.flatMap { node -> AXUIElement? in
+            guard let r=elementRect(node),target?.matches(r)==true,r.intersects(display.bounds) else{return nil}
+            return node
+        }
+        if control && target != nil && (!isFront || (ax && win==nil)) {throw Failure("焦点窗口不在目标屏，已停止输入")}
+        if win != nil && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
+        var result: JSON = ["app": appName, "width": display.width, "height": display.height,
                             "mode": control ? "control" : "guide", "accessibility": ax,
                             "screenRecording": CGPreflightScreenCaptureAccess()]
         // Collect AX and pixels concurrently. Discard both on a pause, even
@@ -489,12 +622,43 @@ final class Service {
         let browser = (request.web == true || (request.local == true && request.op == "start" && request.routine == "webpage") || (webFrame && request.op != "liveGoal")) && online == nil && planning
         webFrame = browser
         let application = AXUIElementCreateApplication(pid)
-        if browser, accessibilityPID != pid, ["com.google.Chrome","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") {
+        if browser, win != nil, accessibilityPID != pid, ["com.google.Chrome","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser"].contains(app.bundleIdentifier ?? "") {
             AXUIElementSetAttributeValue(application,"AXManualAccessibility" as CFString,kCFBooleanTrue)
             accessibilityPID = pid
         }
-        let focus = ax ? axElement(application,kAXFocusedUIElementAttribute) : nil
+        let focus = win == nil ? nil : axElement(application,kAXFocusedUIElementAttribute).flatMap { e -> AXUIElement? in
+            guard let r=elementRect(e),display.bounds.contains(CGPoint(x:r.midX,y:r.midY)) else{return nil}
+            return e
+        }
         observedFocus = focus
+        observedKeys=[]
+        let goal=panel.feedback ?? panel.originalGoal
+        if control, online == nil, !webFrame, let focus, let id=app.bundleIdentifier,
+           let role=attribute(focus,kAXRoleAttribute) as? String,
+           id.range(of:"terminal|iterm|remote|teamviewer|parallels|vmware|screen.?sharing|keychain|password|scripteditor",options:.regularExpression.union(.caseInsensitive)) == nil,
+           goal.range(of:"搜索|搜一下|查找|打开|调出|跳转|切换|快捷键|历史|下载|定义|地址栏|设置|命令面板|文件夹|转到|find|open|search|switch|go to|downloads|history|settings|command palette",options:.regularExpression.union(.caseInsensitive)) != nil {
+            observedLayout=NavigationKey.layout()
+            observedKeys=NavigationKey.read(application)
+            let version=app.bundleURL.flatMap{Bundle(url:$0)?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String} ?? "unknown"
+            result["keyboard"]=["system":"macOS","layout":observedLayout,"version":version,"focus":role,
+                                "bindings":observedKeys.map(\.json)] as JSON
+        }
+        let detailed = request.detailed == true && planning && online == nil && control && images
+        if detailed {
+            if let rect = win.flatMap(elementRect),rect.intersects(display.bounds) {
+                result["windowBox"] = display.box(rect.intersection(display.bounds))
+            }
+            if let focus, let role = attribute(focus,kAXRoleAttribute) as? String,
+               ["AXTextField","AXTextArea","AXComboBox","AXSearchField"].contains(role),
+               let rect = elementRect(focus) {
+                var field: JSON = ["box":display.box(rect),"role":role]
+                // Only disclose an equality check. Do not export field values.
+                if let expected = request.expected, let value = attribute(focus,kAXValueAttribute) as? String {
+                    field["matches"] = value == expected
+                }
+                result["editor"] = field
+            }
+        }
         let tree = Task.detached { [display] () -> ([ObservedControl],JSON?) in
             guard let win else { return ([],nil) }
             if browser, let web = webObservation(win,display,request.expected,focus) {
@@ -517,7 +681,7 @@ final class Service {
                     result["revision"] = Int(fresh.revision)
                 }
                 let recognition = Task.detached { [display] in
-                    request.ocr != false ? try? display.recognize(image) : nil
+                    request.ocr != false ? try? display.recognize(image,detailed:detailed) : nil
                 }
                 if wantImage {
                     let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.78])
@@ -537,9 +701,10 @@ final class Service {
         panel.visibleControls=nodes.compactMap { item in
             let r=item.snapshot.frame
             guard r[2]<display.bounds.width*0.8, r[3]<display.bounds.height*0.45 else {return nil}
-            return CGRect(x:r[0],y:display.bounds.height-r[1]-r[3],width:r[2],height:r[3])
+            let full=CGDisplayBounds(display.id)
+            return CGRect(x:r[0]-full.minX,y:full.maxY-r[1]-r[3],width:r[2],height:r[3])
         }
-        if ax && online == nil && conversation == nil && !webFrame {
+        if ax && online == nil && conversation == nil && !webFrame && route?.locked != true && observedArea==nil {
             result["desktop"]=desktopMap(display,goal:panel.feedback ?? panel.originalGoal,pid:pid)
         }
         result["page"] = page
@@ -551,8 +716,13 @@ final class Service {
         try conversation?.check(request.epoch)
 #endif
         try requireDesktop()
-        if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
-        let appChanged = NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
+        if win != nil && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
+        guard displayValid else {
+            invalidateScope(panel)
+            if retryLaunch {return try await observe(request,panel,retryLaunch:false)}
+            throw Failure("操作屏已改变，请重新观察")
+        }
+        let appChanged = NSWorkspace.shared.frontmostApplication?.processIdentifier != front?.processIdentifier
         let windowChanged = win.map { previous in
             guard let current = focusedWindow(pid) else { return true }
             return !CFEqual(previous,current)
@@ -560,6 +730,10 @@ final class Service {
         if launching && retryLaunch && (appChanged || windowChanged) {
             // Retry only the initial read. Never replay an input event.
             return try await observe(request,panel,retryLaunch:false)
+        }
+        if let target,let route,!DesktopWindow.visible(route.layout).contains(where:{$0.id==target.id && $0.pid==target.pid && $0.rect==target.rect && $0.screen==route.id}) {
+            invalidateScope(panel)
+            throw Failure("观察期间窗口已移动，请重新观察")
         }
         if windowChanged { throw Failure("焦点窗口已变化，请重新观察") }
         if appChanged { throw Failure("正在切换应用，请重新观察") }
@@ -573,7 +747,15 @@ final class Service {
             panel.feedback = nil
         }
         if !applications.isEmpty { result["applications"] = applications }
-        result["bundle"] = app.bundleIdentifier
+        if target != nil {result["bundle"] = app.bundleIdentifier}
+        result["displayID"]=Int(display.id)
+        result["layoutVersion"]=route?.version
+        result["displayReason"]=route?.reason
+        result["windowID"]=target.map{Int($0.id)}
+        result["region"]=[display.bounds.minX,display.bounds.minY,display.bounds.width,display.bounds.height]
+        if let route,!route.locked && online==nil {result["displays"]=route.layout.metadata}
+        boundWindow=target
+        hasObserved=true
         let token = UUID().uuidString
         if let revision = observedRevision, live?.changedScene(since: revision) == true {
             obsolete = true
@@ -589,7 +771,7 @@ final class Service {
         }
         result["frame"] = token
         if panel.activityLink != nil { panel.reportPhase(.plan) }
-        panel.show("\(app.localizedName ?? "") · 正在规划下一步")
+        panel.show(appName+" · 正在规划下一步")
         return result
     }
 
@@ -699,6 +881,15 @@ final class Service {
                 guard let motion = liveMotion, motionEpoch == request.epoch else { throw Failure("运动任务已结束") }
                 panel.lastActivity = ProcessInfo.processInfo.systemUptime
                 return try await motion.handle(message)
+            case "liveScope":
+                guard let route else {throw Failure("屏幕会话已结束")}
+                if try route.liveScope(request) {
+                    invalidateScope(panel)
+                    display=Display(route.id)
+                    session.screenChanged()
+                }
+                panel.activityLink?.screen=route.label
+                return ["displayID":Int(route.id),"displayReason":route.reason]
             case "liveGoal":
                 guard let text=request.goal, !text.isEmpty, text.count<=1500 else { throw Failure("缺少语音任务") }
                 applications = requestedApplications(text)
@@ -748,6 +939,10 @@ final class Service {
         if let profile = request.profile { return try await profile.handle(request.op) }
         if request.op == "start" {
             try await begin(request)
+            if let transfer=request.transfer {
+                guard request.local==true,control,online==nil,let route,let bar else {throw Failure("仅限本机填写")}
+                return try await transfer.fill(route,panel:bar)
+            }
             if request.routine=="webpage",request.local==true, request.submitted==true,let url=request.instructions, let bar {
                 guard Bundle.main.bundleIdentifier==desktopBundle else {throw Failure("请从 Desktop 启动")}
                 let navigation=try await openWebPage(url,browser:request.engine ?? "default",panel:bar)
@@ -825,6 +1020,13 @@ final class Service {
                 guard UUID(uuidString:id) != nil, commands.take(id) else { throw Failure("动作已过期或重复") }
             }
             self.frame = nil
+            guard displayValid else {
+                invalidateScope(panel)
+                var refreshed=try await observe(request,panel)
+                refreshed["stale"]=true;refreshed["completed"]=0
+                return refreshed
+            }
+            activeInputDisplay=nil
             for action in list { try action.validate(display, control: control) }
             do {
                 try await panel.check()
@@ -842,6 +1044,9 @@ final class Service {
                             throw Failure("在线模型无法执行此敏感操作，请手动接管")
                         }
                     }
+                    if ["type","key"].contains(action.kind) && (observedFocus==nil || observedWindow==nil) {
+                        throw Failure("输入焦点不在目标屏，请重新观察")
+                    }
                     if request.web == true && ["type","key"].contains(action.kind) {
                         guard let focus = observedFocus, let pid = observedPID,
                               let now = axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
@@ -856,11 +1061,21 @@ final class Service {
                         guard let now = axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
                               CFEqual(focus, now) else { throw Failure("输入焦点已变化，请重新观察") }
                     }
+                    if let command=action.command {
+                        guard let pid=observedPID, let key=action.key, online==nil,
+                              let binding=observedKeys.first(where:{$0.command==command && $0.key==key && $0.modifiers==action.modifiers}),
+                              observedLayout==NavigationKey.layout(),
+                              NavigationKey.read(AXUIElementCreateApplication(pid)).contains(binding)
+                        else { throw Failure("快捷键已变化，请重新观察") }
+                    }
+                    if route?.locked==true && action.kind=="key" &&
+                        (action.then != nil || (action.modifiers?.contains("cmd")==true && ["tab","`","space"].contains(action.key ?? "")) ||
+                         (action.modifiers?.contains("ctrl")==true && ["up","down","left","right"].contains(action.key ?? ""))) {throw Failure("锁屏任务禁止全局切换")}
                     if staleTarget(action) {
                         stale = true
                         throw Failure("目标区域已变化，重新定位")
                     }
-                    partial = ["type","drag"].contains(action.kind)
+                    partial = ["type","drag","key"].contains(action.kind) || !(action.modifiers ?? []).isEmpty
                     let target: ObservedControl?
                     if let x=action.x, let y=action.y {
                         target=elements.first { $0.at == [x,y] }
@@ -869,7 +1084,7 @@ final class Service {
                     } else { target=nil }
                     try await perform(action, display, panel, target:target, verify: {
                         try self.verify()
-                        if action.kind == "type", let focus=self.observedFocus, let pid=self.observedPID {
+                        if ["type","key"].contains(action.kind), let focus=self.observedFocus, let pid=self.observedPID {
                             guard let now=axElement(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
                                   CFEqual(focus,now) else {throw Failure("输入过程焦点已变化")}
                         }
@@ -884,6 +1099,7 @@ final class Service {
                             throw Failure("点击前目标已变化，重新定位")
                         }
                     }
+                    if !["mark","wait","open"].contains(action.kind) {activeInputDisplay=display.id}
                     partial = false
                     completed += 1
                 }
@@ -912,7 +1128,10 @@ final class Service {
         } else if !["start","observe"].contains(request.op) { throw Failure("未知请求") }
         do {
             var result = try await observe(request, panel)
-            if request.op == "act" { result["completed"] = completed }
+            if request.op == "act" {
+                result["completed"] = completed
+                result["inputDisplay"]=activeInputDisplay.map{Int($0)}
+            }
             if stale && completed == 0 { result["stale"] = true }
             else if partial { result["partialInput"] = true }
             result["interrupted"] = interruption
@@ -929,6 +1148,25 @@ final class Service {
 struct OpenSkydive {
     @MainActor static func main() {
         UserDefaults.standard.register(defaults:[EdgeGlow.preference:true])
+        if CommandLine.arguments.dropFirst().first == "--ide-focus" {
+            // Only confirm the caller's expected VS Code title. Never return
+            // other windows, document names or a list of installed apps.
+            let session=CGSessionCopyCurrentDictionary() as? [String:Any]
+            let front=NSWorkspace.shared.frontmostApplication
+            guard session?["CGSSessionScreenIsLocked"] as? Bool != true,
+                  front?.bundleIdentifier != "com.apple.loginwindow" else {
+                reply(["locked":true]); return
+            }
+            guard let front,front.bundleIdentifier=="com.microsoft.VSCode",
+                  AXIsProcessTrusted(),let expected=readLine(),!expected.isEmpty,
+                  let win=focusedWindow(front.processIdentifier),
+                  attribute(win,kAXTitleAttribute) as? String==expected,
+                  !secureInput(front.processIdentifier) else {
+                reply(["focused":false]); return
+            }
+            reply(["focused":true,"layout":NavigationKey.layout()])
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--board-source" {
             reply(focusedBoardSource())
             return

@@ -127,7 +127,7 @@ export class TaskQueue {
         job.result = result.status
         if(result.status==='doc-created')job.url=result.url
         if(result.status==='quote')job.quote=result.quote
-        job.state = ['game-verified','read-answered','web-verified','taught','navigated','calculated','live-ended','marked','matched','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
+        job.state = ['game-verified','read-answered','web-verified','taught','navigated','calculated','live-ended','marked','matched','filled','opened','quote','doc-created','env-ok'].includes(result.status) ? 'done' : 'review'
       } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
         job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'

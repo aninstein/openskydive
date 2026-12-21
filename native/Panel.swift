@@ -135,6 +135,27 @@ final class Controls: NSObject, NSWindowDelegate {
     private(set) var started = false
     private var layingOut = false
     private var preferredScreen: NSScreen
+    var route:DisplayRoute?
+    private var manualID:UInt32?
+    private var dragEpoch:UInt64=0
+    var manualScreen:(UInt32,UInt64)? {
+        guard !hidden else {return nil}
+        guard let n=(panel.screen ?? preferredScreen).deviceDescription[.init("NSScreenNumber")] as? NSNumber else{return nil}
+        if manualID == nil || !NSScreen.screens.contains(where:{ ($0.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value==manualID }) {manualID=n.uint32Value}
+        return (manualID ?? n.uint32Value,dragEpoch)
+    }
+    private func userDropped() {
+        if let screen=panel.screen {preferredScreen=screen}
+        guard let n=panel.screen?.deviceDescription[.init("NSScreenNumber")] as? NSNumber else{return}
+        if n.uint32Value != manualID { manualID=n.uint32Value; dragEpoch &+= 1 }
+    }
+    func windowWillMove(_ notification:Notification) {
+        guard !layingOut, home, NSApp.currentEvent?.type == .leftMouseDragged else{return}
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for:.milliseconds(40)) }
+            self?.userDropped()
+        }
+    }
     private var finished = false
     let composer = FloatingComposer()
     private(set) var ball = false
@@ -153,12 +174,22 @@ final class Controls: NSObject, NSWindowDelegate {
     private var showingActivity: Bool { hasRemoteActivity && pending == nil }
     var activityLink: TaskActivityLink?
     private var interactionPhase: TaskPhase?
-    private var stripVisible: Bool { showingActivity || taskStrip ||
+    private var compactTask:Bool {
+        !home && started && !finished && pending==nil && page==nil && !paused && !motionDemo &&
+        onPreferences != nil && !recording && (liveCheck==nil || commandEpoch != nil)
+    }
+    private var stripVisible: Bool { showingActivity || taskStrip || compactTask || (teaching != nil && page == nil) ||
         ((ball || home) && feedbackBusy && page == nil) }
+    private let ring = ActivityRing()
+    private let tint = NSView()
+    private var mirrored = false
+    private var closingBall = false
+    private var pillMask: CAShapeLayer?
+    private var compactInput: Bool { home && !ball && page == nil && !hasRow && !stripVisible }
     private var stripOnLeft = false
     private var maskedCircle = CGRect.zero
     private var stripMask: CAShapeLayer?
-    private var restingWidth:CGFloat { ball ? 50 : min(444,preferredScreen.visibleFrame.width) }
+    private var restingWidth:CGFloat { ball ? 54 : min(444,preferredScreen.visibleFrame.width) }
 
     // Keep the resident panel, draft, anchor and user preferences intact.
     func presentActivity(_ phase:TaskPhase?, title:String = "", note:String = "",
@@ -172,7 +203,7 @@ final class Controls: NSObject, NSWindowDelegate {
         sharedPause = pause
         if phase == nil { self.title(savedHeadline) }
         if relayout { resize() }
-        else { updateStatus(); updateButtons() }
+        else { updateStatus(); updateButtons(); updateRing() }
     }
 
     func shareActivity(_ phase:TaskPhase, entry:String?, passive:Bool = false, canPause:Bool = false) -> Bool {
@@ -258,6 +289,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private let correction = VoiceInput()
     var feedback: String?
     let pointer=AgentCursor()
+    let keyFeedback=KeyboardFeedback()
     var serviceGlow: EdgeGlow?
     var marker: NSPanel?
     var demoPoint: CGPoint?
@@ -286,8 +318,8 @@ final class Controls: NSObject, NSWindowDelegate {
         controllable = control
         self.shortcut = shortcut != nil
         voiceAvailable = shortcut == nil
-        let destination = online ?? (local ? "主屏截图和文字仅供本机模型使用。" :
-            "将向调用方及其模型提供主屏文字和控件\(image ? "及整屏截图" : "")。")
+        let destination = online ?? (local ? "目标屏截图和文字仅供本机模型使用。" :
+            "将向调用方及其模型提供目标屏文字和控件\(image ? "及整屏截图" : "")。")
         let logging = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] != "1"
         let notice = logging && !local && online == nil ? "本机可能保存文字摘要日志。" : ""
         let scope = control ? "本次任务可操作鼠标和键盘。可随时暂停或停止。" : ""
@@ -298,6 +330,7 @@ final class Controls: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
+        logo.dropped = { [weak self] in self?.userDropped() }
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -309,6 +342,14 @@ final class Controls: NSObject, NSWindowDelegate {
         surface.layer?.cornerCurve = .continuous
         surface.layer?.masksToBounds = true
         surface.addSubview(composer)
+        tint.isHidden = true
+        tint.wantsLayer=true
+        tint.layer?.cornerRadius=19
+        tint.layer?.borderWidth=1
+        surface.addSubview(tint)
+        ring.isHidden = true
+        surface.addSubview(ring)
+        canopy.wantsLayer = true
         composer.onSend = { [weak self] in self?.sendDraft() }
         composer.onEscape = { [weak self] in if self?.page != nil { self?.expand() } }
         composer.onEdit = { [weak self] in
@@ -449,6 +490,7 @@ final class Controls: NSObject, NSWindowDelegate {
         let defaults = sharedDefaults
         if let values = defaults.dictionary(forKey:"float.style") {
             ball = values["ball"] as? Bool ?? false
+            mirrored = values["mirrored"] as? Bool ?? false
             autoSend = values["autoSend"] as? Bool ?? true
             recognitionRate = min(2,max(0,values["recognitionRate"] as? Int ?? 1))
         }
@@ -461,22 +503,22 @@ final class Controls: NSObject, NSWindowDelegate {
     @objc func changedPreferences() { onPreferences?(preferences) }
     func savePreferences() {
         guard !CommandLine.arguments.contains("--self-test") else {changedPreferences();return}
-        sharedDefaults.set(["ball":ball,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
+        sharedDefaults.set(["ball":ball,"mirrored":mirrored,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
         sharedDefaults.set(NSStringFromPoint(anchor),forKey:positionKey)
         changedPreferences()
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard !layingOut, activityLink == nil else {return}
+        guard !layingOut, activityLink == nil, !closingBall else {return}
         preferredScreen = panel.screen ?? preferredScreen
         // A task strip is transient. Persist the position of the idle surface,
         // even when its progress text has been fitted to the left of the ball.
-        let idleX = stripVisible && home ? panel.frame.minX + logo.frame.midX - (ball ? 25 : 27) : panel.frame.minX
-        anchor = NSPoint(x:idleX + (stripVisible && home ? restingWidth : panel.frame.width), y:panel.frame.maxY)
+        let idleX = stripVisible && (home || compactTask) ? panel.frame.minX + logo.frame.midX - (mirrored && !ball ? restingWidth-27 : 27) : panel.frame.minX
+        anchor = NSPoint(x:idleX + (stripVisible && (home || compactTask) ? restingWidth : panel.frame.width), y:panel.frame.maxY)
         savePreferences()
     }
     func windowDidChangeScreen(_ notification: Notification) {
-        if !layingOut, let screen = panel.screen, screen != preferredScreen {
+        if !layingOut, NSEvent.pressedMouseButtons & 1 == 0, let screen = panel.screen, screen != preferredScreen {
             preferredScreen = screen
             if let point = sharedDefaults.string(forKey:positionKey) { anchor = NSPointFromString(point) }
             resize()
@@ -589,6 +631,7 @@ final class Controls: NSObject, NSWindowDelegate {
         speak.isEnabled = voiceAvailable && approved && !finished && submitting == nil && pending == nil && !(paused && liveCheck != nil)
         stop.isHidden = passive || (ball && !stripVisible) || (home ? !homeBusy : !started || finished)
         if showingActivity { stop.isHidden = sharedStop == nil }
+        if teaching != nil {stop.isHidden=false}
         primary.isHidden = taskStrip || ball || home || finished || !approved
         icon(primary,started && !paused && !finished ? "pause.fill" : "play.fill",
              !started || finished ? "开始" : paused ? "继续" : "暂停",.systemBlue)
@@ -627,7 +670,10 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         let prefix = [round > 0 ? "第 \(round) 轮" : "",step > 0 ? "第 \(step) 步" : ""].filter{!$0.isEmpty}
         var text = message
-        if let lesson = teaching { text = lesson.topic }
+        if let lesson = teaching {
+            text = lesson.keyMonitor != nil ? "请示范一次组合键" : lesson.speaking ? "正在听你的示范" : lesson.topic
+            if paused {text = "已暂停，点球继续"}
+        }
         else if let pending {
             switch pending {
             case .question: text = "等待补充信息"
@@ -649,6 +695,18 @@ final class Controls: NSObject, NSWindowDelegate {
         openDetail.setAccessibilityLabel("查看详情")
     }
 
+    private func updateRing() {
+        let learning = teaching != nil
+        let frozen = paused || sharedPhase?.waiting == true
+        if !stripVisible || finished || logo.isHidden { ring.stop() }
+        else { ring.show(in:logo.frame,learning:learning,paused:frozen) }
+        if stripVisible {
+            headline.textColor = learning ? .systemIndigo : .init(name:nil) { appearance in appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? .systemMint : NSColor(srgbRed:0.02,green:0.42,blue:0.26,alpha:1) }
+            tint.layer?.backgroundColor = (learning ? NSColor.systemIndigo : NSColor.systemGreen).withAlphaComponent(0.11).cgColor
+            tint.layer?.borderColor = (learning ? NSColor.systemIndigo : NSColor.systemGreen).withAlphaComponent(0.36).cgColor
+        } else { headline.textColor = .labelColor }
+    }
+
     static func size(in area:NSRect, detail:Bool, dynamic:Bool) -> NSSize {
         NSSize(width:min(area.width,dynamic ? 430 : 444),
                height:min(area.height,dynamic ? max(340,(area.height * 2 / 3).rounded()) : (detail ? 100 : 54)))
@@ -659,9 +717,9 @@ final class Controls: NSObject, NSWindowDelegate {
         defer { layingOut = false }
         var size = Self.size(in:area,detail:hasRow,dynamic:page != nil)
         if stripVisible {
-            size = NSSize(width:min(area.width,338),height:home ? (ball ? 50 : 54) : 56)
+            size = NSSize(width:min(area.width,teaching == nil ? 338 : 382),height:54)
         } else if ball {
-            size = NSSize(width:50,height:50)
+            size = NSSize(width:54,height:54)
         } else if cardOpen, let card {
             size = card.dimensions(in:area)
         } else if let page {
@@ -677,29 +735,35 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         let w = size.width, h = size.height
         var x = max(area.minX,min(area.maxX,right)-w)
-        if stripVisible && home {
-            let idleX = max(area.minX,min(area.maxX,right)-restingWidth)
-            stripOnLeft = idleX + w > area.maxX && idleX + h >= area.minX + w
+        if let center=activityLink?.ballCenter, teaching != nil, area.contains(center) {
+            stripOnLeft=center.x-27+w>area.maxX
+            x=max(area.minX,min(area.maxX-w,stripOnLeft ? center.x+27-w : center.x-27))
+        } else if stripVisible && (home || compactTask || teaching != nil) {
+            let idleX = max(area.minX,min(area.maxX,right)-restingWidth) + (mirrored && !ball ? restingWidth-h : 0)
+            stripOnLeft = (mirrored || idleX + w > area.maxX) && idleX + h >= area.minX + w
             x = min(area.maxX-w,stripOnLeft ? idleX+h-w : idleX)
         }
         let frame = NSRect(x:x,y:max(area.minY,min(area.maxY,top)-h),width:w,height:h)
         let animate = transition && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         transition = false
         if panel.frame != frame { panel.setFrame(frame,display:true,animate:animate) }
-        panel.contentView?.layer?.cornerRadius = stripVisible ? 22 : ball ? 25 : 20
+        panel.contentView?.layer?.cornerRadius = stripVisible || compactInput ? 0 : ball ? 27 : 20
         panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
         updateStatus()
-        logo.isHidden = activityLink != nil
-        canopy.isHidden = activityLink != nil
+        logo.isHidden = activityLink != nil && teaching == nil
+        canopy.isHidden = logo.isHidden
+        tint.isHidden = !stripVisible
+        if !compactInput { pillMask = nil }
         if !showingActivity { logo.isEnabled = !taskStrip }
-        logo.frame = ball ? NSRect(x:0,y:0,width:50,height:50) : NSRect(x:6,y:6,width:42,height:42)
+        logo.frame = ball ? NSRect(x:0,y:0,width:54,height:54) : NSRect(x:6,y:6,width:42,height:42)
         canopy.frame = NSRect(x:logo.frame.midX-16,y:logo.frame.midY-16,width:32,height:32)
         dot.frame.origin = NSPoint(x:logo.frame.width-11,y:logo.frame.height-11)
         for (i,button) in [more,fold].enumerated() {
             button.isHidden = ball
             button.frame = NSRect(x:w-40-CGFloat(i)*37,y:10,width:34,height:34)
         }
+        defer {updateRing()}
         if stripVisible {
             // One native surface keeps both pieces in sync when the user
             // moves the ball. The gap is outside the visible shape.
@@ -707,7 +771,8 @@ final class Controls: NSObject, NSWindowDelegate {
             let textX:CGFloat = stripOnLeft ? 0 : h+8
             let textEnd = textX + w-h-8
             let circle = CGRect(x:ballX,y:0,width:h,height:h)
-            let pill = CGRect(x:textX,y:0,width:textEnd-textX,height:h)
+            let pill = CGRect(x:textX,y:0,width:max(1,textEnd-textX),height:h)
+            tint.frame=pill
             let mask = stripMask ?? CAShapeLayer()
             // Reveal just the label from the stationary logo. Reusing the mask
             // keeps phase and counter changes from restarting the transition.
@@ -739,14 +804,30 @@ final class Controls: NSObject, NSWindowDelegate {
             for v in [more,fold,composer,speak,primary,openDetail,scroll,divider,commit,secondary] as [NSView] {
                 v.isHidden = true
             }
-            logo.frame = circle.insetBy(dx:4,dy:4)
+            logo.frame = circle
             canopy.frame = NSRect(x:circle.midX-16,y:circle.midY-16,width:32,height:32)
+            if compactTask {
+                logo.toolTip="暂停并补充指令"
+                logo.setAccessibilityLabel(logo.toolTip)
+            }
             if taskStrip { logo.toolTip = "OpenSkydive"; logo.setAccessibilityLabel("OpenSkydive") }
             headline.isHidden = false
             if !showingActivity && home && !homeBusy {
                 title(replyActivity != .idle ? "OpenSkydive · 朗读" : "OpenSkydive · 画板")
             } else if headline.stringValue.isEmpty { title("OpenSkydive") }
-            let textWidth = pill.width - (stop.isHidden ? 28 : 60)
+            if let lesson = teaching {
+                lesson.caption.isHidden = true
+                stop.isHidden = false
+                speak.isHidden = false
+                speak.isEnabled = !paused && voiceAvailable
+                speak.toolTip = recording ? "停止收音" : "语音教学"
+                speak.frame = NSRect(x:textEnd-80,y:10,width:34,height:34)
+                headline.stringValue = "AI 正在学习" + (lesson.revision>0 ? " · 已收到 \(lesson.revision) 条教学" : "")
+                logo.isEnabled = true
+                logo.toolTip = paused ? "继续教学" : "暂停教学"
+                logo.setAccessibilityLabel(logo.toolTip)
+            }
+            let textWidth = max(1,pill.width - (stop.isHidden ? 28 : 60) - (teaching == nil ? 0 : 38))
             headline.frame = NSRect(x:textX+14,y:h/2-21,width:textWidth,height:20)
             status.isHidden = false
             status.frame = NSRect(x:textX+14,y:h/2+1,width:textWidth,height:19)
@@ -755,6 +836,26 @@ final class Controls: NSObject, NSWindowDelegate {
         }
         stripMask = nil
         panel.contentView?.layer?.mask = nil
+        if compactInput {
+            let circle = CGRect(x:mirrored ? w-54 : 0,y:0,width:54,height:54)
+            let pill = CGRect(x:mirrored ? 0 : 62,y:0,width:max(1,w-62),height:54)
+            let mask = pillMask ?? CAShapeLayer()
+            mask.path = PanelMotion.shape(circle,pill)
+            pillMask = mask
+            panel.contentView?.layer?.mask = mask
+            logo.frame = circle
+            canopy.frame = circle.insetBy(dx:11,dy:11)
+            more.isHidden = true
+            fold.frame = NSRect(x:pill.maxX-43,y:10,width:34,height:34)
+            icon(fold,"arrow.up.right","展开输入")
+            composer.isHidden = false
+            composer.placeholder = "说说要做什么…"
+            composer.place(pill,expanded:false)
+            speak.isHidden = false
+            speak.frame = composer.convert(composer.microphoneFrame,to:panel.contentView)
+            for v in [headline,status,primary,openDetail,scroll,divider,commit,secondary] as [NSView] { v.isHidden=true }
+            return
+        }
         let wide = page == .result
         let form = page != nil && !wide
         composer.isHidden = ball || form
@@ -792,7 +893,7 @@ final class Controls: NSObject, NSWindowDelegate {
         var info = "", action = "完成", other = "收起"
         switch page {
         case .launch:
-            heading.stringValue = editable && originalGoal.isEmpty ? "输入任务" : "屏幕共享"
+            heading.stringValue = editable && originalGoal.isEmpty ? "输入任务" : "本次任务的屏幕共享"
             info = initialNote
             action = editable && originalGoal.isEmpty ? "开始" : "允许共享"
             other = "取消任务"
@@ -866,7 +967,7 @@ final class Controls: NSObject, NSWindowDelegate {
             case .access: next = .access
             case .launch: next = .wait
             case .lesson: next = .learn
-            default: next = paused ? .pause : teaching != nil ? .learn : nil
+            default: next = teaching != nil ? .teaching : paused ? .pause : nil
             }
             if next != interactionPhase {
                 interactionPhase = next
@@ -874,7 +975,10 @@ final class Controls: NSObject, NSWindowDelegate {
             }
             // Keep consent and teaching controls in the worker that owns them.
             if !hidden && (pending != nil || paused || teaching != nil || motionDemo) {
-                if !motionDemo {
+                if teaching != nil, let center=link.ballCenter,
+                   let area=NSScreen.screens.first(where:{$0.visibleFrame.contains(center)})?.visibleFrame {
+                    layout(right:anchor.x,top:center.y+27,area:area)
+                } else if !motionDemo && teaching == nil {
                     let area = preferredScreen.visibleFrame
                     layingOut = true
                     panel.setFrameTopLeftPoint(NSPoint(x:area.midX-panel.frame.width/2,y:area.maxY-76))
@@ -888,7 +992,7 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func moveAside(_ point: CGPoint) {
         if let activityLink { activityLink.avoid(point); return }
-        guard covers(point),let area=NSScreen.screens.first?.visibleFrame else{return}
+        guard covers(point),let area=panel.screen?.visibleFrame else{return}
         let x = panel.frame.midX > area.midX ? area.minX + 16 : area.maxX - panel.frame.width - 16
         layingOut = true
         defer { layingOut = false }
@@ -968,13 +1072,57 @@ final class Controls: NSObject, NSWindowDelegate {
         panel.makeFirstResponder(composer.editor)
     }
 
+    private func roll(_ closing:Bool) {
+        guard let mask=pillMask else {return}
+        PanelMotion.roll(mask:mask,art:canopy,circle:logo.frame,pill:composer.frame,closing:closing)
+    }
     @objc func toggleBall() {
+        if closingBall {return}
+        if compactTask && teaching == nil {toggle();return}
+        if teaching != nil {
+            paused.toggle()
+            if paused { teaching?.stopKeys(); correction.cancel(); generation += 1 }
+            pauseChanged?(paused)
+            resize()
+            return
+        }
         if showingActivity { sharedPause?(); return }
-        if !ball { stopListening() }
+        let animate = panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if ball && home && page == nil && !hasRow && !stripVisible {
+            let area=preferredScreen.visibleFrame
+            mirrored = panel.frame.midX < area.midX
+            if mirrored {anchor.x=min(area.maxX,panel.frame.minX + min(area.width,444))}
+        }
+        if !ball {
+            stopListening()
+            if compactInput && animate {
+                closingBall = true
+                roll(true)
+                Task { [weak self] in
+                    try? await Task.sleep(for:.milliseconds(570))
+                    guard let self else{return}
+                    self.closingBall=false
+                    guard self.compactInput else {self.resize();return}
+                    self.collapse()
+                }
+                return
+            }
+            if compactInput {collapse();return}
+        }
         ball.toggle()
         present(nil)
         savePreferences()
-        if !ball && panel.isVisible { focusDraft() }
+        if !ball && panel.isVisible {
+            if compactInput && animate {roll(false)}
+            focusDraft()
+        }
+    }
+
+    private func collapse() {
+        anchor.x = mirrored ? panel.frame.minX + 54 : panel.frame.maxX
+        ball = true
+        present(nil)
+        savePreferences()
     }
 
     func stopListening() {
@@ -1030,6 +1178,9 @@ final class Controls: NSObject, NSWindowDelegate {
 
     private func moreMenu() -> NSMenu {
         let menu = NSMenu()
+        if let teaching {
+            add(menu,"示范一次快捷键",#selector(teachShortcut),checked:teaching.keyMonitor != nil)
+        }
         if home && !homeBusy && pending == nil {
             if !recording && submitting == nil { extraMenu?(menu,true) }
             let board = add(menu,linkedToBoard ? "关闭画板" : "打开屏幕画板",#selector(toggleBoard))
@@ -1068,6 +1219,10 @@ final class Controls: NSObject, NSWindowDelegate {
         moreMenu().popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)
     }
 
+    @objc private func toggleKeyFeedback() {
+        sharedDefaults.set(!(sharedDefaults.object(forKey:KeyboardFeedback.preference) as? Bool ?? true),forKey:KeyboardFeedback.preference)
+        keyFeedback.clear()
+    }
     private func settingsMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle:"识别速率",action:nil,keyEquivalent:"")
@@ -1082,6 +1237,7 @@ final class Controls: NSObject, NSWindowDelegate {
         menu.addItem(withTitle:"操作速度",action:nil,keyEquivalent:"").submenu = movement
         add(menu,"语音结束自动发送",#selector(toggleSend),checked:autoSend)
         if liveCheck != nil { add(menu,"语音反馈",#selector(toggleAnnounce),checked:announce.state == .on) }
+        add(menu,"显示快捷键",#selector(toggleKeyFeedback),checked:sharedDefaults.object(forKey:KeyboardFeedback.preference) as? Bool ?? true)
         return menu
     }
 
@@ -1226,10 +1382,28 @@ final class Controls: NSObject, NSWindowDelegate {
                 let point = cg.location
                 guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
                       let hit, AXUIElementGetPid(hit,&pid) == .success, pid == owner.processIdentifier else { return }
-                lesson.click(point,in:CGDisplayBounds(CGMainDisplayID()))
+                if let tile=DisplayLayout.current().tiles.first(where:{$0.rect.contains(point)}) {lesson.click(point,in:tile.rect)}
                 self.resize()
             }
         }
+    }
+
+    @objc private func teachShortcut() {
+        guard let lesson=teaching,!paused,let owner=NSWorkspace.shared.frontmostApplication else{return}
+        if lesson.keyMonitor != nil {lesson.stopKeys();resize();return}
+        lesson.watchKeys { [weak self,weak lesson] event in
+            guard let self,let lesson,self.teaching===lesson,!self.paused,
+                  NSWorkspace.shared.frontmostApplication==owner,!secureInput(owner.processIdentifier),
+                  let cg=event.cgEvent,cg.getIntegerValueField(.eventSourceUserData) != eventTag,
+                  !event.isARepeat, event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control),
+                  let key=keys.first(where:{$0.value==event.keyCode})?.key,
+                  !["q","delete","backspace","enter"].contains(key) else{return}
+            let flags:[(NSEvent.ModifierFlags,String)]=[(.command,"cmd"),(.control,"ctrl"),(.option,"alt"),(.shift,"shift")]
+            let mods=flags.compactMap{ event.modifierFlags.contains($0.0) ? $0.1:nil }
+            lesson.add(["shortcut":["key":key,"modifiers":mods] as JSON])
+            self.resize()
+        }
+        resize()
     }
 
     func learn(_ topic: String) {
@@ -1289,9 +1463,9 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func lessonResult(_ revision: Int?) -> JSON {
         guard let lesson = teaching else { return ["accepted":false] }
-        let accepted = !lesson.speaking && revision == lesson.revision
+        let accepted = !paused && lesson.keyMonitor == nil && !lesson.speaking && revision == lesson.revision
         let result: JSON = ["accepted":accepted, "revision":lesson.revision,
-                            "notes":lesson.notes, "speaking":lesson.speaking]
+                            "notes":lesson.notes, "speaking":lesson.speaking || lesson.keyMonitor != nil]
         if accepted { finishLesson() }
         return result
     }
@@ -1328,6 +1502,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func pauseForCorrection() {
+        keyFeedback.clear()
         finishLesson()
         clearAnnotation()
         pointer.hide()
