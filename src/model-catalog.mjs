@@ -47,7 +47,7 @@ export function parseCatalog(data) {
     ids.add(id)
     const original = bundled.models.find((m) => m.id === id)
     if (original && original.kind !== kind) throw Error('不能改变已有模型的用途')
-    const common = { id, name, size, optional, ...(bench && { bench }), ...(backend && { backend }) }
+    const common = { id, name, size, optional, ...(row.recommended === true && { recommended: true }), ...(bench && { bench }), ...(backend && { backend }) }
     if (kind === 'weights') {
       const manifest = row.weights && !original ? parseWeights(id, row.weights) : weightInfo(id)
       if (!manifest) throw Error('缺少对应的权重校验清单')

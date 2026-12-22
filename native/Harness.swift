@@ -255,7 +255,13 @@ struct HarnessView: View {
       Image(systemName: item.ready ? (item.weightsOnly == true ? "shippingbox" : "checkmark.circle.fill") : "arrow.down.circle")
         .font(.system(size:20)).foregroundStyle(item.ready && item.weightsOnly != true ? configurationTint : faded).frame(width:25)
       VStack(alignment:.leading,spacing:5) {
-        Text(item.name).font(.system(size:15,weight:.medium))
+        HStack(spacing:7) {
+          Text(item.name).font(.system(size:15,weight:.medium))
+          if item.recommended == true {
+            Text("推荐").font(.caption.weight(.semibold)).foregroundStyle(configurationTint)
+              .padding(.horizontal,7).padding(.vertical,2).background(configurationTint.opacity(0.11),in:Capsule())
+          }
+        }
         Text(item.size + " · " + (item.backend ?? (item.vision == true ? "本机视觉" : "本机对话")))
           .foregroundStyle(faded).font(.callout)
         if let engine = item.engine {

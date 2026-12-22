@@ -77,6 +77,7 @@ struct Job: Identifiable, Decodable {
 struct ModelChoice: Identifiable, Decodable {
   let id, name, size: String
   let vision: Bool?
+  let recommended: Bool?
   let bench, repo, path, backend: String?
   let weightsOnly, visionOnly: Bool?
   let engine, engineVersion: String?

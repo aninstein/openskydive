@@ -115,6 +115,73 @@
     ]
   },
   {
+    "id": "openskydive-9b-preview",
+    "repo": "approximatelabs/OpenSkydive-9B-preview",
+    "revision": "b2e17e2f6a38ff170c890735a62c8dfd49213a22",
+    "files": [
+      [
+        "README.md",
+        16256,
+        "0b9ad2abbbd7508c365408c28f5cec0ab087e96b9f2f68d30871f6d9125d61c6"
+      ],
+      [
+        "config.json",
+        2943,
+        "d58490f25c3589b005d4c99613fd1b6a127cd65f8a49360a08ed8dac8c9217ae"
+      ],
+      [
+        "generation_config.json",
+        116,
+        "e1b6129cc934dbc0a6e8f5fbc279e69cbc50d116a92ceb843db9caa68d40ffd0"
+      ],
+      [
+        "model-00001-of-00004.safetensors",
+        4942706120,
+        "dc36c35bdb65f79353224d31ed066681002feb21c01dba885e2671556eff9e95"
+      ],
+      [
+        "model-00002-of-00004.safetensors",
+        4987757928,
+        "48796f2996c50c816fca782a6af0ee41c774b0fd4b891f3d04b7b2e73542c821"
+      ],
+      [
+        "model-00003-of-00004.safetensors",
+        4954810240,
+        "92f65398a38fba5189eeda86de133f52f56e48ad69a3f532162ab9c7c492646a"
+      ],
+      [
+        "model-00004-of-00004.safetensors",
+        3934446832,
+        "3152ceb5abfb174885d6538e46ea23415fd1f3d63007f2de381c86ca4ac870ee"
+      ],
+      [
+        "model.safetensors.index.json",
+        70379,
+        "7217e36d4f63f4b8a8ab4171e805f6b30a465b6edfa4e12a1dacfd5a6499d440"
+      ],
+      [
+        "preprocessor_config.json",
+        390,
+        "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+      ],
+      [
+        "processor_config.json",
+        1220,
+        "bfbc24af59a3e73a9cd0653b8d4ae758dfaec4e3e6c15dfb1c6c8ee8d5683c85"
+      ],
+      [
+        "tokenizer.json",
+        19990300,
+        "48b0a47d00baa3b3c95e2a0d5233ff07bd2310c15676c4b1964b4dfa3de08e92"
+      ],
+      [
+        "tokenizer_config.json",
+        1338,
+        "3715a03d73a998c88ad0ea80a85a3f2d60be33d68dccd4fcc165c47db18519f0"
+      ]
+    ]
+  },
+  {
     "id": "openskydive-9b",
     "repo": "approximatelabs/OpenSkydive-9B-v0.1-pre-alpha",
     "revision": "2452e4d1d0854bc9c76d4d40c0bf34b9560ab55e",

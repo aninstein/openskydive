@@ -76,7 +76,7 @@ test('agent registration is project scoped, repeatable and preserves conflicts',
   }
 })
 
-test('clean home lists seven ranked downloads, no installed models and only one default', (t) => {
+test('clean home lists eight ranked downloads, no installed models and only one default', (t) => {
   const cwd = temp(t)
   const run = (...args) =>
     JSON.parse(execFileSync(process.execPath, [cli, ...args], { cwd, env: { ...process.env, HOME: cwd } }))
@@ -84,10 +84,11 @@ test('clean home lists seven ranked downloads, no installed models and only one 
   assert.deepEqual(info.installed, [])
   assert.equal(info.selected, 'qwen3-vl:4b-instruct')
   assert.deepEqual(
-    info.available.slice(0, 7).map((x) => x.id),
+    info.available.slice(0, 8).map((x) => x.id),
     [
       'swooplet-omni-2b',
       'dexter-1-0.8b',
+      'openskydive-9b-preview',
       'openskydive-9b',
       'holo-3.1-0.8b',
       'ui-tars-1.5-7b',
