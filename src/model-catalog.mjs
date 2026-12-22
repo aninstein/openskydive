@@ -66,20 +66,27 @@ export function parseCatalog(data) {
   })
 }
 
+// A pinned legacy revision remains addressable for owners to verify or remove.
+// Never advertise it, including when loading an older cached feed offline.
+const retired = 'openskydive-9b'
 const defaults = parseCatalog(bundled)
+const legacy = parseCatalog({
+  version: 1,
+  models: [{ id: retired, name: 'OpenSkydive-9B v0.1', size: '18.84 GB', kind: 'weights' }],
+})
 // Remember the metadata of additional Ollama tags after successful installs.
 // This file never makes a model count as installed.
 function additional() {
   try {
     const items = parseCatalog(JSON.parse(readFileSync(records, 'utf8')))
-    return items.filter((item) => !defaults.some((d) => d.id === item.id))
+    return items.filter((item) => item.id !== retired && !defaults.some((d) => d.id === item.id))
   } catch {
     return []
   }
 }
-const known = new Map([...defaults, ...additional()].map((m) => [m.id, m]))
+const known = new Map([...legacy, ...defaults, ...additional()].map((m) => [m.id, m]))
 export function rememberDownload(item) {
-  if (defaults.some((m) => m.id === item.id)) return
+  if (item.id === retired || defaults.some((m) => m.id === item.id)) return
   const saved = additional().filter((m) => m.id !== item.id)
   saved.push(item)
   const models = saved.map(({ id, name, size, optional, vision, manifest }) =>
@@ -112,6 +119,7 @@ export function registerStoreTag(item) {
 }
 let fingerprint
 function apply(rows) {
+  rows = rows.filter((m) => m.id !== retired)
   const shown = new Set(rows.map((m) => m.id))
   for (const row of rows) known.set(row.id, row)
   // Keep installed models usable after a delisting. Always offer the default
