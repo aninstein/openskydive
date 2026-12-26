@@ -1,18 +1,18 @@
 <p align="center">
-  <a href="http://www.lichangan.com/"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
+  <a href="https://www.openskydive.cn/"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/">Website</a> · <a href="http://www.lichangan.com/docs.en.html">Product docs</a> · <a href="#how-does-openskydive-differ-from-skydive">Architecture</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a> · <a href="README.md">简体中文</a>
+  <a href="https://www.openskydive.cn/">Website</a> · <a href="https://www.openskydive.cn/docs.en.html">Product docs</a> · <a href="#how-does-openskydive-differ-from-skydive">Architecture</a> · <a href="#get-started">Get started</a> · <a href="#navigation-benchmark">Benchmark</a> · <a href="docs/demos.en.md">Demos</a> · <a href="docs/cli.en.md">MCP &amp; CLI</a> · <a href="README.md">简体中文</a>
 </p>
 
 **Give your AI agent control of your Mac.** OpenSkydive is an open-source MCP server and CLI that finds controls, uses the mouse and keyboard, and checks the screen again to verify the result.
 
 [![Watch the 96-second OpenSkydive introduction. See an editor search, the MCP and CLI architecture, and how the agent checks the result.](docs/media/intro.webp)](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)
 
-**[▶ Project overview · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)** · [Full PyCharm walkthrough · 07:26](http://www.lichangan.com/) · [Download the short video](docs/media/intro.mp4)
+**[▶ Project overview · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)** · [Full PyCharm walkthrough · 07:26](https://www.openskydive.cn/) · [Download the short video](docs/media/intro.mp4)
 
 How do you know a shortcut actually opened project search? Follow one request as OpenSkydive inspects the window, reuses a learned action and checks for the search panel. **Mandarin AI narration with burned-in Chinese captions.**
 
@@ -92,9 +92,9 @@ An arrow should point to the search box without changing its contents. Run `open
 
 Why can a correct password still leave you without a login token? OpenSkydive studies the editor, clicks through to method definitions and returns to the caller. A click-through overlay tracks password checks, two-factor verification and token issuance.
 
-[![Watch the 75-second demo in Mandarin · Trace Erupt login in IntelliJ IDEA](docs/media/erupt-login.webp)](http://www.lichangan.com/assets/erupt-login.mp4)
+[![Watch the 75-second demo in Mandarin · Trace Erupt login in IntelliJ IDEA](docs/media/erupt-login.webp)](https://www.openskydive.cn/assets/erupt-login.mp4)
 
-[▶ Watch the 75-second demo in Mandarin](http://www.lichangan.com/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · One continuous screen recording. A local script synchronizes mouse actions with prerecorded narration.
+[▶ Watch the 75-second demo in Mandarin](https://www.openskydive.cn/assets/erupt-login.mp4) · CLI + MCP 1.4.0 · One continuous screen recording. A local script synchronizes mouse actions with prerecorded narration.
 
 ## LiveClick · 15 mouse challenges
 
