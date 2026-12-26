@@ -1,18 +1,18 @@
 <p align="center">
-  <a href="http://www.lichangan.com/index.zh.html"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
+  <a href="https://www.openskydive.cn/"><img src="brand/light.svg" width="72" height="72" alt="OpenSkydive"></a>
 </p>
 
 <h1 align="center">OpenSkydive</h1>
 
 <p align="center">
-  <a href="http://www.lichangan.com/index.zh.html">官网</a> · <a href="http://www.lichangan.com/docs.html">产品文档</a> · <a href="#skydive-和-openskydive-有什么区别">架构对比</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a> · <a href="README.en.md">English</a>
+  <a href="https://www.openskydive.cn/">官网</a> · <a href="https://www.openskydive.cn/docs.html">产品文档</a> · <a href="#skydive-和-openskydive-有什么区别">架构对比</a> · <a href="#快速开始">快速开始</a> · <a href="#自然语言导航评测">导航评测</a> · <a href="docs/demos.md">能力展示</a> · <a href="docs/cli.md">MCP 与 CLI</a> · <a href="README.en.md">English</a>
 </p>
 
 **让 AI 操作你的 Mac。** OpenSkydive 通过 MCP 和 CLI 识别屏幕上的控件、操作键鼠，再看一遍屏幕，确认任务是否完成。
 
 [![播放 OpenSkydive 项目介绍，1 分 36 秒。演示在编辑器中搜索代码、MCP 与 CLI 架构，以及如何验证操作结果。](docs/media/intro.webp)](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)
 
-**[▶ 项目介绍 · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)**　[PyCharm 源码讲解完整版 · 07:26](http://www.lichangan.com/index.zh.html)　[下载短片](docs/media/intro.mp4)
+**[▶ 项目介绍 · 01:36](https://cdn.jsdelivr.net/gh/aninstein/openskydive@v1.4.1/docs/media/intro.mp4)**　[PyCharm 源码讲解完整版 · 07:26](https://www.openskydive.cn/)　[下载短片](docs/media/intro.mp4)
 
 按下快捷键之后，怎么知道全项目搜索真的打开了？短片用这个例子讲解 OpenSkydive 如何观察窗口、复用学过的操作，再检查搜索面板是否出现。**AI 中文解说，内嵌中文字幕。**
 
