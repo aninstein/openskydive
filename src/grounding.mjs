@@ -1,3 +1,20 @@
+import { requestedGesture, allowedAction } from './navigation-keys.mjs'
+import { checkGesture } from './capabilities.mjs'
+
+// A single-point model can supply a location, never choose a modifier.
+// Only bind an explicit, unambiguous user gesture on a negotiated local path.
+export function bindPoint(goal,point,state) {
+  const requested=requestedGesture(goal)
+  if (!requested || state.mode==='guide')return point
+  if (state.mode!=='control' || !state.capabilities?.gestures?.phasedReceipt ||
+      requested.kind!==point.kind || !['click','doubleClick','rightClick'].includes(point.kind) ||
+      point.modifiers!==undefined || !allowedAction(goal,requested) ||
+      /禁止|不要|别按|do not|don't|instead of/iu.test(goal))return {kind:'blocked'}
+  const action={...point,...requested}
+  try {checkGesture(state.capabilities,action)} catch {return {kind:'blocked'}}
+  return action
+}
+
 // Decode exactly one pointing action. Never replay model text, key presses or multi-step programs.
 export function pointAction(text, { width, height, mode }) {
   const match = /^(click|show|right|double) ([0-9]{3}) ([0-9]{3})$/.exec(text.trim())

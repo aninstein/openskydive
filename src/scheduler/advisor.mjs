@@ -30,11 +30,12 @@ export async function advise(spec, generate) {
   return { ...policy, intent: answer.action }
 }
 export async function localAdvice(spec, signal) {
-  const { ready } = await import('../ollama.mjs')
+  if(process.env.OPENSKYDIVE_LIVE_SCHEDULER!=='1')return { decision:'review',reason:'host-review' }
+  const {isRealtime,usesMotor,liveConfig}=await import('../live-config.mjs')
   const { selectedModel } = await import('../models.mjs')
   const { infer } = await import('../inference.mjs')
   const model = selectedModel()
-  if (!ready(model)) return { decision: 'review', reason: 'local-model-unavailable' }
+  if (!isRealtime(model)||usesMotor(liveConfig())) return { decision: 'review', reason: 'live-model-unavailable' }
   try {
     return await infer({ model }, signal, (generate) => advise(spec, generate))
   } catch {

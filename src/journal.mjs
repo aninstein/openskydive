@@ -1,5 +1,6 @@
 // A log id never grants control over a running desktop session.
 import { randomUUID } from 'node:crypto'
+import { commandTrace } from './trace.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -21,7 +22,7 @@ export function clean(value, length = 1200) {
     .replace(/[\w.+-]+@[\w.-]+\.\w+/g, '[邮箱]')
 }
 
-function directory() {
+export function journalDirectory() {
   const root = join(homedir(), '.openskydive')
   const logs = join(root, 'logs')
   for (const path of [root, logs]) {
@@ -35,7 +36,7 @@ function directory() {
 
 function file(id, flags, use) {
   if (!idPattern.test(id)) throw Error('Invalid log id')
-  const fd = openSync(join(directory(), id + '.log'), flags | fs.O_NOFOLLOW | fs.O_NONBLOCK, 0o600)
+  const fd = openSync(join(journalDirectory(), id + '.log'), flags | fs.O_NOFOLLOW | fs.O_NONBLOCK, 0o600)
   try {
     const stat = fstatSync(fd)
     if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o077) || stat.size > limit)
@@ -50,7 +51,7 @@ function evidence(data) {
   const record = {}
   for (const key of ['status','bundle','phase','route','title','origin','action','displayReason','layoutVersion'])
     if (typeof data[key] === 'string') record[key] = clean(data[key], 140)
-  for (const key of ['completed','matched','interrupted','verified','stale','step','displayID','windowID','inputDisplay','windowDisplay','startDisplay','sourceDisplay'])
+  for (const key of ['cachedTokens','inferenceMs','elapsedMs','dispatchMs','frames','completed','matched','interrupted','verified','stale','step','displayID','windowID','inputDisplay','windowDisplay','startDisplay','sourceDisplay'])
     if (typeof data[key] === 'boolean' || Number.isSafeInteger(data[key])) record[key] = data[key]
   if (data.controls) record.labels = labels(data.controls.filter(c => !/textfield|textarea|secure|password/i.test(c.role)))
   if (data.ocr) record.ocr = labels(data.ocr)
@@ -75,7 +76,7 @@ export function journal(existing) {
   let disabled = false
   try {
     file(logId, fs.O_WRONLY | (existing ? 0 : fs.O_CREAT | fs.O_EXCL), () => {})
-    info.logPath = join(directory(), logId + '.log')
+    info.logPath = join(journalDirectory(), logId + '.log')
   } catch (e) {
     if (existing) throw e
     disabled = true
@@ -85,7 +86,14 @@ export function journal(existing) {
   function write(event, data = {}) {
     if (disabled) return
     try {
-      const line = JSON.stringify({ at: new Date().toISOString(), event, ...evidence(data) }) + '\n'
+      // Timing has a stricter allowlist than observation evidence. Never
+      // duplicate screen text, frame tokens or native errors in these records.
+      const fields = event === 'command' ? commandTrace(data.phase, data) : evidence(data)
+      if (event === 'command') {
+        if (!fields.commandID) return
+        fields.phase = data.phase
+      }
+      const line = JSON.stringify({ at: new Date().toISOString(), event, ...fields }) + '\n'
       file(logId, fs.O_WRONLY | fs.O_APPEND, (fd, size) => {
         if (size + Buffer.byteLength(line) > limit) { info.logging = 'full'; return }
         writeFileSync(fd, line)
@@ -112,7 +120,7 @@ export function readLog(logId, offset = 0) {
 }
 
 export function listLogs() {
-  const root = directory()
+  const root = journalDirectory()
   return readdirSync(root).filter(name => name.endsWith('.log') && idPattern.test(name.slice(0,-4)))
     .flatMap(name => {
       const logId = name.slice(0,-4)

@@ -1,5 +1,6 @@
 // Only derived geometry and contrast leave this process. No screenshots or
 // accessibility values are returned to the host or written to the journal.
+import { createHash, randomUUID } from 'node:crypto'
 import { PNG } from 'pngjs'
 
 export function scrollNodes() {
@@ -84,4 +85,23 @@ export async function mapPage(page,doc,safe) {
     return {viewport:[image.width,image.height],structure,
       surfaces:doc.surfaces.map(box=>({box,contrast:contrast(image,box)}))}
   } finally { await session.detach().catch(()=>{}) }
+}
+
+// Equality stays inside this run. Do not expose URL parameters or DOM IDs.
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export class WebPageState {
+  scope=randomUUID()
+  epoch=0
+  pageRev=0
+  viewRev=0
+  navigate(){this.epoch++}
+  observe(url,doc,overview,regions) {
+    const page=digest([this.epoch,url,doc.title,overview.structure?.filter(n=>n.role==='main'||n.role==='heading')])
+    const view=digest([overview.viewport,overview.structure,regions,doc.controls,doc.text])
+    if(page!==this.page)this.pageRev++
+    if(page!==this.page || view!==this.view)this.viewRev++
+    this.page=page
+    this.view=view
+    return {scope:this.scope,pageRev:this.pageRev,viewRev:this.viewRev,pageKnown:true}
+  }
 }

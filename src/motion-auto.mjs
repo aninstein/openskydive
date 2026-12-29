@@ -1,8 +1,7 @@
+import { isRealtime, useRealtime } from './realtime-client.mjs'
 import { withTaskIndicator } from './bridge.mjs'
 import { visualPlan, visualRun } from './visual-control.mjs'
-import { withVisualModel } from './visual-model.mjs'
 import { validName } from './visual-executor.mjs'
-import { ready, withModel } from './ollama.mjs'
 import { selectedModel, checkModel } from './models.mjs'
 import { webURL } from './browser.mjs'
 import { runMotion } from './motion-native.mjs'
@@ -52,8 +51,8 @@ export async function playGame(options, io = {}) {
     report = () => {},
     save = () => {},
   } = io
-  checkModel(model)
-  if (!ready(model)) throw Error('请先安装本机视觉模型')
+  if(!isRealtime(model))checkModel(model)
+  if (!io.api && !isRealtime(model)) throw Error('请先配置 Live 模型')
   const run = (active,phase) => runTrials({url,goal,attempts,audio,discover,visual,controls,model,report,save,io},active,phase)
   return io.api || io.makeHelper ? run(signal) : withTaskIndicator('model', signal, run)
 }
@@ -61,13 +60,6 @@ export async function playGame(options, io = {}) {
 async function runTrials({url,goal,attempts,audio,discover,visual,controls,model,report,save,io},signal,phase) {
   const trials = []
   const play = async (api) => {
-    // Load the on-device model while Chrome opens. Never wait for a warm-up
-    // to send input and never send a frame in this request.
-    if ((discover || visual) && !io.api) {
-      void api('generate', { model, stream: false, prompt: '', options: { num_ctx: 4096 } }, signal).catch(
-        () => {},
-      )
-    }
     let tuning = { seconds: visual || discover ? 105 : 30, lead: 18 }
     for (let n = 1; n <= attempts; n++) {
       signal.throwIfAborted()
@@ -202,7 +194,5 @@ async function runTrials({url,goal,attempts,audio,discover,visual,controls,model
   }
   return io.api
     ? play(io.api)
-    : visual || discover
-      ? withVisualModel(signal, play, model)
-      : withModel(signal, play)
+    : useRealtime(model,signal,play)
 }

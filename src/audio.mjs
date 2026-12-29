@@ -1,3 +1,5 @@
+import { AudioClock } from './audio-clock.mjs'
+import { createInterface } from 'node:readline'
 import { withTaskIndicator } from './bridge.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -66,11 +68,12 @@ export function createDetector(emit) {
   }
 }
 
-export async function withAudio(signal, onEvent, task) {
+export async function withAudio(signal, onEvent, task, timed=false) {
   signal.throwIfAborted()
   const controller = new AbortController()
   const active = AbortSignal.any([signal, controller.signal])
-  const tap = spawn(helper, [], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const clock=timed ? new AudioClock(onEvent,createDetector):null
+  const tap = spawn(helper, timed ? ['--clock-v1']:[], { stdio: ['ignore', 'pipe', 'pipe',timed?'pipe':'ignore'] })
   const closed = new Promise((resolve) => tap.once('close', resolve))
   const fail = (err) => controller.abort(err)
   tap.on('error', () => fail(Error('Audio capture unavailable. Run npm run build:audio')))
@@ -84,8 +87,22 @@ export async function withAudio(signal, onEvent, task) {
       const timeout = AbortSignal.any([active, AbortSignal.timeout(6000)])
       const cancel = () => reject(timeout.reason)
       timeout.addEventListener('abort', cancel, { once: true })
+      const ready=()=>{timeout.removeEventListener('abort',cancel);resolve()}
+      if(clock) {
+        const metadata=tap.stdio[3]
+        metadata.on('error',fail)
+        metadata.on('end',()=>fail(Error('Audio clock unavailable')))
+        createInterface({input:metadata}).on('line',line=>{
+          if(active.aborted)return
+          try {if(clock.metadata(JSON.parse(line)))ready()} catch(err){fail(err)}
+        })
+      }
       tap.stdout.on('data', (chunk) => {
         if (active.aborted) return
+        if(clock){
+          try {if(clock.pcm(chunk))ready()}catch(err){fail(err)}
+          return
+        }
         const data = tail.length ? Buffer.concat([tail, chunk]) : chunk
         const bytes = data.length - (data.length % 4)
         tail = data.subarray(bytes)

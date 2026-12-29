@@ -10,6 +10,9 @@ import AppKit
               goal.localizedCaseInsensitiveContains(name) else {return}
         matches[name,default:[]].insert(bundle)
     }
+    // The Codex desktop bundle may be displayed as ChatGPT.
+    if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.openai.codex"),
+       Bundle(url:url)?.bundleIdentifier=="com.openai.codex" {include("Codex","com.openai.codex")}
     let roots = OpenTarget.appDirectories(home:NSHomeDirectory())
     for path in roots {
         let root = URL(fileURLWithPath:path,isDirectory:true)
@@ -35,6 +38,10 @@ import AppKit
     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ChatAccess.bundle),
        Bundle(url: url)?.bundleIdentifier == ChatAccess.bundle {
         for label in ["微信", "WeChat"] { include(label, ChatAccess.bundle) }
+    }
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.electron.lark"),
+       Bundle(url:url)?.bundleIdentifier=="com.electron.lark" {
+        for label in ["飞书","Lark","Feishu"] {include(label,"com.electron.lark")}
     }
     for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
         if let name=app.localizedName,let id=app.bundleIdentifier {include(name,id)}

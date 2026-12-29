@@ -103,6 +103,71 @@ struct DesktopWindow {
             return Self(id:id,pid:pid,rect:r,screen:owner.id)
         }
     }
+    // A full-screen JetBrains title bar can be a separate layer-zero
+    // window. Only pair an exact top strip with its focused AX window.
+    func titleStrip(of window:Self) -> Bool {
+        pid == window.pid && screen == window.screen && rect.height <= 44 &&
+        window.rect.height > 2*rect.height && rect.origin == window.rect.origin &&
+        rect.width == window.rect.width
+    }
+
+    // A single accessible document may have several compositor surfaces
+    // (full-screen backdrop, content and toolbar). Never collapse two
+    // documents, sheets or dialogs just because their bounds are similar.
+    func decoration(of main:Self) -> Bool {
+        guard pid==main.pid, screen==main.screen, id != main.id else{return false}
+        if rect==main.rect {return true}
+        return rect.minX==main.rect.minX && rect.width==main.rect.width &&
+            rect.height<=min(96,main.rect.height/8) &&
+            (rect.minY==main.rect.minY || rect.maxY==main.rect.minY)
+    }
+    // Some full-screen apps draw a toolbar and its expanded background
+    // as separate surfaces overlapping the top edge of the focused document.
+    func topOverlay(of main:Self) -> Bool {
+        pid==main.pid && screen==main.screen && id != main.id &&
+        rect.minX==main.rect.minX && rect.width==main.rect.width &&
+        rect.minY<main.rect.minY && rect.maxY>=main.rect.minY &&
+        rect.height<=min(180,main.rect.height/5)
+    }
+    static func surfaces(_ rows:[Self], standard:[CGRect], other:[CGRect]) -> [Self] {
+        guard let first=rows.first, rows.count>1,
+              rows.allSatisfy({$0.pid==first.pid && $0.screen==first.screen}),
+              standard.count==1, let main=rows.first(where:{$0.matches(standard[0])}),
+              !other.contains(where:{r in rows.contains(where:{$0.matches(r)})})
+              else{return rows}
+        return rows.filter{!$0.decoration(of:main)}
+    }
+    static func resolved(_ rows:[Self]) -> [Self] {
+        guard rows.count>1,AXIsProcessTrusted() else{return rows}
+        var removed=Set<CGWindowID>()
+        for group in Dictionary(grouping:rows,by:{$0.pid}).values where group.count>1 {
+            for same in Dictionary(grouping:group,by:{$0.screen}).values where same.count>1 {
+                guard same.contains(where:{a in same.contains(where:{$0.decoration(of:a)}) ||
+                    (a.rect.width<320 && a.rect.height<96)}) else{continue}
+                let app=AXUIElementCreateApplication(same[0].pid)
+                AXUIElementSetMessagingTimeout(app,0.2)
+                guard let list=attribute(app,kAXWindowsAttribute) as? [AXUIElement] else{continue}
+                var standard=[CGRect](),other=[CGRect](),tips=[CGRect]()
+                for node in list where attribute(node,kAXMinimizedAttribute) as? Bool != true {
+                    guard let r=elementRect(node),same.contains(where:{$0.matches(r)}) else{continue}
+                    let role=attribute(node,kAXSubroleAttribute) as? String
+                    if role=="AXStandardWindow" {standard.append(r)}
+                    else if role=="AXUnknown" && attribute(node,kAXMainAttribute) as? Bool==false {
+                        if r.width<320 && r.height<96 && attribute(node,kAXModalAttribute) as? Bool != true {tips.append(r)}
+                    } else {other.append(r)}
+                }
+                let keep=Set(surfaces(same,standard:standard,other:other).filter { w in
+                    // A tooltip left by the previous hover isn't a document.
+                    guard tips.contains(w.rect),!other.contains(w.rect),!standard.contains(w.rect),
+                          standard.contains(where:{$0.contains(w.rect)}) else{return true}
+                    return false
+                }.map{$0.id})
+                for w in same where !keep.contains(w.id){removed.insert(w.id)}
+            }
+        }
+        return rows.filter{!removed.contains($0.id)}
+    }
+
     func matches(_ r:CGRect) -> Bool {
         abs(r.minX-rect.minX)<4 && abs(r.minY-rect.minY)<4 && abs(r.width-rect.width)<4 && abs(r.height-rect.height)<4
     }
@@ -159,30 +224,5 @@ struct DesktopWindow {
     func move(_ next:CGDirectDisplayID, reason:String) throws {
         guard layout.tile(next) != nil, !locked || next==id else {throw Failure("任务已锁定在"+label+"，已停止跨屏操作")}
         if id != next { id=next;self.reason=reason }
-    }
-}
-
-extension DisplayLayout {
-    static func checkMapping() throws {
-        func screen(_ id:UInt32,_ x:Int,_ y:Int,_ scale:Int=1) -> Tile {
-            Tile(id:id,rect:CGRect(x:x,y:y,width:800,height:600),pixels:CGSize(width:800*scale,height:600*scale))
-        }
-        let a=screen(27,0,0), b=screen(55,0,-600,2), c=screen(9,-800,0), d=screen(7,800,0,2)
-        let crop=Display(c.id,region:CGRect(x:-750,y:45,width:175,height:98),density:2)
-        guard try crop.global(40,30)==CGPoint(x:-730,y:60),crop.pixel(CGPoint(x:-730,y:60))==[40,30],
-              (try? crop.global(350,20))==nil else {throw Failure("display crop mapping")}
-        let stacked=Self([a,b],primary:a.id)
-        let mixed=Self([a,d,b,c],primary:a.id)
-        guard try Self([a],primary:a.id).resolve("main",from:a.id)==a.id,
-              try stacked.resolve("above",from:a.id)==b.id,
-              try stacked.resolve("below",from:b.id)==a.id,
-              (try? stacked.resolve("leftmost",from:a.id))==nil,
-              (try? mixed.resolve("left",from:d.id))==nil,
-              try mixed.resolve("rightmost",from:c.id)==d.id,
-              try mixed.resolve("1",from:d.id)==c.id,
-              (try? stacked.resolve("id:9",from:a.id))==nil,
-              mixed.owner(CGRect(x:-80,y:5,width:100,height:80))?.id==c.id,
-              mixed.owner(CGRect(x:-300,y:-800,width:40,height:40))==nil,
-              mixed != stacked,b.scale==2 else {throw Failure("display layout routing")}
     }
 }

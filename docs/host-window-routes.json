@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 2,
+  "stage": "manual-ui-check",
+  "platform": "macOS",
+  "windowPolicy": "newConversationInHost",
+  "steps": [
+    "clickHost",
+    "verifyHost",
+    "preserveExistingDraft",
+    "clickNewConversation",
+    "verifyBlankComposer",
+    "selectAndVerifyWorkspace",
+    "verifyBlankComposerAfterWorkspaceChange",
+    "clickComposer",
+    "verifyFocus",
+    "typeKeyboard",
+    "verifyExactMessage",
+    "clickSendOnce",
+    "verifyMessage",
+    "verifyConversationIdentity",
+    "awaitOpenSkydiveClaim"
+  ],
+  "routes": {
+    "codex": {
+      "bundleId": "com.openai.codex",
+      "inspectedVersion": "26.1215.41732",
+      "newConversation": [
+        "新建聊天",
+        "New chat"
+      ],
+      "workspace": [
+        "项目",
+        "Project"
+      ],
+      "composerScope": "mainConversation",
+      "sendCandidates": [
+        "发送",
+        "Send"
+      ],
+      "exclude": [
+        "终端",
+        "搜索",
+        "评论"
+      ],
+      "observed": [
+        "bundleIdentity"
+      ],
+      "verifiedForAutomaticSend": false,
+      "check": {
+        "status": "blocked",
+        "reason": "computer-use-denied",
+        "messageSent": false
+      }
+    },
+    "dsh": {
+      "bundleId": "com.deepseek.dsh",
+      "inspectedVersion": "0.3.0-rc.3",
+      "newConversation": [
+        "新会话",
+        "新建会话"
+      ],
+      "workspace": [
+        "选择工作区"
+      ],
+      "composerScope": "描述你想要构建的内容",
+      "sendCandidates": [
+        "发送消息"
+      ],
+      "exclude": [
+        "搜索会话名称",
+        "开始录音"
+      ],
+      "observed": [
+        "bundleIdentity",
+        "newConversationClick",
+        "workspaceSelector",
+        "composer",
+        "disabledSend",
+        "composerFocus",
+        "asciiExactBeforeSend",
+        "sendClick",
+        "conversationTitle",
+        "replyWithIdentifier"
+      ],
+      "verifiedForAutomaticSend": false,
+      "newConversationScope": "sidebarTop",
+      "composerReadback": "editableValue",
+      "sendAnchor": "rightOfMicrophone",
+      "excludedComposer": [
+        "搜索工作区",
+        "搜索会话名称",
+        "发消息或创建任务"
+      ],
+      "check": {
+        "status": "ui-roundtrip",
+        "id": "DSH-127A",
+        "title": "OpenSkydive DSH-127A connection check",
+        "characters": 759,
+        "inputUnits": 131,
+        "messageSent": true,
+        "reply": "DSH-127A: unavailable",
+        "toolCallVerified": false,
+        "unicodeCheck": "mismatch-not-sent"
+      }
+    },
+    "trae": {
+      "bundleId": "cn.trae.app",
+      "inspectedVersion": "3.4.38",
+      "newConversation": [
+        "新建任务"
+      ],
+      "workspace": [
+        "选择设备",
+        "选择工作目录"
+      ],
+      "composerScope": "Build With TRAE",
+      "sendCandidates": [],
+      "exclude": [
+        "新建 IDE 窗口",
+        "打开 Trae IDE",
+        "AgentTeam",
+        "添加文件及更多",
+        "调用插件",
+        "历史任务组内的新建任务",
+        "麦克风",
+        "语音波形"
+      ],
+      "observed": [
+        "bundleIdentity",
+        "newConversationClick",
+        "workspaceSelector",
+        "composer",
+        "composerFocus",
+        "asciiExactBeforeSend",
+        "sendClick",
+        "conversationTitle",
+        "replyWithIdentifier"
+      ],
+      "verifiedForAutomaticSend": false,
+      "newConversationScope": "agentSidebarTop",
+      "composerReadback": "editableText",
+      "sendAnchor": "upArrowAtRightEdgeOfComposerAfterVoiceControls",
+      "requireVisible": [
+        "工作范围 · Agent",
+        "Build With TRAE",
+        "选择工作目录"
+      ],
+      "check": {
+        "status": "ui-roundtrip",
+        "id": "TRAE-127B",
+        "title": "OpenSkydive TRAE-127B Tool Check",
+        "characters": 761,
+        "inputUnits": 131,
+        "messageSent": true,
+        "reply": "TRAE-127B: unavailable",
+        "toolCallVerified": false,
+        "unicodeCheck": "not-tested"
+      }
+    }
+  }
+}

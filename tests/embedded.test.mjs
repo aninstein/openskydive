@@ -1,3 +1,4 @@
+const selection=()=>({model:'gpt-realtime-2.1',revision:'51454a77-37dc-4b64-8a56-405ff1778c80'})
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EmbeddedBoard, route, registerPanel } from '../src/embedded.mjs'
@@ -14,13 +15,13 @@ test('desktop and classic web bind the same embedded route without starting a li
     const register=({path})=>{paths.push(path)}
     const ctx={inject(_,f){f(ctx)},effect(f){f()},get(key){return ctx[key]},
       connection:modern?{fetch:{register}}:undefined,webServer:{register}}
-    registerPanel(ctx,new EmbeddedBoard({file:null}))
+    registerPanel(ctx,new EmbeddedBoard({selection,file:null}))
     assert.deepEqual(paths,['/api/openskydive.tasks'])
   }
 })
 
 test('only same-origin panel POST requests are admitted and errors redact input',async()=>{
-  const board=new EmbeddedBoard({file:null})
+  const board=new EmbeddedBoard({selection,file:null})
   const post=(body,custom=headers)=>route(board,new Request(url,{method:'POST',headers:custom,body}))
   assert.equal((await route(board,new Request(url))).status,403)
   assert.equal((await post('{}',{})).status,403)
@@ -36,13 +37,13 @@ test('only same-origin panel POST requests are admitted and errors redact input'
 
 test('embedded queue holds, cancels, retries and obeys DSH input restrictions',async()=>{
   const calls=[]
-  const board=new EmbeddedBoard({file:null,blocked:()=>true,run:async job=>{
+  const board=new EmbeddedBoard({selection,file:null,blocked:()=>true,run:async job=>{
     calls.push(job);return {status:'marked',completed:1}
   }})
   const send=(op,params)=>board.handle({op,client,...params})
-  await assert.rejects(send('add',{goal,remote,mode:'control'}),/DSH/)
+  await assert.rejects(send('add',{goal,live:selection().revision,mode:'control'}),/DSH/)
   await send('hold',{held:true})
-  const {jobs:[job]}=await send('add',{goal,remote,kind:'long'})
+  const {jobs:[job]}=await send('add',{goal,live:selection().revision,kind:'long'})
   assert.equal(job.state,'queued')
   assert.equal(job.limit,24)
   await send('cancel',{id:job.id})
@@ -58,7 +59,7 @@ test('embedded queue holds, cancels, retries and obeys DSH input restrictions',a
 
 test('partial speech belongs only to its initiating panel and cancellation releases the helper',async()=>{
   let stopped=false
-  const board=new EmbeddedBoard({file:null,connect:()=>({
+  const board=new EmbeddedBoard({selection,file:null,connect:()=>({
     send(_,signal,partial){
       partial('临时转写')
       return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('cancelled'))))
@@ -80,7 +81,7 @@ test('partial speech belongs only to its initiating panel and cancellation relea
 test('permission actions pass only a single known destination to the Mac helper',async()=>{
   const calls=[]
   let stops=0
-  const board=new EmbeddedBoard({file:null,blocked:()=>true,connect:()=>({
+  const board=new EmbeddedBoard({selection,file:null,blocked:()=>true,connect:()=>({
     send(message){calls.push(message);return {accessibility:'missing'}},
     stop(){stops++}
   })})
@@ -105,11 +106,11 @@ test('permission actions pass only a single known destination to the Mac helper'
 
 test('the embedded task manager submits a direct execution and reports the loaded server version',async()=>{
   const calls=[]
-  const board=new EmbeddedBoard({file:null,run:async(job,signal,progress,blocked,submitted)=>{
+  const board=new EmbeddedBoard({selection,file:null,run:async(job,signal,progress,blocked,submitted)=>{
     calls.push([job.routine,submitted,blocked()])
     return {status:'opened',completed:1}
   }})
-  const state=await board.handle({op:'add',client,goal:'查看今天的创业板指',remote,mode:'control'})
+  const state=await board.handle({op:'add',client,goal:'查看今天的创业板指',live:selection().revision,mode:'control'})
   assert.match(state.version,/^\d+\.\d+\.\d+/)
   await board.queue.idle
   assert.deepEqual(calls,[[undefined,true,false]])

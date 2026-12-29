@@ -1,0 +1,128 @@
+{
+  "status": "planned",
+  "completed": 0,
+  "successCriteria": "在飞书查找昌老师并创建日程成功",
+  "steps": [
+    {
+      "goal": "打开飞书",
+      "controller": "quick",
+      "mode": "control",
+      "action": "open",
+      "target": "飞书",
+      "expected": "飞书应用打开"
+    },
+    {
+      "goal": "点击搜索框",
+      "controller": "vision",
+      "mode": "control",
+      "action": "click",
+      "target": "搜索框",
+      "expected": "搜索框聚焦"
+    },
+    {
+      "goal": "在搜索框输入“昌老师”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "type",
+      "target": "搜索框",
+      "value": "昌老师",
+      "expected": "搜索框内显示“昌老师”"
+    },
+    {
+      "goal": "点击搜索结果中的“昌老师”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "click",
+      "target": "搜索结果中的“昌老师”",
+      "expected": "昌老师联系人页面打开"
+    },
+    {
+      "goal": "点击日程按钮",
+      "controller": "vision",
+      "mode": "control",
+      "action": "click",
+      "target": "日程按钮",
+      "expected": "日程创建界面打开"
+    },
+    {
+      "action": "click",
+      "goal": "点击主题输入框",
+      "target": "主题输入框",
+      "controller": "vision",
+      "mode": "control",
+      "expected": "聚焦主题输入框"
+    },
+    {
+      "goal": "在主题输入框输入“讨论 AI 落地”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "type",
+      "target": "主题输入框",
+      "value": "讨论 AI 落地",
+      "expected": "主题输入框显示“讨论 AI 落地”"
+    },
+    {
+      "action": "click",
+      "goal": "点击开始时间输入框",
+      "target": "开始时间输入框",
+      "controller": "vision",
+      "mode": "control",
+      "expected": "聚焦开始时间输入框"
+    },
+    {
+      "goal": "在开始时间输入框输入“14:00”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "type",
+      "target": "开始时间输入框",
+      "value": "14:00",
+      "expected": "开始时间设置为 14:00"
+    },
+    {
+      "action": "click",
+      "goal": "点击结束时间输入框",
+      "target": "结束时间输入框",
+      "controller": "vision",
+      "mode": "control",
+      "expected": "聚焦结束时间输入框"
+    },
+    {
+      "goal": "在结束时间输入框输入“14:30”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "type",
+      "target": "结束时间输入框",
+      "value": "14:30",
+      "expected": "结束时间设置为 14:30"
+    },
+    {
+      "goal": "点击邀请人输入框",
+      "controller": "vision",
+      "mode": "control",
+      "action": "click",
+      "target": "邀请人输入框",
+      "expected": "邀请人输入框聚焦"
+    },
+    {
+      "goal": "在邀请人输入框输入“昌老师”",
+      "controller": "vision",
+      "mode": "control",
+      "action": "type",
+      "target": "邀请人输入框",
+      "value": "昌老师",
+      "expected": "邀请人输入框显示“昌老师”"
+    },
+    {
+      "goal": "点击确认创建按钮",
+      "controller": "vision",
+      "mode": "control",
+      "action": "click",
+      "target": "确认创建按钮",
+      "expected": "日程创建成功，显示“已创建”"
+    }
+  ],
+  "source": "local",
+  "atomic": true,
+  "method": "planner",
+  "memoryReferences": 0
+}

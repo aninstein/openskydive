@@ -50,9 +50,34 @@ test('cold navigation waits for the owner and accepts only UI routes',t=>{
 test('model settings, floating controls and the queue are available without a separate UI provider',async t=>{
   const {readFileSync}=await import('node:fs')
   const helper = readFileSync(new URL('../native/Assistant.swift',import.meta.url),'utf8')
-  assert.match(helper, /var section = "models"/)
-  assert.match(helper, /DeferredTasks\(items: model.deferred\)/)
+  assert.match(helper, /var section = "tasks"/)
+  const harness = readFileSync(new URL('../native/Harness.swift',import.meta.url),'utf8')
+  const panel = readFileSync(new URL('../native/Panel.swift',import.meta.url),'utf8')
+  assert.match(harness, /nav\("tasks", "任务日志"/)
+  assert.match(harness, /if !model.deferred.isEmpty \{\s*DeferredTasks\(items: model.deferred\)/)
+  assert.match(harness, /AdvancedTaskInput\(model:model\)/)
+  assert.match(helper, /model\.data\.held \|\| !active\.isEmpty/)
+  assert.match(helper, /companion\.queueMenu =/)
+  assert.match(panel, /queueMenu\?\(menu\)/)
   assert.match(helper, /model.emit\("cancel",\s*id:job.id\)/)
   assert.match(helper, /companion.onCompose/)
   assert.doesNotMatch(helper, /TaskBoard\(|attachWindow/)
+})
+
+test('ignored reports are not queued and older helpers still acknowledge deferred reports',t=>{
+  const home=profile(t)
+  execFileSync(process.execPath,['--input-type=module','-e',`
+    import assert from 'node:assert/strict'
+    import {presentResult,serveCards} from './src/result.mjs'
+    const control=new AbortController()
+    const receive=serveCards(({cardId,card})=>{
+      const receipt={cardId,displayed:false,width:0,height:0}
+      if(card.summary==='已完成')receipt.queued=false
+      receive(receipt)
+    },control.signal)
+    try{
+      assert.deepEqual(await presentResult({summary:'已完成'}),{displayed:false,queued:false,width:0,height:0})
+      assert.equal((await presentResult({summary:'有待展示的结果'})).queued,true)
+    } finally {control.abort()}
+  `],{env:{...process.env,HOME:home},timeout:10000})
 })

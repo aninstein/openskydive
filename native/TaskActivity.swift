@@ -13,7 +13,7 @@ enum TaskPhase: String, Codable {
         case .input: return "正在输入…"
         case .open: return "正在打开应用…"
         case .mark: return "正在标注画面…"
-        case .model: return "正在加载本地模型…"
+        case .model: return "正在连接 Live 模型…"
         case .plan: return "正在规划操作步骤…"
         case .browser: return "正在打开浏览器…"
         case .analyze: return "正在分析当前画面…"
@@ -52,9 +52,13 @@ private struct TaskSignal: Codable {
     let avoid: Bool
     let screen: String?
     let canPause: Bool
+    let canTeach: Bool?
 }
 
 private let activityName = sharedBundle + ".activity.v1." + String(getuid())
+private func teachName(_ ticket:UUID) -> Notification.Name {
+    Notification.Name(activityName + ".teach." + ticket.uuidString)
+}
 private func pauseName(_ ticket:UUID) -> Notification.Name {
     Notification.Name(activityName + ".pause." + ticket.uuidString)
 }
@@ -69,6 +73,16 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
     private var port: CFMessagePort?
     private weak var controls: Controls?
     private var jobs: [TaskSignal] = []
+    private var ending=Set<UUID>()
+
+    func interruptWorkers(){
+        // Suppress late phase updates from the same worker until process exit.
+        for job in jobs where !job.passive && ending.insert(job.ticket).inserted {
+            DistributedNotificationCenter.default().postNotificationName(stopName(job.ticket),
+                object:nil,userInfo:nil,deliverImmediately:true)
+        }
+        render()
+    }
     private var monitors: [UUID:DispatchSourceProcess] = [:]
 
     // A read-only request, separate from the activity messages. Only manual
@@ -92,6 +106,13 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             MainActor.assumeIsolated {
                 if op==1,let p=TaskActivityHost.owner?.controls?.manualScreen {
                     return Unmanaged.passRetained(Data("\(p.0)|\(p.1)".utf8) as CFData)
+                }
+                if op==2,let data,CFDataGetLength(data)<=36,
+                   let text=String(data:data as Data,encoding:.utf8),let ticket=UUID(uuidString:text),
+                   let host=TaskActivityHost.owner,host.jobs.contains(where:{$0.ticket==ticket && !$0.passive}),
+                   !host.ending.contains(ticket) {
+                    host.controls?.endConversation()
+                    return Unmanaged.passRetained(Data() as CFData)
                 }
                 guard let data, CFDataGetLength(data) <= 512,
                       let request = try? JSONDecoder().decode(TaskSignal.self,from:data as Data),
@@ -117,6 +138,7 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             let source = DispatchSource.makeProcessSource(identifier:event.pid,eventMask:.exit,queue:.main)
             source.setEventHandler { [weak self] in
                 guard let self else {return}
+                self.ending.remove(id)
                 self.monitors.removeValue(forKey:id)?.cancel()
                 self.jobs.removeAll { $0.ticket == id }
                 self.render()
@@ -140,7 +162,10 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             coveredByTeacher=false
             if controls?.hidden==false {controls?.panel.orderFrontRegardless()}
         }
-        guard let current = jobs.last(where:{!$0.passive}) ?? jobs.last else {
+        let visible=jobs.filter{!ending.contains($0.ticket)}
+        let currentJob=visible.last(where:{!$0.passive}) ?? visible.last
+        controls?.workerTeaching(currentJob?.phase == .teaching)
+        guard let current = currentJob else {
             controls?.presentActivity(nil)
             return
         }
@@ -160,7 +185,11 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
             DistributedNotificationCenter.default().postNotificationName(pauseName(current.ticket),
                 object:nil,userInfo:nil,deliverImmediately:true)
         } : nil
-        controls?.presentActivity(current.phase,title:title,note:(current.screen.map{$0+" · "} ?? "")+current.phase.label+count,stop:stop,pause:pause)
+        let teach: (() -> Void)? = current.canTeach == true && (!current.phase.waiting || current.phase == .pause) ? {
+            DistributedNotificationCenter.default().postNotificationName(teachName(current.ticket),
+                object:nil,userInfo:nil,deliverImmediately:true)
+        } : nil
+        controls?.presentActivity(current.phase,title:title,note:(current.screen.map{$0+" · "} ?? "")+current.phase.label+count,stop:stop,pause:pause,teach:teach)
     }
 }
 
@@ -196,6 +225,20 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
         monitor = source
     }
 
+    private var onTeach: (() -> Void)?
+    func enableTeaching(_ action:(() -> Void)?) {
+        guard (onTeach == nil) != (action == nil) else {return}
+        onTeach = action
+        let center=DistributedNotificationCenter.default()
+        center.removeObserver(self,name:teachName(ticket),object:nil)
+        if action != nil {
+            center.addObserver(self,selector:#selector(teach(_:)),name:teachName(ticket),
+                               object:nil,suspensionBehavior:.deliverImmediately)
+        }
+        _ = send()
+    }
+    @objc private func teach(_ event:Notification) {onTeach?()}
+
     private var onPause: (() -> Void)?
     func enablePause(_ action:@escaping () -> Void) {
         onPause = action
@@ -206,9 +249,14 @@ private func stopName(_ ticket: UUID) -> Notification.Name {
     @objc private func pause(_ event:Notification) { onPause?() }
     @objc private func cancel(_ event:Notification) { terminateHelper() }
 
+    func endConversation(){
+        guard !passive else {return}
+        _ = CFMessagePortSendRequest(port,2,Data(ticket.uuidString.utf8) as CFData,0.1,0.2,CFRunLoopMode.defaultMode.rawValue,nil)
+    }
+
     private func send(avoid:Bool = false) -> Int32? {
         let value = TaskSignal(pid:getpid(),ticket:ticket,entry:entry,phase:phase,count:count,
-                               passive:passive,avoid:avoid,screen:screen,canPause:onPause != nil)
+                               passive:passive,avoid:avoid,screen:screen,canPause:onPause != nil,canTeach:onTeach != nil)
         guard let data = try? JSONEncoder().encode(value) else {return nil}
         var result: Unmanaged<CFData>?
         let status = CFMessagePortSendRequest(port,0,data as CFData,0.1,monitor == nil ? 1 : 0.06,

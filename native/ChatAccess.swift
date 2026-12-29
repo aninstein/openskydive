@@ -56,6 +56,7 @@ enum ChatAccess: String {
               let current=axElement(root,kAXFocusedUIElementAttribute),CFEqual(current,field),
               app.isActive else {return failed}
         try verify()
+        try panel.ownership?.check()
         guard AXUIElementSetAttributeValue(field,kAXValueAttribute as CFString,text as CFString) == .success,
               attribute(field,kAXValueAttribute) as? String==text else {return ["status":"chat-check"]}
         return ["status":"chat-draft"]

@@ -43,6 +43,7 @@ struct DisplayTransfer:Decodable {
             let list=attribute(AXUIElementCreateApplication(w.pid),kAXWindowsAttribute) as? [AXUIElement] ?? []
             let hits=list.filter{elementRect($0).map(w.matches)==true}
             guard hits.count==1 else {throw Failure("目标窗口已变化")}
+            try panel.ownership?.check()
             AXUIElementPerformAction(hits[0],kAXRaiseAction as CFString)
             if !app.isActive {_=app.activate(options:[])}
             for _ in 0..<16 {
@@ -66,12 +67,15 @@ struct DisplayTransfer:Decodable {
               attribute(item.node,kAXSubroleAttribute) as? String != "AXSecureTextField"
         else {throw Failure("请确认唯一空白的目标输入框")}
         AXUIElementSetMessagingTimeout(item.node,0.6)
+        try panel.ownership?.check()
         AXUIElementSetAttributeValue(item.node,kAXFocusedAttribute as CFString,kCFBooleanTrue)
         try await panel.check()
         guard current(to),item.stillValid(),
               let focus=axElement(AXUIElementCreateApplication(to.pid),kAXFocusedUIElementAttribute),CFEqual(focus,item.node),
-              attribute(item.node,kAXValueAttribute) as? String=="",
-              AXUIElementSetAttributeValue(item.node,kAXValueAttribute as CFString,value as CFString) == .success,
+              attribute(item.node,kAXValueAttribute) as? String==""
+        else {throw Failure("无法核对空白输入框，未提交")}
+        try panel.ownership?.check()
+        guard AXUIElementSetAttributeValue(item.node,kAXValueAttribute as CFString,value as CFString) == .success,
               current(to),attribute(item.node,kAXValueAttribute) as? String==value
         else {throw Failure("无法核对目标焦点或回读值，未提交")}
         return ["status":"filled","completed":1,"sourceDisplay":Int(from.screen),"inputDisplay":Int(to.screen),

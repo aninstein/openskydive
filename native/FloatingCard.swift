@@ -17,6 +17,14 @@ struct FloatingCard: Decodable, Equatable {
     var points:[Point] = []
     var unit = ""
 
+    // Status already belongs to the progress strip. A chart carries its own data.
+    var hasContent:Bool {
+        if !points.isEmpty {return true}
+        let body=summary.trimmingCharacters(in:.whitespacesAndNewlines)
+        let status=body.trimmingCharacters(in:CharacterSet(charactersIn:"。.!！"))
+        return !body.isEmpty && !["任务回执","任务结果","已完成","完成","执行成功","未完成","已停止","已取消","执行失败"].contains(status)
+    }
+
     func dimensions(in area:NSRect) -> NSSize {
         let scale:CGFloat = size == "small" ? 0.7 : size == "medium" ? 0.85 : 1
         let units = floor(min(area.height / 24, area.width / 9) * scale)

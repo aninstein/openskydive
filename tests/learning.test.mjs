@@ -43,7 +43,7 @@ test('teaching informs local strategy selection without adding a task or authori
     context: { teaching },
     api: async (_, body) => {
       assert.deepEqual(JSON.parse(body.messages[1].content).teachingExamples, teaching)
-      return { json: async () => ({ message: { content: '{"step1":"quick"}' } }) }
+      return { json: async () => ({ message: { content: '{"success":"已打开","tasks":[{"action":"open","target":"计算器","expected":"计算器窗口"}]}' } }) }
     },
   })
   assert.deepEqual(

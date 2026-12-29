@@ -25,20 +25,45 @@ export function annotationStep({label},scene) {
 // A narrow local route for explicit, single-step requests. The full goal
 // must match, and the current accessibility tree must identify one button.
 // These proposals still pass the normal validator and native frame checks.
-export function instantStep(goal, scene) {
-  if (typeof goal !== 'string' || !['control','guide'].includes(scene.mode)) return
+export function namedAction(goal,mode) {
+  if (typeof goal !== 'string' || !['control','guide'].includes(mode)) return
   const text=goal.trim().replace(/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*/u,'').replace(/[。！!]+$/u,'')
   const match=text.match(/^(点击|单击|点一下|标出|标注|指出)\s*(?:「([^」]{1,80})」|“([^”]{1,80})”|([\p{L}\p{N} _-]{1,40}?))\s*(?:按钮)?$/u)
   if (!match) return
   const label=(match[2]??match[3]??match[4]).trim()
   if (!label || /然后|之后|接着|并且|再点|再打|再输|同时|\band\b/iu.test(label)) return
-  const only=(scene.controls??[]).filter(c=>c.text?.trim()===label)
-  if(only.length!==1 || only[0].role!=='AXButton' || !Array.isArray(only[0].at))return
-  const kind=scene.mode==='guide'||/^标|^指出/u.test(match[1])?'mark':'click'
-  return {kind,target:label}
+  return {kind:mode==='guide'||/^标|^指出/u.test(match[1])?'mark':'click',target:label}
+}
+
+const clickable=new Set(['AXButton','AXLink','AXTab','AXMenuItem','AXMenuButton','AXPopUpButton'])
+
+export function instantStep(goal,scene) {
+  const request=namedAction(goal,scene.mode)
+  if(!request)return
+  const rows=targets(scene).filter(c=>c.role!=='OCR')
+  const only=rows.filter(c=>c.text?.trim()===request.target)
+  if(only.length)return only.length===1 && clickable.has(only[0].role) ? request : undefined
+
+  // Freefall match_ax (MIT): count rows in reading order, grouping close
+  // baselines. Here require one role and an exact name, never a fuzzy tie.
+  const ordinal=request.target.match(/^(?:第([一二三四五六七八九]|[1-9]\d?)个|(最后一个))\s*(.+)$/u)
+  if(!ordinal || rows.length>=80)return
+  const group=rows.filter(c=>clickable.has(c.role) && c.text.trim()===ordinal[3])
+  if(!group.length || new Set(group.map(c=>c.role)).size!==1 ||
+    new Set(group.map(c=>c.at.join(','))).size!==group.length)return
+  group.sort((a,b)=>Math.round(a.at[1]/8)-Math.round(b.at[1]/8) || a.at[0]-b.at[0])
+  const index=ordinal[2]?group.length-1:Number(ordinal[1])-1
+  const item=group[Number.isNaN(index)?'一二三四五六七八九'.indexOf(ordinal[1]):index]
+  if(item)return {kind:request.kind,id:item.id}
 }
 
 // Bounded, session-local re-planning. No delivery receipt means no retry.
 export function canRelocate(state) {
+  if (state.takeover || state.timing?.firstPostMs !== undefined ||
+      (state.dispatch !== undefined && state.dispatch !== 'none') ||
+      (state.release !== undefined && state.release !== 'none')) return false
+  if (state.capabilities?.controlRevision &&
+      (state.dispatch !== 'none' || state.release !== 'none' || !Number.isSafeInteger(state.controlRev) ||
+       state.controlRev < 1 || state.commandRev !== state.controlRev)) return false
   return state.stale===true && state.completed===0 && !!state.frame && !state.observeError && !state.partialInput && state.userCorrection===undefined
 }

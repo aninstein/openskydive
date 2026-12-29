@@ -1,4 +1,4 @@
-import { mapPage, scrollNodes, readRegions } from './web-map.mjs'
+import { WebPageState, mapPage, scrollNodes, readRegions } from './web-map.mjs'
 import { makeWebCursor } from './web-cursor.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,7 @@ export class BrowserRun {
     this.makeBridge = makeBridge
     this.headless = headless
     this.abort = new AbortController()
+    this.pages=new WebPageState()
     this.omit = new Set()
   }
   async close() {
@@ -48,7 +49,7 @@ export class BrowserRun {
     page.once('close', () => { void this.close() })
     page.setDefaultTimeout(4500)
     page.on('popup', other => other.close().catch(()=>{}))
-    page.on('framenavigated', frame => { if (frame === page.mainFrame()) { this.frame = null; this.cursor = null } })
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) { this.pages.navigate(); this.frame = null; this.cursor = null } })
     await context.route('**/*', route => {
       const request = route.request()
       const target = new URL(request.url())
@@ -67,7 +68,7 @@ export class BrowserRun {
   }
   async read() {
     this.check()
-    const url=this.page.url()
+    const url=this.page.url(), epoch=this.pages.epoch
     this.frame=null
     await this.scrollTargets?.dispose().catch(()=>{})
     this.scrollTargets=await this.page.evaluateHandle(scrollNodes)
@@ -118,9 +119,10 @@ export class BrowserRun {
     const overview=await mapPage(this.page,doc,safe).catch(()=>({unavailable:true}))
     this.regions=await this.scrollTargets.evaluate(readRegions)
     this.check()
-    if (url!==this.page.url()) throw Error('Page changed. Read again.')
+    if (url!==this.page.url() || epoch!==this.pages.epoch) throw Error('Page changed. Read again.')
     this.frame = randomUUID()
-    return { route:'playwright', status:'observed', origin:this.origin, frame:this.frame, untrusted:true,
+    const page=this.pages.observe(url,doc,overview,this.regions)
+    return { ...page,route:'playwright', status:'observed', origin:this.origin, frame:this.frame, untrusted:true,
       overview:{...overview,regions:this.regions},
       sourceURL:this.origin + new URL(this.page.url()).pathname, title:safe(doc.title,180), excerpt:safe(doc.text,6000),
       controls:doc.controls.filter(c => c.type !== 'password' && c.text && !risky.test(c.text))
@@ -255,21 +257,38 @@ export function formPlan(goal) {
   try { return {url:webURL(match[1]).href,steps} } catch { return }
 }
 
-export async function fillForm(plan, run, signal, log, progress) {
+export function formSteps(plan){
+  return ['打开目标网页',...plan.steps.map(({target})=>'核对并填写「'+target+'」'),'复查全部字段，保持未提交']
+    .map(goal=>({controller:'form',goal}))
+}
+
+export async function fillForm(plan, run, signal, log, progress, receipt=()=>{}) {
+  let since=performance.now()
+  function verify(index,label,ok){
+    const now=performance.now()
+    receipt(index,label,ok,Math.round(now-since))
+    since=now
+  }
   let state = await run.call({url:plan.url,mode:'control'},signal)
   log.write('web', state)
   let completed = 0
   const checks = []
-  for (const step of plan.steps) {
+  verify(0,'页面已加载',true)
+  for (const [i,step] of plan.steps.entries()) {
     if (step.role === 'checkbox') {
       const matches = state.controls.filter(c=>c.text === step.target && c.checked !== undefined)
       if (matches.length !== 1) throw Error('Missing or ambiguous checkbox')
-      if (matches[0].checked) continue
+      if (matches[0].checked) {
+        verify(i+1,'已勾选，跳过重复点击',true)
+        continue
+      }
     }
     state = await run.call({...step,frame:state.frame},signal)
     log.write('web', state)
     progress(++completed,step.action === 'click' ? 'click' : 'type')
-    if (!state.verified && step.role !== 'checkbox') return {status:'web-unverified',completed}
+    const matched=step.role==='checkbox'?state.controls.filter(c=>c.text===step.target && c.checked===true).length===1:!!state.verified
+    verify(i+1,matched?'字段回读一致':'字段未能核对',matched)
+    if(!matched)return {status:'web-unverified',completed}
   }
   // Check again as a set: changing a later field may have reset an earlier one.
   for (const step of plan.steps) {
@@ -281,5 +300,7 @@ export async function fillForm(plan, run, signal, log, progress) {
     else if (step.action === 'select') checks.push(await field.evaluate((el,v)=>el.selectedOptions[0]?.label === v,step.value))
     else checks.push(await field.inputValue() === step.value)
   }
-  return {status:checks.every(Boolean)?'web-verified':'web-unverified',completed}
+  const ok=checks.every(Boolean)
+  verify(plan.steps.length+1,ok?'全部字段一致，未提交':'复查发现字段变化',ok)
+  return {status:ok?'web-verified':'web-unverified',completed}
 }

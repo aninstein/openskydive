@@ -3,6 +3,20 @@ import SwiftUI
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var floatingMenu:(()->NSMenu?)?
+    override func sendEvent(_ event:NSEvent) {
+        if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)),
+           let contentView,let menu=floatingMenu?() {
+            if let editor=contentView.hitTest(event.locationInWindow) as? NSTextView,
+               let edit=editor.menu(for:event)?.copy() as? NSMenu {
+                menu.insertItem(.separator(),at:0)
+                menu.insertItem(withTitle:"编辑",action:nil,keyEquivalent:"",at:0).submenu=edit
+            }
+            NSMenu.popUpContextMenu(menu,with:event,for:contentView)
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 private final class ControlSurface: NSView {
@@ -94,11 +108,13 @@ final class Controls: NSObject, NSWindowDelegate {
         guard let value=submitting else{return}
         pendingTimeout?.cancel()
         submitting=nil
+        session?.begin()
+        foldWriter()
         clearSubmitted(value)
         clearCard()
         notice("")
     }
-    let primary = NSButton(), stop = NSButton()
+    let primary = NSButton(), stop = NSButton(), teach = NSButton()
     let headline = NSTextField(labelWithString: "")
     let status = NSTextField(labelWithString: "")
     private let openDetail = NSButton()
@@ -127,6 +143,19 @@ final class Controls: NSObject, NSWindowDelegate {
     private var result = ""
     private(set) var card:FloatingCard?
     private var cardView:NSHostingView<FloatingCardView>?
+    private var planView:NSHostingView<InlineTaskDetails>?
+    private var taskPlan:TaskPresentation?
+    func setTaskPlan(_ value:TaskPresentation?) {
+        guard taskPlan != value else {return}
+        if let value, taskPlan?.plan.id != value.plan.id {
+            clearCard(keepExpanded:true)
+            scroll.contentView.scroll(to:.zero)
+        }
+        taskPlan=value
+        planView?.removeFromSuperview()
+        planView=nil
+    }
+    private var inlineReply = false
     private var transition = false
     private var cardOpen:Bool { page == .result && card != nil && !ball }
     var expanded:Bool { page == .result }
@@ -161,6 +190,129 @@ final class Controls: NSObject, NSWindowDelegate {
     private(set) var ball = false
     private(set) var hidden = false
     private var homeBusy = false
+    // Only the resident CLI assistant owns a conversation. A process exit,
+    // action receipt, late status or error must never switch it off.
+    private(set) var session:AssistantSession?
+    private var conversation:Bool { session?.active==true }
+    private var writing=false
+    private var commandDraft:String?
+    private var learning:Bool { teaching != nil || session?.phase == .learning }
+    private var lessonEditor:Bool { teaching != nil && writing }
+    var inlineWriter:Bool { writing && page==nil }
+    private var restoreBall=false
+    private var closingConversation=false
+    var onVoiceCommand:((String)->Void)?
+    var onStopConversation:(()->Void)?
+    var onDemonstration:((String,[JSON],Bool)->Void)?
+    var onPreview:((String,Bool)->Void)?
+    private var rememberNotes=false
+    private var lessonBundle:String?
+    private var lessonOwner:NSRunningApplication?
+    private func captureLesson(_ lesson:Teaching, owner:NSRunningApplication) {
+        let display=DisplayLayout.current().tiles.first(where:{$0.rect.contains(CGEvent(source:nil)?.location ?? .zero)})?.id ?? CGMainDisplayID()
+        lesson.startCapture(owner:owner,display:display){[weak self] in self?.resize()}
+    }
+    var onVoiceInterrupt:(()->Void)?
+    var onApproveTask:((String)->Void)?
+    var onSettings:(()->Void)?
+    var onTaskDetails:(()->Void)?
+    private var canDemonstrate:Bool { conversation && !homeBusy && !hasRemoteActivity && pending==nil }
+    func enableConversation(speaking:@escaping ()->Bool) {
+        guard home,session==nil else {return}
+        let live=AssistantSession()
+        session=live
+        live.speaking={ [weak self] in speaking() || self?.boardActivity == .playing || self?.sharedPhase == .speak }
+        live.changed={ [weak self,weak live] in
+            guard let self,let live else {return}
+            self.setRecording(live.listening)
+            self.resize()
+        }
+        live.preview={ [weak self] text in
+            guard let self else {return}
+            let candidate=self.conversation && !self.learning && self.autoSend && self.composer.value.isEmpty
+            self.onPreview?(candidate ? text : "",true)
+        }
+        live.received={ [weak self] text in self?.receiveDictation(text) }
+        live.problem={ [weak self] error in self?.notice(error) }
+    }
+    private var teachingWorker=false
+    func workerTeaching(_ enabled:Bool){
+        teachingWorker=enabled
+        guard teaching==nil else {return}
+        session?.learning(enabled)
+    }
+    private func receiveDictation(_ text:String){
+        guard conversation,session?.listening==true || !hidden else {return}
+        if let teaching {
+            guard !paused else {return}
+            teaching.narrate(text,interval:session?.interval)
+            resize()
+            return
+        }
+        guard !teachingWorker else {return}
+        if VoiceIntent.vetoRevision(text) && !autoSend {
+            onVoiceCommand?("先别发")
+            notice("已请求停止发送，语音自动提交已关闭，请核对新目标",temporary:true)
+            return
+        }
+        if VoiceIntent.noSend(text) || VoiceIntent.uncertainStop(text) || VoiceIntent.exits(text,spoken:true) {
+            onVoiceCommand?(VoiceIntent.noSend(text) ? "先别发" : text)
+            return
+        }
+        let intent=VoiceIntent.live(text)
+        switch intent {
+        case .stop,.pause:
+            if intent == .pause {onVoiceCommand?(text)}
+            onVoiceInterrupt?()
+            notice("正在停止当前操作…",temporary:true)
+        case .discard:break
+        case .resume,.board: onVoiceCommand?(text)
+        default:
+            if !autoSend {
+                openWriter()
+                composer.value += (composer.value.isEmpty ? "" : " ")+text
+                return
+            }
+            onVoiceCommand?(text)
+        }
+    }
+    private func openWriter(){
+        guard pending==nil, conversation || teaching != nil, teaching==nil || !paused else {return}
+        if !writing {
+            restoreBall=ball
+            writing=true
+            ball=false
+            present(nil)
+        }
+        if panel.isVisible {focusDraft()}
+    }
+    private func foldWriter(){
+        guard writing else {return}
+        writing=false
+        ball=restoreBall
+        present(nil)
+    }
+    func conversationEnded(){
+        closingConversation=false
+        homeBusy=false
+        resize()
+    }
+    func endConversation(){
+        guard conversation else {return}
+        closingConversation=true
+        pendingTimeout?.cancel()
+        submitting=nil
+        homeBusy=false
+        session?.stop()
+        finishLesson()
+        foldWriter()
+        onStopConversation?()
+        setTaskPlan(nil)
+        clearCard()
+        if expanded {present(nil)}
+        notice("")
+        resize()
+    }
     // Use the existing panel and its real animated logo. No second overlay or
     // draft editor is created for a transient progress strip.
     private var taskStrip = false
@@ -168,6 +320,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private var sharedTitle = ""
     private var sharedNote = ""
     private var sharedStop: (() -> Void)?
+    private var sharedTeach: (() -> Void)?
     private var sharedPause: (() -> Void)?
     private var savedHeadline = ""
     var hasRemoteActivity: Bool { sharedPhase != nil }
@@ -178,29 +331,42 @@ final class Controls: NSObject, NSWindowDelegate {
         !home && started && !finished && pending==nil && page==nil && !paused && !motionDemo &&
         onPreferences != nil && !recording && (liveCheck==nil || commandEpoch != nil)
     }
-    private var stripVisible: Bool { showingActivity || taskStrip || compactTask || (teaching != nil && page == nil) ||
+    private var stripVisible: Bool {
+        if writing {return false}
+        if conversation {return page==nil}
+        return showingActivity || taskStrip || compactTask || (teaching != nil && page == nil) ||
         ((ball || home) && feedbackBusy && page == nil) }
     private let ring = ActivityRing()
     private let tint = NSView()
     private var mirrored = false
     private var rolling: PanelRoll?
     private var pillMask: CAShapeLayer?
-    private var compactInput: Bool { home && !ball && page == nil && !hasRow && !stripVisible }
+    private var compactInput: Bool { inlineWriter || (home && !ball && page == nil && !hasRow && !stripVisible) }
+    // The editor replaces the status pill, keeping its side and the logo anchor.
+    private var anchoredStrip:Bool { (inlineWriter || stripVisible) && (home || compactTask || teaching != nil) }
+    private var restingBall:Bool { writing ? restoreBall : ball }
     private var stripOnLeft = false
     private var maskedCircle = CGRect.zero
     private var stripMask: CAShapeLayer?
-    private var restingWidth:CGFloat { ball ? 54 : min(444,preferredScreen.visibleFrame.width) }
+    private var restingWidth:CGFloat { restingBall ? 54 : min(444,preferredScreen.visibleFrame.width) }
 
     // Keep the resident panel, draft, anchor and user preferences intact.
     func presentActivity(_ phase:TaskPhase?, title:String = "", note:String = "",
-                         stop:(() -> Void)? = nil, pause:(() -> Void)? = nil) {
-        let relayout = (phase == nil) != (sharedPhase == nil) || (sharedStop == nil) != (stop == nil)
+                         stop:(() -> Void)? = nil, pause:(() -> Void)? = nil, teach:(() -> Void)? = nil) {
+        if phase != nil && stop != nil && !closingConversation {
+            if teaching != nil { finishLesson() }
+            session?.begin()
+            session?.learning(phase == .learn || phase == .teaching)
+        }
+        let relayout = (phase == nil) != (sharedPhase == nil) || (sharedStop == nil) != (stop == nil) ||
+            (sharedTeach == nil) != (teach == nil)
         if !hasRemoteActivity { savedHeadline = headline.stringValue }
         sharedPhase = phase
         sharedTitle = title
         sharedNote = note
         sharedStop = stop
         sharedPause = pause
+        sharedTeach = teach
         if phase == nil { self.title(savedHeadline) }
         if relayout { resize() }
         else { updateStatus(); updateButtons(); updateRing() }
@@ -224,12 +390,16 @@ final class Controls: NSObject, NSWindowDelegate {
         if interactionPhase == nil { link.update(phase,count:count) }
     }
     private var feedbackBusy: Bool {
+        // The resident owns the edge glow even when a teaching helper covers
+        // the strip. The visible helper still animates its own logo and ring.
+        if conversation { return !hidden && !finished }
+        if teaching != nil { return canAnimate }
         if activityLink != nil { return false }
         if showingActivity { return !hidden && sharedPhase?.waiting == false }
         return running || (canAnimate && (boardPreparing || boardActivity != .idle || replyActivity != .idle))
     }
     var hasTaskActivity: Bool {
-        hasRemoteActivity || homeBusy || boardPreparing || boardActivity != .idle || replyActivity != .idle
+        conversation || hasRemoteActivity || homeBusy || boardPreparing || boardActivity != .idle || replyActivity != .idle
     }
     var activityChanged: (() -> Void)?
     var suspendedFeedback = false { didSet { refreshGlow() } }
@@ -253,6 +423,7 @@ final class Controls: NSObject, NSWindowDelegate {
     private var lastError = ""
     private var recent = ""
     private(set) var submitting: String?
+    private(set) var submittedDictation=false
     private var pendingTimeout: Task<Void,Never>?
     private var steps: [String] = []
     private var clearNotice: Task<Void,Never>?
@@ -273,8 +444,33 @@ final class Controls: NSObject, NSWindowDelegate {
     var generation = 0
     var onPause: (() -> Void)?
     var onResume: ((String) -> Void)?
+    var ownership: InputOwnership?
+    private(set) var physicalYield=false
+    func yieldToUser(physical:Bool=false) {
+        if !physical {physicalYield=false}
+        guard !paused, !finished, approved, !manualTeaching else { return }
+        physicalYield=physical
+        pauseForCorrection()
+        guard physical else {show("已让出键鼠 · 等待继续");return}
+        show("你正在操作 · 空闲后重新观察")
+        let token=generation
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for:.milliseconds(100))
+                guard let self,self.physicalYield,self.generation==token,self.paused,
+                      !self.finished,!self.manualTeaching else {return}
+                guard !self.hidden,self.pending==nil,!self.correction.active,
+                      self.edit.stringValue.isEmpty,InputDispatch.count==0,
+                      (CGSessionCopyCurrentDictionary() as? JSON)?["CGSSessionScreenIsLocked"] as? Bool != true,
+                      self.ownership?.resumeAfterPhysicalInput()==true else {continue}
+                self.submitCorrection(fromHost:false)
+                return
+            }
+        }
+    }
     var onEnd: (() -> Void)?
     var onHome: (() -> Void)?
+    var queueMenu: ((NSMenu)->Void)?
     var extraMenu: ((NSMenu,Bool)->Void)?
     var onPreferences: ((PanelPreferences) -> Void)?
     var pauseChanged: ((Bool) -> Void)?
@@ -307,7 +503,7 @@ final class Controls: NSObject, NSWindowDelegate {
         !hidden && pending == nil && (home ? homeBusy : started && !paused && !finished &&
             (liveCheck == nil || commandEpoch != nil))
     }
-    private var hasRow: Bool { !home || homeBusy || pending != nil || !notification.isEmpty }
+    private var hasRow: Bool { !home || conversation || homeBusy || pending != nil || !notification.isEmpty }
     private var home: Bool { onCompose != nil }
 
     init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true,
@@ -318,7 +514,7 @@ final class Controls: NSObject, NSWindowDelegate {
         controllable = control
         self.shortcut = shortcut != nil
         voiceAvailable = shortcut == nil
-        let destination = online ?? (local ? "目标屏截图和文字仅供本机模型使用。" :
+        let destination = online ?? (local ? "本机工具处理目标屏画面和文字。" :
             "将向调用方及其模型提供目标屏文字和控件\(image ? "及整屏截图" : "")。")
         let logging = ProcessInfo.processInfo.environment["OPENSKYDIVE_NO_LOG"] != "1"
         let notice = logging && !local && online == nil ? "本机可能保存文字摘要日志。" : ""
@@ -351,18 +547,26 @@ final class Controls: NSObject, NSWindowDelegate {
         surface.addSubview(ring)
         canopy.wantsLayer = true
         composer.onSend = { [weak self] in self?.sendDraft() }
-        composer.onEscape = { [weak self] in if self?.page != nil { self?.expand() } }
+        composer.onEscape = { [weak self] in
+            guard let self else {return}
+            if self.inlineWriter {self.foldWriter()}
+            else if self.page != nil {self.expand()}
+        }
         composer.onEdit = { [weak self] in
             guard let self else {return}
             self.lastActivity = ProcessInfo.processInfo.systemUptime
+            if self.home && !self.learning && !self.composer.editor.hasMarkedText() {
+                self.onPreview?(self.composer.value,false)
+            }
             if self.correction.active { self.correction.cancel() }
             if !self.notification.isEmpty { self.notice("") }
         }
+        panel.floatingMenu = { [weak self] in self?.moreMenu() }
         logo.contextMenu = { [weak self] in self?.moreMenu() ?? NSMenu() }
         panel.contentView = surface
         for (button, action) in [(logo as NSButton,#selector(toggleBall)), (more,#selector(showMore)), (fold,#selector(expand)),
                                  (speak,#selector(dictate)),
-                                 (primary,#selector(toggle)), (stop,#selector(stopNow)),
+                                 (teach,#selector(toggleTeaching)), (primary,#selector(toggle)), (stop,#selector(stopNow)),
                                  (openDetail,#selector(revealDetail))] {
             button.isBordered = false
             button.title = ""
@@ -449,20 +653,16 @@ final class Controls: NSObject, NSWindowDelegate {
         if !submitted { pending = .launch; page = .launch }
         let area = screen.visibleFrame
         anchor = NSPoint(x:area.maxX-16,y:area.maxY-16)
-        if !CommandLine.arguments.contains("--self-test") { restorePreferences() }
+        #if !OPENSKY_TESTS
+        restorePreferences()
+        #endif
         if !submitted { ball = false }
         resize()
         panel.delegate = self
-        guard visible else { return }
-        Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self else {timer.invalidate();return}
-                if !self.hidden && !self.paused && !self.waiting && ProcessInfo.processInfo.systemUptime - self.lastActivity > 180 { self.stopNow() }
-            }
-        }
+
     }
 
-    private func redacted(_ value:String) -> String {
+    func redacted(_ value:String) -> String {
         value.replacingOccurrences(of:#"(?i)(密码|验证码|密钥|password|token|api[_ -]?key)\s*[:：=是]?\s*\S+"#,
                                                with:"$1 ••••",options:.regularExpression)
     }
@@ -474,7 +674,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func apply(_ prefs:PanelPreferences) {
-        ball = prefs.ball == true
+        if writing {restoreBall=prefs.ball == true} else {ball = prefs.ball == true}
         recognitionRate = min(2,max(0,prefs.recognitionRate ?? 1))
         autoSend = prefs.autoSend ?? true
         speed.selectedSegment = min(2,max(0,prefs.speed))
@@ -502,7 +702,9 @@ final class Controls: NSObject, NSWindowDelegate {
     }
     @objc func changedPreferences() { onPreferences?(preferences) }
     func savePreferences() {
+        #if OPENSKY_TESTS
         guard !CommandLine.arguments.contains("--self-test") else {changedPreferences();return}
+        #endif
         sharedDefaults.set(["ball":ball,"mirrored":mirrored,"autoSend":autoSend,"recognitionRate":recognitionRate],forKey:"float.style")
         sharedDefaults.set(NSStringFromPoint(anchor),forKey:positionKey)
         changedPreferences()
@@ -513,8 +715,8 @@ final class Controls: NSObject, NSWindowDelegate {
         preferredScreen = panel.screen ?? preferredScreen
         // A task strip is transient. Persist the position of the idle surface,
         // even when its progress text has been fitted to the left of the ball.
-        let idleX = stripVisible && (home || compactTask) ? panel.frame.minX + logo.frame.midX - (mirrored && !ball ? restingWidth-27 : 27) : panel.frame.minX
-        anchor = NSPoint(x:idleX + (stripVisible && (home || compactTask) ? restingWidth : panel.frame.width), y:panel.frame.maxY)
+        let idleX = anchoredStrip ? panel.frame.minX + logo.frame.midX - (mirrored && !restingBall ? restingWidth-27 : 27) : panel.frame.minX
+        anchor = NSPoint(x:idleX + (anchoredStrip ? restingWidth : panel.frame.width), y:panel.frame.maxY)
         savePreferences()
     }
     func windowDidChangeScreen(_ notification: Notification) {
@@ -588,7 +790,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private var canAnimate:Bool {!hidden && !paused && !finished && pending == nil}
-    var glowBusy:Bool {feedbackBusy && !suspendedFeedback}
+    var glowBusy:Bool {feedbackBusy && !suspendedFeedback && activityLink == nil}
 
     @objc func refreshGlow(_ notification:Notification? = nil) {
         serviceGlow?.update(enabled:sharedDefaults.bool(forKey:EdgeGlow.preference),busy:glowBusy)
@@ -616,11 +818,38 @@ final class Controls: NSObject, NSWindowDelegate {
         speak.isEnabled = voiceAvailable && approved && !finished && submitting == nil && pending == nil && !(paused && liveCheck != nil)
         stop.isHidden = passive || (ball && !stripVisible) || (home ? !homeBusy : !started || finished)
         if showingActivity { stop.isHidden = sharedStop == nil }
-        if teaching != nil {stop.isHidden=false}
+        if teaching != nil || conversation {stop.isHidden=false}
+        teach.isHidden = stop.isHidden || (showingActivity ? sharedTeach == nil : lessonCheck == nil || pending != nil)
+        if canDemonstrate {teach.isHidden=false}
+        if writing {
+            logo.isEnabled=true
+            logo.toolTip="返回任务状态"
+            logo.setAccessibilityLabel(logo.toolTip)
+            if inlineWriter {
+                teach.isHidden=true
+                icon(fold,"arrow.up.right","展开输入")
+            } else if expanded {icon(fold,"arrow.down.right.and.arrow.up.left","收起输入")}
+        }
+        if !teach.isHidden {
+            let reviewing=manualTeaching || (conversation && teaching != nil)
+            icon(teach, reviewing ? "checkmark.circle.fill" : "hand.raised.fill",
+                 reviewing ? (guided == nil ? "完成示范并重新观察":"教完了 · 保留人工控制") : "手把手教 AI",.systemIndigo)
+        }
         primary.isHidden = taskStrip || ball || home || finished || !approved
         icon(primary,started && !paused && !finished ? "pause.fill" : "play.fill",
              !started || finished ? "开始" : paused ? "继续" : "暂停",.systemBlue)
         primary.isEnabled = !finished
+        if stripVisible && (conversation || teaching != nil) {
+            primary.isHidden=false
+            primary.isEnabled=teaching == nil || !paused
+            icon(primary,"keyboard",teaching == nil ? "输入下一条指令":"输入教学说明",.labelColor)
+        }
+        if conversation {
+            speak.isEnabled=true
+            icon(speak,session?.microphone==true ? "mic.fill":"mic",
+                 session?.microphone==true ? "关麦，保持任务运行":"持续语音输入",
+                 session?.microphone==true ? .systemRed:.labelColor)
+        }
     }
 
     func setRecording(_ active:Bool) {
@@ -645,6 +874,13 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func updateStatus() {
+        if home,teaching==nil,pending==nil,let current=taskPlan?.plan.current {
+            title(current.title)
+            status.stringValue=redacted(current.goal)
+            status.toolTip=status.stringValue
+            status.textColor = .secondaryLabelColor
+            return
+        }
         if showingActivity {
             headline.stringValue = sharedTitle
             headline.toolTip = sharedTitle
@@ -672,7 +908,7 @@ final class Controls: NSObject, NSWindowDelegate {
         else if home && !homeBusy && boardPreparing { text = "正在生成讲解…" }
         else if home && !homeBusy && replyActivity != .idle { text = "正在朗读…" }
         else if home && !homeBusy && boardActivity != .idle { text = boardMessage }
-        else if running && prefix.isEmpty && !taskStrip { text = "执行中 · " + text }
+        else if running && prefix.isEmpty && !taskStrip && text != "执行中" { text = "执行中 · " + text }
         status.stringValue = (prefix + [text.components(separatedBy:.newlines).joined(separator:" · ")]).joined(separator:" · ")
         status.textColor = waiting ? .systemOrange : .secondaryLabelColor
         status.toolTip = status.stringValue
@@ -681,14 +917,15 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     private func updateRing() {
-        let learning = teaching != nil
+        let accent:NSColor = learning ? .systemPurple : .systemGreen
+        composer.accent = learning || conversation ? accent : nil
         let frozen = paused || sharedPhase?.waiting == true
-        if !stripVisible || finished || logo.isHidden { ring.stop() }
-        else { ring.show(in:logo.frame,learning:learning,paused:frozen) }
+        if (!stripVisible && !conversation) || finished || logo.isHidden { ring.stop() }
+        else { ring.show(in:logo.frame,learning:learning,paused:frozen && !conversation) }
         if stripVisible {
             headline.textColor = learning ? .systemIndigo : .init(name:nil) { appearance in appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? .systemMint : NSColor(srgbRed:0.02,green:0.42,blue:0.26,alpha:1) }
-            tint.layer?.backgroundColor = (learning ? NSColor.systemIndigo : NSColor.systemGreen).withAlphaComponent(0.11).cgColor
-            tint.layer?.borderColor = (learning ? NSColor.systemIndigo : NSColor.systemGreen).withAlphaComponent(0.36).cgColor
+            tint.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
+            tint.layer?.borderColor = accent.withAlphaComponent(0.40).cgColor
         } else { headline.textColor = .labelColor }
     }
 
@@ -701,11 +938,11 @@ final class Controls: NSObject, NSWindowDelegate {
         layingOut = true
         defer { layingOut = false }
         var size = Self.size(in:area,detail:hasRow,dynamic:page != nil)
-        if stripVisible {
-            size = NSSize(width:min(area.width,teaching == nil ? 338 : 382),height:54)
+        if stripVisible || inlineWriter {
+            size = NSSize(width:min(area.width,conversation ? 444 : (teaching == nil ? 338 : 382)),height:54)
         } else if ball {
             size = NSSize(width:54,height:54)
-        } else if cardOpen, let card {
+        } else if cardOpen, !inlineReply, let card {
             size = card.dimensions(in:area)
         } else if let page {
             let target:CGFloat
@@ -718,13 +955,18 @@ final class Controls: NSObject, NSWindowDelegate {
             }
             size.height = min(size.height,target)
         }
+        if expanded,!ball,let taskPlan,taskPlan.visible {
+            size.width=min(area.width,max(430,size.width))
+            let rows=CGFloat(taskPlan.showList ? taskPlan.plan.steps.count : 0)
+            size.height=min(area.height*0.78,max(350+rows*74,cardOpen && !inlineReply ? size.height : 0))
+        }
         let w = size.width, h = size.height
         var x = max(area.minX,min(area.maxX,right)-w)
         if let center=activityLink?.ballCenter, teaching != nil, area.contains(center) {
             stripOnLeft=center.x-27+w>area.maxX
             x=max(area.minX,min(area.maxX-w,stripOnLeft ? center.x+27-w : center.x-27))
-        } else if stripVisible && (home || compactTask || teaching != nil) {
-            let idleX = max(area.minX,min(area.maxX,right)-restingWidth) + (mirrored && !ball ? restingWidth-h : 0)
+        } else if anchoredStrip {
+            let idleX = max(area.minX,min(area.maxX,right)-restingWidth) + (mirrored && !restingBall ? restingWidth-h : 0)
             stripOnLeft = (mirrored || idleX + w > area.maxX) && idleX + h >= area.minX + w
             x = min(area.maxX-w,stripOnLeft ? idleX+h-w : idleX)
         }
@@ -735,12 +977,14 @@ final class Controls: NSObject, NSWindowDelegate {
             roll.stop()
             rolling = nil
         }
-        if panel.frame != frame { panel.setFrame(frame,display:!compactInput && !ball,animate:animate) }
+        // Resize before drawing the expanded controls. Animating the window itself
+        // can expose only the header in a 54-point strip during a rapid transition.
+        if panel.frame != frame { panel.setFrame(frame,display:!animate && !compactInput && !ball) }
         panel.contentView?.layer?.cornerRadius = stripVisible || compactInput ? 0 : ball ? 27 : 20
         panel.contentView?.layer?.cornerCurve = ball ? .circular : .continuous
         updateButtons()
         updateStatus()
-        logo.isHidden = activityLink != nil && teaching == nil
+        logo.isHidden = activityLink != nil && teaching == nil && !workerOffer
         canopy.isHidden = logo.isHidden
         tint.isHidden = !stripVisible
         if !compactInput { pillMask = nil }
@@ -801,7 +1045,25 @@ final class Controls: NSObject, NSWindowDelegate {
             }
             if taskStrip { logo.toolTip = "OpenSkydive"; logo.setAccessibilityLabel("OpenSkydive") }
             headline.isHidden = false
-            if !showingActivity && home && !homeBusy {
+            if conversation || teaching != nil {
+                if teaching==nil && !showingActivity && !homeBusy {
+                    headline.stringValue=session?.listening==true ? "运行中 · "+(session?.voiceStatus ?? "正在听"):"运行中 · 等待指令"
+                    status.stringValue=notification.isEmpty ? "可输入文字或手把手教 AI":notification
+                }
+                let offset:CGFloat=teach.isHidden ? 0:38
+                speak.isHidden=false
+                speak.frame=NSRect(x:textEnd-80-offset,y:11,width:32,height:32)
+                primary.isHidden=false
+                primary.frame=NSRect(x:textEnd-118-offset,y:11,width:32,height:32)
+                if home && conversation && teaching == nil {
+                    fold.isHidden=false
+                    fold.frame=NSRect(x:textEnd-156-offset,y:11,width:32,height:32)
+                    if taskPlan?.plan.canApprove==true && !homeBusy {
+                        headline.stringValue="等待你允许本次操作"
+                        status.stringValue="展开查看指令并确认"
+                    }
+                }
+            } else if !showingActivity && home && !homeBusy {
                 title(replyActivity != .idle ? "OpenSkydive · 朗读" : "OpenSkydive · 画板")
             } else if headline.stringValue.isEmpty { title("OpenSkydive") }
             if let lesson = teaching {
@@ -809,25 +1071,28 @@ final class Controls: NSObject, NSWindowDelegate {
                 stop.isHidden = false
                 speak.isHidden = false
                 speak.isEnabled = !paused && voiceAvailable
-                speak.toolTip = recording ? "停止收音" : "语音教学"
-                speak.frame = NSRect(x:textEnd-80,y:10,width:34,height:34)
-                headline.stringValue = "AI 正在学习" + (lesson.revision>0 ? " · 已收到 \(lesson.revision) 条教学" : "")
+                if !conversation {speak.toolTip = recording ? "停止收音" : "语音教学"}
+                let capture=lesson.capturing ? "录屏中":"教学"
+                let mic=session?.listening==true ? " · "+(session?.source.title ?? "")+"收音":" · 未收音"
+                headline.stringValue = lesson.resident ? capture+mic+" · \(lesson.revision) 条" : "AI 正在学习"
                 logo.isEnabled = true
                 logo.toolTip = paused ? "继续教学" : "暂停教学"
                 logo.setAccessibilityLabel(logo.toolTip)
             }
-            let textWidth = max(1,pill.width - (stop.isHidden ? 28 : 60) - (teaching == nil ? 0 : 38))
+            let textWidth = max(1,pill.width - (fold.isHidden ? 0 : 38) - (stop.isHidden ? 28 : 60) - (conversation || teaching != nil ? 76 : 0) - (teach.isHidden ? 0 : 38))
             headline.frame = NSRect(x:textX+14,y:h/2-21,width:textWidth,height:20)
             status.isHidden = false
             status.frame = NSRect(x:textX+14,y:h/2+1,width:textWidth,height:19)
+            teach.frame = NSRect(x:textEnd-80,y:h/2-16,width:32,height:32)
             stop.frame = NSRect(x:textEnd-42,y:h/2-16,width:32,height:32)
             return
         }
         stripMask = nil
         panel.contentView?.layer?.mask = nil
         if compactInput {
-            let circle = CGRect(x:mirrored ? w-54 : 0,y:0,width:54,height:54)
-            let pill = CGRect(x:mirrored ? 0 : 62,y:0,width:max(1,w-62),height:54)
+            let left=inlineWriter ? stripOnLeft : mirrored
+            let circle = CGRect(x:left ? w-54 : 0,y:0,width:54,height:54)
+            let pill = CGRect(x:left ? 0 : 62,y:0,width:max(1,w-62),height:54)
             let mask = pillMask ?? CAShapeLayer()
             if rolling == nil { mask.path = PanelMotion.shape(circle,pill) }
             pillMask = mask
@@ -836,10 +1101,13 @@ final class Controls: NSObject, NSWindowDelegate {
             canopy.frame = circle.insetBy(dx:11,dy:11)
             more.isHidden = true
             fold.frame = NSRect(x:pill.maxX-43,y:10,width:34,height:34)
-            icon(fold,"arrow.up.right","展开输入")
+            if !inlineWriter {icon(fold,"arrow.up.right","展开输入")}
             composer.isHidden = false
-            composer.placeholder = "说说要做什么…"
-            composer.place(pill,expanded:false)
+            composer.placeholder = lessonEditor ? "输入教学说明…" : "说说要做什么…"
+            composer.place(pill,expanded:false,reserveStop:inlineWriter)
+            if inlineWriter {
+                stop.frame=NSRect(x:fold.frame.minX-38,y:11,width:32,height:32)
+            }
             speak.isHidden = false
             speak.frame = composer.convert(composer.microphoneFrame,to:panel.contentView)
             for v in [headline,status,primary,openDetail,scroll,divider,commit,secondary] as [NSView] { v.isHidden=true }
@@ -849,21 +1117,25 @@ final class Controls: NSObject, NSWindowDelegate {
         let form = page != nil && !wide
         composer.isHidden = ball || form
         if !composer.isHidden {
-            let hint=boardPreparing ? "正在生成讲解…" : boardActive ? boardMessage : "说说要做什么…"
+            let hint=lessonEditor ? "输入教学说明…" : boardPreparing ? "正在生成讲解…" : boardActive ? boardMessage : "说说要做什么…"
             composer.placeholder = (home && !homeBusy) || headline.stringValue.isEmpty || wide ? hint : headline.stringValue
             composer.place(wide ? NSRect(x:14,y:h-88,width:w-28,height:74) :
                             NSRect(x:50,y:8,width:max(1,fold.frame.minX-50-6),height:38),expanded:wide)
         }
         speak.isHidden = composer.isHidden
         speak.frame = composer.convert(composer.microphoneFrame, to: panel.contentView)
-        if home && !homeBusy { headline.stringValue = wide ? (cardOpen && contextTitle == "新任务" ? "任务回执" : contextTitle) : "" }
+        if home && !homeBusy {
+            let goal=taskPlan?.visible==true ? taskPlan?.goal : nil
+            title(wide ? (goal ?? card?.title ?? contextTitle) : "")
+        }
         headline.isHidden = ball || page == nil
         headline.frame = NSRect(x:51,y:16,width:max(1,fold.frame.minX-51-6),height:22)
         status.isHidden = ball || !hasRow
-        status.frame = NSRect(x:17,y:65,width:w-122,height:21)
+        status.frame = NSRect(x:17,y:65,width:w-(teach.isHidden ? 122:164),height:21)
         openDetail.frame = status.frame
         openDetail.isHidden = status.isHidden || page != nil
-        primary.frame = NSRect(x:w-87,y:57,width:34,height:34)
+        teach.frame = NSRect(x:w-87,y:57,width:34,height:34)
+        primary.frame = NSRect(x:w-(teach.isHidden ? 87:129),y:57,width:34,height:34)
         stop.frame = NSRect(x:w-45,y:57,width:34,height:34)
         scroll.isHidden = ball || page == nil
         for v in [divider,commit,secondary] as [NSView] { v.isHidden = ball || !form }
@@ -900,6 +1172,24 @@ final class Controls: NSObject, NSWindowDelegate {
             info = prompt
             action = "下一步"
         case .result: info = detailText
+        }
+        if wide,let taskPlan,taskPlan.visible {
+            if planView?.rootView.width != w-32 {
+                planView?.removeFromSuperview()
+                let content=InlineTaskDetails(value:taskPlan,width:w-32) { [weak self] in
+                    guard let self,self.taskPlan==taskPlan,self.pending==nil else {return}
+                    self.onApproveTask?(taskPlan.plan.id)
+                }
+                let view=NSHostingView(rootView:content)
+                view.sizingOptions = [.intrinsicContentSize]
+                body.addSubview(view)
+                planView=view
+            }
+            if let view=planView {add(view,ceil(view.intrinsicContentSize.height))}
+            if !cardOpen && (result.isEmpty || taskPlan.plan.canApprove==true) {
+                body.frame=NSRect(x:0,y:0,width:w,height:max(y,scroll.contentSize.height))
+                return
+            }
         }
         if cardOpen, let card {
             let content = FloatingCardView(card:card,width:w-32)
@@ -948,6 +1238,7 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func resize() {
+        ownership?.passive(teaching != nil || pending != nil)
         layout(right:anchor.x,top:anchor.y,area:preferredScreen.visibleFrame)
         if let link = activityLink {
             let next:TaskPhase?
@@ -956,14 +1247,14 @@ final class Controls: NSObject, NSWindowDelegate {
             case .access: next = .access
             case .launch: next = .wait
             case .lesson: next = .learn
-            default: next = teaching != nil ? .teaching : paused ? .pause : nil
+            default: next = teaching != nil || workerOffer ? .teaching : paused ? .pause : nil
             }
             if next != interactionPhase {
                 interactionPhase = next
                 link.update(next ?? .execute)
             }
             // Keep consent and teaching controls in the worker that owns them.
-            if !hidden && (pending != nil || paused || teaching != nil || motionDemo) {
+            if !hidden && (pending != nil || (paused && !physicalYield) || teaching != nil || workerOffer || motionDemo) {
                 if teaching != nil, let center=link.ballCenter,
                    let area=NSScreen.screens.first(where:{$0.visibleFrame.contains(center)})?.visibleFrame {
                     layout(right:anchor.x,top:center.y+27,area:area)
@@ -1020,8 +1311,19 @@ final class Controls: NSObject, NSWindowDelegate {
         }
     }
 
+    // An automatic answer updates the existing view in place. It never opens
+    // a page, changes the draft focus or queues a later expansion.
+    func previewReply(_ value:FloatingCard) {
+        guard home, !closingConversation, pending==nil, value.hasContent else {return}
+        card=value
+        inlineReply=true
+        if expanded {resize()}
+        else if conversation {notice(value.summary.components(separatedBy:.newlines).joined(separator:" "))}
+    }
+
     func showCard(_ value:FloatingCard) {
-        guard home, pending == nil else {return}
+        guard home, pending == nil, value.hasContent else {return}
+        inlineReply=false
         card = value
         ball = false
         clearNotice?.cancel()
@@ -1029,9 +1331,10 @@ final class Controls: NSObject, NSWindowDelegate {
         present(.result)
     }
 
-    func clearCard() {
-        if cardOpen { present(nil) }
+    func clearCard(keepExpanded:Bool=false) {
+        if cardOpen && !keepExpanded { present(nil) }
         card = nil
+        inlineReply=false
         cardView?.removeFromSuperview()
         cardView = nil
     }
@@ -1048,12 +1351,16 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func expand() {
-        if page != nil { present(nil) } else { revealDetail() }
+        if page != nil {
+            present(nil)
+            if inlineWriter && panel.isVisible {focusDraft()}
+        } else { revealDetail() }
     }
 
     @objc func revealDetail() {
+        if home || conversation {ball=false}
         present(pending ?? .result)
-        if page == .result && panel.isVisible { focusDraft() }
+        if page == .result && panel.isVisible && (!homeBusy || writing) { focusDraft() }
     }
 
     private func focusDraft() {
@@ -1078,11 +1385,22 @@ final class Controls: NSObject, NSWindowDelegate {
     }
     @objc func toggleBall() {
         if rolling != nil {return}
+        if writing {foldWriter();return}
         if compactTask && teaching == nil {toggle();return}
+        if let guided {
+            if hidden {return}
+            if paused {do {try guided.resume();paused=false;resize()} catch {NSSound.beep()}}
+            else {pauseGuided()}
+            return
+        }
         if teaching != nil {
             paused.toggle()
             if paused { teaching?.stopKeys(); correction.cancel(); generation += 1 }
-            pauseChanged?(paused)
+            if let lesson=teaching,lesson.resident,let owner=lessonOwner {
+                if paused {lesson.stopCapture();session?.mute()}
+                else {captureLesson(lesson,owner:owner);session?.toggleMicrophone()}
+            }
+            if !manualTeaching {pauseChanged?(paused)}
             resize()
             return
         }
@@ -1094,7 +1412,7 @@ final class Controls: NSObject, NSWindowDelegate {
             if mirrored {anchor.x=min(area.maxX,panel.frame.minX + min(area.width,444))}
         }
         if !ball {
-            stopListening()
+            if !conversation {stopListening()}
             if compactInput && animate {
                 roll(true)
                 return
@@ -1118,6 +1436,8 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func stopListening() {
+        if session?.microphone==true {session?.mute();return}
+        if let guided,guided.listening {guided.unlisten();return}
         if correction.active { correction.cancel() }
         else if recording { onMicrophone?() }
     }
@@ -1139,8 +1459,9 @@ final class Controls: NSObject, NSWindowDelegate {
             roll.stop()
             if roll.closing && compactInput { collapse() }
         }
-        stopListening()
-        if !home && !paused && !finished {
+        if !conversation {stopListening()}
+        if guided != nil {pauseGuided()}
+        else if !home && !paused && !finished {
             if approved { pauseForCorrection() }
             else { pauseChanged?(true) }
         }
@@ -1173,9 +1494,19 @@ final class Controls: NSObject, NSWindowDelegate {
         return item
     }
 
+    @objc private func toggleRememberNotes(){
+        guard let teaching,canDemonstrate,let lessonBundle else {return}
+        rememberNotes.toggle()
+        teaching.topic=rememberNotes ? "记住操作、控件名和解说 · "+lessonBundle : "手把手教 AI · 仅本次会话"
+        resize()
+    }
+
     private func moreMenu() -> NSMenu {
         let menu = NSMenu()
         if let teaching {
+            if canDemonstrate,let lessonBundle {
+                add(menu,"记住操作、控件名和解说（本机 · "+lessonBundle+"）",#selector(toggleRememberNotes),checked:rememberNotes)
+            }
             add(menu,"示范一次快捷键",#selector(teachShortcut),checked:teaching.keyMonitor != nil)
         }
         if home && !homeBusy && pending == nil {
@@ -1183,6 +1514,11 @@ final class Controls: NSObject, NSWindowDelegate {
             let board = add(menu,linkedToBoard ? "关闭画板" : "打开屏幕画板",#selector(toggleBoard))
             board.image = NSImage(systemSymbolName:"pencil.and.scribble",accessibilityDescription:nil)
         }
+        queueMenu?(menu)
+        if onTaskDetails != nil {
+            add(menu,"显示任务详情",#selector(toggleTaskDetails),checked:TaskDetails.enabled)
+        }
+        if onSettings != nil {add(menu,"设置…",#selector(openSettings))}
         let settings = menu.addItem(withTitle:"调节",action:nil,keyEquivalent:"")
         settings.image = NSImage(systemSymbolName:"slider.horizontal.3",accessibilityDescription:nil)
         settings.submenu = settingsMenu()
@@ -1245,6 +1581,8 @@ final class Controls: NSObject, NSWindowDelegate {
     }
     @objc private func selectSpeed(_ item:NSMenuItem) { speed.selectedSegment = item.tag; changedPreferences() }
     @objc private func toggleSend() { autoSend.toggle(); savePreferences() }
+    @objc private func openSettings(){onSettings?()}
+    @objc private func toggleTaskDetails() {onTaskDetails?()}
     @objc private func toggleAnnounce() { announce.performClick(nil) }
 
     func notice(_ text:String, temporary:Bool = false) {
@@ -1259,17 +1597,59 @@ final class Controls: NSObject, NSWindowDelegate {
         }
     }
 
-    func sendDraft() {
-        let value = composer.value.trimmingCharacters(in:.whitespacesAndNewlines)
+    // Match the live CLI counter and keep the draft intact on overflow.
+    static func liveUnits(_ text:String)->Int {
+        var count=0,word=false
+        for character in text {
+            if character.isWhitespace { word=false;continue }
+            let ascii=character.isASCII && (character.isLetter || character.isNumber)
+            if word && (ascii || "._-".contains(character)) {continue}
+            count+=1
+            word=ascii
+        }
+        return count
+    }
+
+    func sendDraft(dictated:Bool=false) {
+        let raw=composer.value
+        let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !hidden, !ball, !value.isEmpty, !composer.editor.hasMarkedText() else {return}
+        if let lesson=teaching {
+            guard lessonEditor else {return}
+            guard !paused, value.count<=240 else {
+                lesson.topic=paused ? "请先继续教学" : "教学说明限 240 字，请缩短后再发"
+                foldWriter()
+                return
+            }
+            do {
+                if let guided {try guided.explain(value)}
+                else {lesson.add(["text":value])}
+                composer.value=""
+                foldWriter()
+            } catch {
+                lesson.topic=error.localizedDescription
+                foldWriter()
+            }
+            return
+        }
+        if home, session != nil, submitting==nil, let onCompose,
+           VoiceIntent.exits(value) || VoiceIntent.live(value) == .stop {
+            if let error=onCompose(value) {notice(error);return}
+            composer.value=""
+            notice(VoiceIntent.exits(value) ? "正在退出…" : "正在停止当前操作…",temporary:true)
+            return
+        }
         if correction.active { correction.cancel() }
         if pending != nil { revealDetail(); return }
         guard submitting == nil else {return}
-        guard value.utf16.count <= (home ? 1500 : 500) else { notice(home ? "请缩短至 1500 字以内" : "补充指令限 500 字"); return }
+        let capacity = home ? (session == nil ? 1500 : 65536) : 500
+        guard raw.utf16.count <= capacity else { notice("尚未提交 · 超出本次容量，已保留原文"); return }
         if let onCompose {
-            guard !homeBusy else { notice("请等当前任务结束后再发送",temporary:true); return }
-            if let error = onCompose(value) { notice(error); return }
-            submitting = value
+            guard !homeBusy || conversation else { notice("请等当前任务结束后再发送",temporary:true); return }
+            let submission = home && session != nil ? raw : value
+            if let error = onCompose(submission) { notice(error); return }
+            submittedDictation = dictated
+            submitting = submission
             pendingTimeout = Task { [weak self] in
                 try? await Task.sleep(for:.milliseconds(250))
                 guard !Task.isCancelled else {return}
@@ -1292,20 +1672,24 @@ final class Controls: NSObject, NSWindowDelegate {
         pendingTimeout?.cancel()
         submitting = nil
         guard error.isEmpty else { notice(error); return }
-        clearCard()
+        let keepExpanded=expanded && session != nil
+        clearCard(keepExpanded:keepExpanded)
+        session?.begin()
+        foldWriter()
         homeBusy = true
         title(value)
         show("已收到")
-        clearSubmitted(value)
+        clearSubmitted(value,keepExpanded:keepExpanded)
     }
 
-    private func clearSubmitted(_ value:String) {
+    private func clearSubmitted(_ value:String,keepExpanded:Bool=false) {
         recent = redacted(value)
-        if composer.value.trimmingCharacters(in:.whitespacesAndNewlines) == value {
+        if composer.value == value || composer.value.trimmingCharacters(in:.whitespacesAndNewlines) == value {
             composer.value = ""
         }
         notice("")
-        present(nil)
+        if keepExpanded {ball=false}
+        present(keepExpanded ? .result : nil)
     }
 
     @objc private func alternative() {
@@ -1350,6 +1734,129 @@ final class Controls: NSObject, NSWindowDelegate {
         }
     }
 
+    // Older resident panels cannot render the hand button. Use the existing
+    // worker-owned teaching surface for the offer as well as the recording.
+    private var workerOffer:Bool {guidedRead != nil && lessonCheck != nil && !paused && pending == nil}
+    var guidedBounds:CGRect?
+    var guidedRead: GuidedLesson.Read?
+    private var guided: GuidedLesson?
+    func pauseGuided() {
+        guard let guided,!paused else {return}
+        paused=true
+        generation+=1
+        correction.cancel()
+        teaching?.speaking=false
+        guided.pause()
+    }
+    private func endGuided(discard:Bool) throws {
+        guard let guided,discard || (!guided.busy && ownership?.canTeach==true) else {throw Failure("请等示范结束并松开键鼠")}
+        guided.close()
+        guided.publish(discard ? "discarded":"review")
+        self.guided=nil
+        manualTeaching=false
+        paused=true
+        finishLesson()
+        offerTeaching(nil)
+        generation+=1
+        show("示范已结束 · 仍由你控制")
+    }
+    func guide(_ req:Request) throws {
+        if req.mode=="begin", guided == nil, guidedRead != nil {
+            toggleTeaching()
+            guard guided != nil else {throw Failure("请先回到教学窗口并重新观察")}
+            return
+        }
+        guard let guided,guided.matches(req) else {throw Failure("教学已更新")}
+        switch req.mode {
+        case "finish","discard":try endGuided(discard:req.mode=="discard")
+        case "pause":pauseGuided()
+        case "continue" where paused && !hidden:try guided.resume();paused=false;resize()
+        case "listen" where !paused && !hidden && !correction.active:try guided.listen()
+        case "unlisten" where guided.listening:guided.unlisten()
+        case "shortcut" where !paused && !guided.busy:teachShortcut()
+        case "note","cue":try guided.explain(req.note ?? "",cue:req.mode=="cue")
+        default:throw Failure("请核对当前教学状态")
+        }
+    }
+
+    private var lessonCheck: (() throws -> Void)?
+    private(set) var manualTeaching = false
+    var demonstrated: [JSON] = []
+
+    func offerTeaching(_ check:(() throws -> Void)?) {
+        guard !manualTeaching, (lessonCheck == nil) != (check == nil) else {return}
+        lessonCheck = check
+        activityLink?.enableTeaching(check == nil || guidedRead != nil ? nil : { [weak self] in
+            guard let self, !self.manualTeaching else {return}
+            self.toggleTeaching()
+        })
+        resize()
+    }
+
+    @objc private func toggleTeaching() {
+        if canDemonstrate {
+            if let teaching {
+                guard !teaching.finishing else{return}
+                teaching.finishing=true
+                teaching.stopCapture()
+                teaching.topic="正在对齐语音和操作…"
+                resize()
+                Task { [weak self,weak teaching] in
+                    guard let self,let teaching else{return}
+                    await self.session?.finishTeaching()
+                    guard self.teaching===teaching else{return}
+                    if let bundle=self.lessonBundle {self.onDemonstration?(bundle,teaching.timeline,self.rememberNotes)}
+                    let restore=teaching.resumeMic
+                    self.finishLesson()
+                    if restore && self.conversation {self.session?.toggleMicrophone()}
+                    self.notice("已结束示范 · 等待下一条指令",temporary:true)
+                }
+            } else {
+                foldWriter()
+                present(nil)
+                rememberNotes=true
+                startLearning("录屏与口述 · 本机记忆 · 更多可关闭保存"){ }
+            }
+            return
+        }
+        if showingActivity { sharedTeach?(); return }
+        guard let check=lessonCheck, let ownership, !finished, pending == nil else {return}
+        if guided != nil {
+            do {try endGuided(discard:false)} catch {NSSound.beep()}
+            return
+        }
+        if manualTeaching {
+            guard let lesson=teaching, !paused, !lesson.speaking, lesson.keyMonitor == nil,
+                  ownership.resume() else {NSSound.beep(); return}
+            demonstrated=lesson.notes
+            manualTeaching=false
+            finishLesson()
+            offerTeaching(nil)
+            generation += 1
+            pauseChanged?(false)
+            return
+        }
+        if !paused {yieldToUser()}
+        guard paused, !hidden, !ball, page == nil, InputDispatch.count == 0,
+              ownership.canTeach, (try? check()) != nil else {
+            show("请松开键鼠并回到目标窗口后再示范")
+            return
+        }
+        physicalYield=false
+        manualTeaching=true
+        paused=false
+        if let guidedRead {
+            learn("正在学 · 仅当前窗口 · 仅本次")
+            if let teaching {
+                let capture=GuidedLesson(panel:self,lesson:teaching,check:check,read:guidedRead)
+                teaching.keyChanged={ [weak capture] in capture?.publish() }
+                guided=capture
+                do {try capture.resume()} catch {guided=nil;finishLesson()}
+            }
+        } else {startLearning("示范点击，或使用麦克风和快捷键教学",allowed:check)}
+        if teaching == nil {paused=true;manualTeaching=false;resize()}
+    }
+
     private(set) var teaching: Teaching?
     private var motionDemo = false
 
@@ -1364,13 +1871,22 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func startLearning(_ topic: String, allowed: @escaping () throws -> Void) {
-        guard teaching == nil, !hidden, !ball, page == nil,
+        guard teaching == nil, !hidden, (!ball || conversation), page == nil,
               let owner = NSWorkspace.shared.frontmostApplication else { return }
+        onPreview?("",true)
+        lessonBundle=owner.bundleIdentifier
         learn(topic)
         guard let lesson = teaching else { return }
+        if canDemonstrate,let session {
+            lessonOwner=owner
+            lesson.resumeMic=session.microphone
+            session.mute()
+            captureLesson(lesson,owner:owner)
+            session.toggleMicrophone()
+        }
         lesson.monitor = NSEvent.addGlobalMonitorForEvents(matching:.leftMouseDown) { [weak self, weak lesson] event in
             MainActor.assumeIsolated {
-                guard let self, let lesson, self.teaching === lesson, !self.paused,
+                guard let self, let lesson, self.teaching === lesson, !self.paused,!lesson.finishing,
                       let cg = event.cgEvent, cg.getIntegerValueField(.eventSourceUserData) != eventTag,
                       NSWorkspace.shared.frontmostApplication == owner, !secureInput(owner.processIdentifier),
                       (try? allowed()) != nil else { return }
@@ -1379,7 +1895,7 @@ final class Controls: NSObject, NSWindowDelegate {
                 let point = cg.location
                 guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
                       let hit, AXUIElementGetPid(hit,&pid) == .success, pid == owner.processIdentifier else { return }
-                if let tile=DisplayLayout.current().tiles.first(where:{$0.rect.contains(point)}) {lesson.click(point,in:tile.rect)}
+                if let tile=DisplayLayout.current().tiles.first(where:{$0.rect.contains(point)}) {lesson.click(point,in:tile.rect,hit:hit)}
                 self.resize()
             }
         }
@@ -1397,6 +1913,7 @@ final class Controls: NSObject, NSWindowDelegate {
                   !["q","delete","backspace","enter"].contains(key) else{return}
             let flags:[(NSEvent.ModifierFlags,String)]=[(.command,"cmd"),(.control,"ctrl"),(.option,"alt"),(.shift,"shift")]
             let mods=flags.compactMap{ event.modifierFlags.contains($0.0) ? $0.1:nil }
+            if let guided=self.guided {guided.shortcut(key,mods);return}
             lesson.add(["shortcut":["key":key,"modifiers":mods] as JSON])
             self.resize()
         }
@@ -1405,6 +1922,12 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func learn(_ topic: String) {
         if teaching == nil {
+            // Never turn a pending command into teaching data or leave an
+            // unfinished explanation in the command editor after a lesson.
+            foldWriter()
+            commandDraft=composer.value
+            composer.value=""
+            session?.learning(true)
             let lesson = Teaching()
             teaching = lesson
             if !SpeechSource.cli && (serviceGlow == nil || !sharedDefaults.bool(forKey:EdgeGlow.preference)) {
@@ -1450,9 +1973,20 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func finishLesson() {
         guard let lesson = teaching else { return }
+        guided?.close()
+        guided=nil
+        foldWriter()
+        composer.value=commandDraft ?? ""
+        commandDraft=nil
+        if lesson.resident {session?.mute()}
         teaching = nil
+        lessonOwner=nil
+        lessonBundle=nil
+        rememberNotes=false
+        if session != nil {paused=false}
         lesson.close()
-        if liveCheck == nil { correction.cancel(); setRecording(false) }
+        session?.learning(false)
+        if liveCheck == nil { correction.cancel(); setRecording(session?.listening==true) }
         message = "正在核对操作目标"
         (panel.contentView as? ControlSurface)?.learning = false
         resize()
@@ -1460,22 +1994,34 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func lessonResult(_ revision: Int?) -> JSON {
         guard let lesson = teaching else { return ["accepted":false] }
-        let accepted = !paused && lesson.keyMonitor == nil && !lesson.speaking && revision == lesson.revision
+        let accepted = !paused && !lessonEditor && lesson.keyMonitor == nil && !lesson.speaking && revision == lesson.revision
         let result: JSON = ["accepted":accepted, "revision":lesson.revision,
-                            "notes":lesson.notes, "speaking":lesson.speaking || lesson.keyMonitor != nil]
+                            "notes":lesson.notes, "speaking":lessonEditor || lesson.speaking || lesson.keyMonitor != nil]
         if accepted { finishLesson() }
         return result
     }
 
     private func teachByVoice() {
+        if let guided {
+            if guided.listening {guided.unlisten();return}
+            if paused {return}
+        }
         guard let lesson = teaching else { return }
         if correction.active { correction.toggle(); return }
+        let voiceGeneration=generation
         lesson.speaking = true
+        guided?.publish()
         resize()
         correction.transcribe = { [weak self, weak lesson] text, final in
-            guard let self, let lesson, self.teaching === lesson, final, !text.isEmpty else { return }
+            guard let self, let lesson, self.teaching === lesson, self.generation==voiceGeneration, final, !text.isEmpty else { return }
             if ["停止","取消","停一下","暂停","别动"].contains(text.trimmingCharacters(in:.punctuationCharacters)) {
-                self.stopNow()
+                self.pauseGuided()
+                if self.guided == nil {self.paused=true;self.resize()}
+                return
+            }
+            if let guided=self.guided {
+                guard !self.paused else {return}
+                do {try guided.explain(String(text.prefix(240)))} catch {self.pauseGuided()}
                 return
             }
             lesson.add(["voice":String(text.prefix(240))])
@@ -1484,6 +2030,7 @@ final class Controls: NSObject, NSWindowDelegate {
         correction.changed = { [weak self, weak lesson] _, error in
             guard let self, let lesson, self.teaching === lesson else { return }
             lesson.speaking = self.correction.active
+            self.guided?.publish()
             self.setRecording(self.correction.capturing)
             if !error.isEmpty { lesson.topic = error }
             self.resize()
@@ -1512,6 +2059,8 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     @objc func toggle() {
+        if conversation || teaching != nil {openWriter();return}
+        if manualTeaching {return}
         lastActivity = ProcessInfo.processInfo.systemUptime
         guard !home, !hidden else { return }
         if !approved {
@@ -1521,8 +2070,15 @@ final class Controls: NSObject, NSWindowDelegate {
         else { submit() }
     }
 
-    @objc func submit() {
-        guard paused else { return }
+    @objc func submit() { submitCorrection(fromHost:false) }
+
+    func submitCorrection(fromHost:Bool) {
+        guard paused, !manualTeaching else { return }
+        if fromHost && (pending != nil || correction.active || !edit.stringValue.isEmpty || hidden) { return }
+        if let ownership, ownership.surrendered, !ownership.resume(fromHost:fromHost) {
+            show("请先松开键鼠，若监听已失效请停止任务")
+            return
+        }
         correction.cancel()
         lastActivity = ProcessInfo.processInfo.systemUptime
         let note = pending == .question ? "" : String(edit.stringValue.prefix(500)).trimmingCharacters(in:.whitespacesAndNewlines)
@@ -1532,6 +2088,7 @@ final class Controls: NSObject, NSWindowDelegate {
         paused = false
         changedPreferences()
         if !waiting { pauseChanged?(false) }
+        physicalYield=false
         resize()
         show("已继续 · 等待最新画面")
         if let onResume {
@@ -1542,6 +2099,10 @@ final class Controls: NSObject, NSWindowDelegate {
 
     @objc func dictate() {
         guard speak.isEnabled else {return}
+        if let session,home,!correction.active {
+            session.toggleMicrophone()
+            return
+        }
         if liveCheck == nil && teaching != nil { teachByVoice(); return }
         lastActivity = ProcessInfo.processInfo.systemUptime
         if correction.active { correction.toggle(); return }
@@ -1568,11 +2129,13 @@ final class Controls: NSObject, NSWindowDelegate {
         guard !hidden, !ball, submitting == nil else { return }
         composer.value = prefix + text
         if final && autoSend && !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-            sendDraft()
+            sendDraft(dictated:prefix.isEmpty)
         }
     }
 
     @objc func stopNow() {
+        if conversation {endConversation();return}
+        if let activityLink {activityLink.endConversation()}
         if showingActivity { sharedStop?(); return }
         finishLesson()
         correction.cancel()
@@ -1618,6 +2181,11 @@ final class Controls: NSObject, NSWindowDelegate {
 
     func setIdle(_ name:String, detail:String, preview:String = "", busy:Bool = false,
                  completion:String = "", error:String = "", history:[String] = [], stopped:Bool = false) {
+        if closingConversation {return}
+        if busy && !homeBusy && !closingConversation {
+            if teaching != nil {finishLesson()}
+            session?.begin()
+        }
         let ended = homeBusy && !busy
         if busy && !homeBusy && submitting == nil { notification = "" }
         steps = history.suffix(10).map(redacted)
@@ -1684,11 +2252,17 @@ final class Controls: NSObject, NSWindowDelegate {
     }
 
     func waitUntilResumed() async throws {
-        while paused { try await Task.sleep(for:.milliseconds(50)) }
+        while paused || manualTeaching { try await Task.sleep(for:.milliseconds(50)) }
     }
 
     func check() async throws {
+        if ownership?.surrendered == true, InputOwnership.commandRevision != nil {
+            throw Failure("用户已接管，请重新观察")
+        }
         try await waitUntilResumed()
+        // Tiny pointer drift only defers posting, it is not an error.
+        while ownership?.inMotion == true { try await Task.sleep(for:.milliseconds(30)) }
+        if pending == nil && teaching == nil { try ownership?.check() }
         try liveCheck?()
         if feedback != nil { throw Failure("用户已接管，请重新观察") }
     }

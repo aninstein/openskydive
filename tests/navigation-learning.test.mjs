@@ -212,6 +212,11 @@ test('global requires two supported apps and never exports a custom token or raw
     assert.throws(() => validateLibrary([{ ...plan, ...extra }]))
   assert.throws(() => compile([{ ...global, environments: 1 }]))
   const dir = folder(t)
+  for (const file of ['SelfTest.swift','simulator.test.mjs','display-test','fixtures']) {
+    const path = folder(t)
+    writeFileSync(join(path, file), 'sample')
+    assert.throws(() => checkPayload(path), /Test material/)
+  }
   writeFileSync(join(dir, 'cache.bin'), 'SQLite format 3\0')
   assert.throws(() => checkPayload(dir))
 })

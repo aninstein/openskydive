@@ -38,7 +38,7 @@ Skydive 由 ChatGPT 的实时模型直接判断下一步。OpenSkydive 让 Codex
 
 ### 共享悬浮窗和设置
 
-运行 `openskydive float` 显示浮窗，`openskydive config` 选择视觉模型和推理引擎，`openskydive settings` 调整快捷键、语音和画板。宿主发起的即时操作在浮窗显示进度，定时任务可用 `openskydive task list` 查看。
+运行 `openskydive config` 选择一个 Live 模型，`openskydive float` 打开浮窗，`openskydive settings` 调整快捷键、语音和画板。
 
 ### 安装 CLI
 
@@ -54,7 +54,7 @@ brew install aninstein/tap/openskydive
 npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
-安装后运行 `openskydive doctor` 检查权限。需要本地视觉模型时再运行 `openskydive install`，首次下载 Qwen3-VL 4B 和运行环境需要数 GB 空间。仅使用宿主规划时可在项目安装命令后加 `--no-model`。
+安装后运行 `openskydive doctor` 检查权限，再按[配置指南](docs/cli.md#选择一个-live-模型)填写接口协议、服务地址、模型 ID 和 API Key，也可从推荐列表填入后修改。安装命令不会自动下载模型。
 
 [下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
 
@@ -65,7 +65,7 @@ npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1
 ```sh
 openskydive install --codex
 openskydive doctor
-openskydive settings
+openskydive config
 ```
 
 第一条命令可加 `--dry-run` 预览变更。使用 Claude Code、TRAE IDE、OpenCode 或 DSH 时，将 `--codex` 分别换成 `--claude`、`--trae`、`--opencode` 或 `--dsh`。其他支持标准输入输出的 MCP 客户端可直接启动 `openskydive mcp`。[查看各宿主的启动方式](docs/cli.md#主-agent-接入)
@@ -76,10 +76,10 @@ openskydive settings
 
 ### 使用 CLI
 
-安装 CLI 后，在终端执行以下命令准备本地模型并检查权限。已配置 MCP 时可跳过这一步。
+首次使用时选择 Live 模型并检查权限。
 
 ```sh
-openskydive install
+openskydive config
 openskydive doctor
 openskydive settings
 ```
@@ -87,7 +87,7 @@ openskydive settings
 打开一个带搜索框的网页，在终端执行以下命令，按提示切回网页。
 
 ```sh
-openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索框"}'
+openskydive vision '{"mode":"guide","goal":"用箭头标出当前页面的搜索框"}'
 ```
 
 箭头应指向搜索框，框内文字保持不变。运行 `openskydive schema` 查看可用参数。
@@ -108,13 +108,13 @@ openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索�
 
 [**完整录屏 · 1 分 17 秒**](docs/media/liveclick.mp4) · [结算截图](docs/media/liveclick-result.png) · [滑轨与长按明细](docs/media/liveclick-gestures.png) · [挑战规则](examples/LiveClick/README.md)
 
-本机 Qwen3-VL 4B 选择操作策略，控制器根据截图识别目标、轨道和圆环，通过 macOS 鼠标事件执行。该控制器仅用于评测，未随 MCP 服务和 CLI 发布。动图节选自同一局的第 6 至 14 秒。
+旧版演示中，本机 Qwen3-VL 4B 选择操作策略，控制器根据截图识别目标、轨道和圆环，通过 macOS 鼠标事件执行。该控制器仅用于评测，未随 MCP 服务和 CLI 发布。动图节选自同一局的第 6 至 14 秒。
 
 当前源码提供通用的[实时视觉控制](docs/cli.md#原生实时运动控制)，可通过 CLI 和 MCP 调用。上面的分数属于早期评测。
 
 ## 从 git clone 到 Erupt 后台填表
 
-本机 Qwen3‑VL 4B 在终端克隆 Erupt，在 IntelliJ IDEA 里点击构建，等 48 个 Maven 模块打包成功后部署容器。它在 Docker 点开容器确认状态为 `Running`，随后注册并登录 Erupt，在「系统管理 → 数据字典」里新增「配送方式」，保存并刷新核对。
+旧版演示中，本机 Qwen3‑VL 4B 在终端克隆 Erupt，在 IntelliJ IDEA 里点击构建，等 48 个 Maven 模块打包成功后部署容器。它在 Docker 点开容器确认状态为 `Running`，随后注册并登录 Erupt，在「系统管理 → 数据字典」里新增「配送方式」，保存并刷新核对。
 
 [![打开 Erupt 数据字典，填写编码、名称和备注，保存后刷新列表](docs/media/erupt.gif)](docs/media/erupt.mp4)
 
@@ -139,10 +139,29 @@ openskydive local '{"mode":"guide","goal":"用箭头标出当前页面的搜索�
 
 宿主智能体可用 `openskydive report` 将核对后的结果展示为文字、表格或图表。[工作流示例](docs/agent-workflows.md) · [评测范围](docs/benchmarks.md)
 
+## 宿主接入和记忆
+
+宿主可直接运行 CLI，或启动 `openskydive mcp` 调用同名工具。只需要宿主自己观察和决策时，用 `start`、`observe`、`act`、`stop`。需要 Live 看图时，用 `vision`。需要 Realtime 拆解任务时，用 `workflow`。旧的 `local` 只保留本机快捷操作，不能调用在线模型。可用 `openskydive schema` 查看参数。
+
+```sh
+openskydive models list
+openskydive memory remember '{"bundle":"com.example.orders","text":"核对订单时先按日期筛选，再检查订单号"}'
+openskydive memory recall '{"bundle":"com.example.orders","goal":"核对订单"}'
+openskydive memory stats
+```
+
+MCP 工具 `openskydive` 接受同一组参数。将 `operation` 换成 `remember` 并将 `goal` 换成 `text` 即可写入。
+
+```json
+{"op":"memory","operation":"recall","memory":{"bundle":"com.example.orders","goal":"核对订单"}}
+```
+
+从同一项目目录启动 CLI 和 MCP。笔记按工作区和应用隔离，存放在 `~/.openskydive/memory/`。只记录可复用的简短操作规则，避免凭据、订单原文和私人内容。记忆不能授予操作权限。写入和检索本身不调用模型。宿主可读取检索结果，Realtime 规划时可能使用相关笔记。可用 `OPENSKYDIVE_NO_MEMORY=1` 关闭记忆。后台任务默认不调用在线推理，启用 `OPENSKYDIVE_LIVE_SCHEDULER=1` 后才允许调度器把任务说明和结果交给 Realtime。
+
 ## 模型与隐私
 
-- `openskydive config` 打开推荐模型和在线 API 配置。`openskydive store` 浏览 Ollama 的本地视觉版本。[查看模型市场演示](docs/demos.md#模型市场) · [编辑推荐清单](docs/cli.md#编辑本地推荐清单)
+- 浮窗、CLI 和 MCP 共用[一个 Live 模型](docs/cli.md#选择一个-live-模型)。提交的文字、听写结果、相关记忆、控件及任务截图可能发送至配置的服务，密钥保存在 Mac 钥匙串。OpenSkydive-9B 需要独立的 HTTPS 网关和 API Key，服务会收到任务和带指针的画面。语音服务单独设置。
 - CLI 和 MCP 默认把任务摘要写到 `~/.openskydive/logs/`。文字可能含私人信息。启动进程前可设 `OPENSKYDIVE_NO_LOG=1` 关闭新日志。
-- 本机模式在 Mac 上分析画面。逐步协作模式经你同意后，可把主屏控件和识别出的文字交给主 Agent。开始前请收起敏感窗口，遇到登录、付款、发送或删除时请接管。
+- 底层动作执行和权限检查留在 Mac。逐步协作模式经你同意后，可把主屏控件和识别出的文字交给主 Agent。开始前请收起敏感窗口，遇到登录、付款、发送或删除时请接管。
 
 [架构](docs/agent-architecture.md) · [DSH 兼容插件](docs/compat.md) · [第三方声明](NOTICE.md) · [GPL v3](LICENSE)

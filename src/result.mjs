@@ -76,7 +76,37 @@ export function cardPayload({summary,title='任务结果',size='large',chart='ta
 }
 
 // Only the native assistant that acquired the single-instance lock announces ready.
-export function serveCards(write,signal,board,navigate) {
+// A separate private endpoint accepts a single lifecycle verb. Neither
+// result cards, navigation nor a model/tool response can trigger it.
+export async function quitAssistant(){
+  const socket=createConnection(address('quit-v1'))
+  try{
+    await once(socket,'connect')
+    socket.setTimeout(6000,()=>socket.destroy(Error('退出状态待核对')))
+    socket.write('quit\n')
+    let value=''
+    for await(const part of socket)value+=part
+    if(value!=='accepted')throw Error('退出状态待核对')
+    return {status:'exiting'}
+  }finally{socket.destroy()}
+}
+export function serveCards(write,signal,board,navigate,quit) {
+  if(quit){
+    const path=address('quit-v1')
+    if(lstatSync(path,{throwIfNoEntry:false})?.isSocket())unlinkSync(path)
+    const server=createServer(socket=>{
+      socket.on('error',()=>socket.destroy())
+      socket.setTimeout(1500,()=>socket.destroy())
+      socket.once('data',data=>{
+        if(String(data)!=='quit\n')return socket.destroy()
+        socket.end('accepted')
+        void quit()
+      })
+    })
+    server.on('error',()=>server.close())
+    server.listen(path)
+    signal.addEventListener('abort',()=>server.close(),{once:true})
+  }
   if(navigate)listen(write,signal,null,navigate)
   const cards=listen(write,signal)
   if(!board)return cards
@@ -133,8 +163,8 @@ function listen(write,signal,board,navigate) {
     for(const socket of pending.values())socket.destroy()
     server.close()
   },{once:true})
-  return ({cardId,displayed,width,height,board})=>{
-    pending.get(cardId)?.end(JSON.stringify(board??{displayed,queued:!displayed,width,height}))
+  return ({cardId,displayed,queued=!displayed,width,height,board})=>{
+    pending.get(cardId)?.end(JSON.stringify(board??{displayed,queued,width,height}))
     pending.delete(cardId)
   }
 }

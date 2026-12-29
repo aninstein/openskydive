@@ -3,7 +3,7 @@ import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {Bridge} from '../src/bridge.mjs'
 import {runLocal} from '../src/local.mjs'
-import {withModel} from '../src/ollama.mjs'
+import {withModel} from './live-client.mjs'
 const binary=resolve('bin/visual-fixture')
 execFileSync('xcrun',['swiftc','-target',process.arch==='arm64'?'arm64-apple-macosx14.0':'x86_64-apple-macosx14.0','scripts/visual-fixture.swift','-o',binary],{stdio:'inherit'})
 const bridge=new Bridge(binary)

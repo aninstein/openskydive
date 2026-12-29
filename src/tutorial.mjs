@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lines } from './ollama.mjs'
+import { lines } from './response-lines.mjs'
 import { canRelocate } from './realtime.mjs'
 import { prepareStep, targets, identity, sameAction } from './vision.mjs'
 

@@ -20,10 +20,15 @@ export function direct(job){
   if (job.mode !== 'control' || job.until) return
   // Only a complete launch request can finish on activation alone.
   if (!job.shortcut && typeof job.goal === 'string') {
-    const command = job.goal.trim().replace(/[。！!，,]+$/u,'').trim()
+    const command = withoutHesitation(job.goal).replace(/[。！!，,]+$/u,'').trim()
     const name = (command.match(/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*(?:打开|点开|启动|切换到|切到|唤起|调出)\s*(?:一下|下)?\s*(?:那个|这个)?\s*(.+?)(?:客户端|应用)?(?:吧|一下)?$/iu) ??
       command.match(/^(?:please\s+)?(?:open|launch|start|switch to)\s+(.+?)\.?$/iu))?.[1].trim()
     if (!name) return
+    if (/^谷歌浏览器$/u.test(name)) return {routine:'application',goal:'Chrome'}
+    if (!job.remote && !job.dockOnly && /^iTerm2$/iu.test(name)) return {routine:'iterm'}
+    // This is a directory opener, never a command line or a model-selected path.
+    if (!job.remote && !job.dockOnly && /^i\s*term\s*(?:2|二|two)?\s*[，,]?\s*(?:然后|并|再)?\s*(?:cd\s*(?:到|进入)?|切换到|进入|打开)\s*下载(?:目录|文件夹)$/iu.test(name))
+      return {routine:'itermDownloads'}
     if (/^(微信|wechat)$/iu.test(name)) return {routine:'wechat'}
     if (/^Docker(?: Desktop)?$/iu.test(name)) return {routine:'application',goal:'Docker'}
     // Reserve exact common application names. A compound goal still needs the planner.
@@ -35,9 +40,20 @@ export function direct(job){
 }
 
 export const outcomes={
+  'local-model-format':'模型未返回可用的操作，请补充目标或切换模型',
+  'local-model-error':'推理失败，请检查模型是否可用',
+  'changed-plan':'已按要求跳过指定步骤，其他步骤已核验',
+  'needs-control':'需明确允许操作',
+  'needs-host':'需要宿主问答，未执行桌面操作','needs-clarification':'请明确要查看、标出还是操作目标',
+  'intent-unavailable':'意图确认失败，未操作电脑','board-requested':'已交给画板，请核对画面',
+  answered:'已回答问题', 'text-unavailable':'请在模型设置中选择已安装、支持文字问答的本机模型',
+  'text-failed':'模型未返回完整回答，请缩短问题或切换模型',
   'game-verified':'已核对游戏得分，达到目标','game-review':'本局未核实达到目标','read-answered':'已读出画面内容',
   'web-verified':'已核对网页结果', 'web-unverified':'页面未显示预期结果，已停止，未重放操作',
   taught:'已完成分步讲解', navigated:'浏览器已打开目标地址', 'web-submitted':'网址已交给浏览器，尚未核对页面内容',
+  'draft-verified':'已核对草稿，未发送','handoff-pending':'等待宿主分析，未操作桌面',
+  'handoff-restricted':'原文含限制或敏感信息，已保留在本机，未交给宿主',
+  'handoff-unbound':'未连接到来源宿主，原文已保留','handoff-ready':'宿主已返回建议，等待核对',
   calculated:'已核对计算器结果', 'calc-local':'已在本机算出结果，未能核对计算器显示',
   'no-progress':'画面没有进展，已停止重复等待。请补充目标或网址',
   'live-ended':'实时协作已结束','voice-unavailable':'本机语音中断，请检查麦克风、普通话听写和语音识别权限',
@@ -62,10 +78,14 @@ export const outcomes={
   'ambiguous-recipient':'有多个同名联系人，未发送', 'recipient-unverified':'无法核实当前会话，未发送',
   'draft-mismatch':'收件人或草稿不一致，未发送', 'send-unknown':'发送结果不确定，请核对会话，勿重复发送',
   'message-visible':'当前会话已出现本次新增的发出消息',
-  'action-issued':'已执行一次点击，请核对实际结果',unstable:'目标持续变化，未继续点击',
-  'target-missing':'未能唯一定位目标，请展开目标窗口后重试',
-  'focus-changed':'前台窗口已切换，已停止操作', 'no-screen':'没有读到画面，请检查屏幕录制权限',
-  'model-reports-done':'模型认为已完成，请核对实际结果', 'step-limit':'已达到步数上限，请核对进度',
+  'action-issued':'已派发操作，任务结果尚未核实',unstable:'目标持续变化，未继续点击',
+  'target-missing':'当前画面无法唯一定位目标',
+  'focus-changed':'暂时无法核对目标窗口，请回到目标页面', 'no-screen':'没有读到画面，请检查屏幕录制权限',
+  'plan-changed':'后续计划有变，请核对最新指令',
+  'model-reports-done':'只有模型判断，未取得完成回执', 'step-limit':'已达到步数上限，剩余操作未执行',
+  'plan-invalid':'任务拆解未通过校验，未执行操作',
+  'plan-failed':'未能生成可执行的任务列表',
+  'ambiguous-window':'同一屏有多个匹配窗口，无法唯一定位目标',
   'repeat-blocked':'检测到重复动作，已停止', blocked:'模型无法确定下一步，请补充目标',
   'stopped-or-failed':'任务停止或规划失败，请检查控制条和模型',
   'online-format':'模型未返回有效动作','online-action':'模型动作超出当前模式允许的范围',
@@ -86,7 +106,8 @@ const sites=new Map(Object.entries({
   'youtube':'www.youtube.com','苹果官网':'www.apple.com','openai':'openai.com'
 }))
 const polite=/^(?:麻烦|请)?你?(?:帮我|给我|替我)?\s*(?:先)?\s*/u
-export const trim=goal=>goal.trim().replace(polite,'').replace(/[。！!，,]+$/u,'').trim()
+export const withoutHesitation=goal=>goal.trim().replace(/^(?:嗯+|呃+|额+)[，,。\s]*(?=(?:请|帮我|打开|启动|切换|用|在|找|点|输入|先))/u,'')
+export const trim=goal=>withoutHesitation(goal).replace(polite,'').replace(/[。！!，,]+$/u,'').trim()
 const connect=/^[\s，,。]*(?:然后|并且|接着|再帮我|之后|并|再)?[，,\s]*(?:帮我)?/u
 export function webPlan(goal){
   const text=trim(goal)
@@ -131,7 +152,9 @@ export function personalPlan(job) {
   const basic=direct(job)
   if(basic || job.mode!=='control'||job.until||job.shortcut)return basic
   const goal=trim(job.goal)
-  const arithmetic=goal.match(/^(?:打开|启动|用|使用)\s*(?:一下)?(?:那个|这个)?(?:计算器|calculator)[，,\s]*(?:然后|并且|并|接着|来)?\s*(?:帮我)?(?:计算|算一下|算一算|算出|算|输入)?(?:一下|下)?\s*(\d{1,12}(?:\.\d+)?\s*(?:[xX×*+÷/\-]|加上?|减去?|乘以?|除以)\s*\d{1,12}(?:\.\d+)?(?:\s*(?:再)?(?:[+\-]|加上?|减去?)\s*\d{1,12}(?:\.\d+)?)?)\s*(?:[，,]保留结果|等于多少|是多少|=|[?？])?$/iu)
+  const quantity=goal.match(/^(?:(?:打开|用)计算器[，, ]*)?(?:算一下|计算)?\s*(\d{1,8})\s*件[，, ]*每件\s*(\d{1,8}(?:\.\d{1,2})?)\s*元?[，, ]*(?:不对[，, ]*)?数量改成\s*(\d{1,8})\s*件?$/u)
+  if(quantity)return {routine:'calculator',goal:quantity[3]+'*'+quantity[2]}
+  const arithmetic=goal.match(/^(?:打开|启动|用|使用)\s*(?:一下)?(?:那个|这个)?(?:计算器|calculator)[，,\s]*(?:然后|并且|并|接着|来)?\s*(?:帮我)?(?:计算|算一下|算一算|算出|算|输入|加一下(?=\s*\d+\s*[+加]))?(?:一下|下)?\s*(\d{1,12}(?:\.\d+)?\s*(?:[xX×*+÷/\-]|加上?|减去?|乘以?|除以)\s*\d{1,12}(?:\.\d+)?(?:\s*(?:再)?(?:[+\-]|加上?|减去?)\s*\d{1,12}(?:\.\d+)?)?)\s*(?:[，,]保留结果|等于多少|是多少|=|[?？])?$/iu)
   if(arithmetic){
     const expression=arithmetic[1].replace(/\s/g,'').replace(/[xX×]|乘以?/u,'*').replace(/÷|除以/u,'/').replace(/再/gu,'').replace(/加上?/gu,'+').replace(/减去?/gu,'-')
     return {routine:'calculator',goal:expression}

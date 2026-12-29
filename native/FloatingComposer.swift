@@ -48,11 +48,15 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
         }
     }
     var placeholder = "说说要做什么…" { didSet { hint.stringValue = placeholder } }
+    var accent:NSColor? {
+        didSet { if oldValue != accent { needsDisplay=true } }
+    }
     private var wide = false
+    private var reserveStop = false
     // The panel owns one microphone across dictation, live speech and teaching.
     // Reserve its hit area in the editor even before recording starts.
     var microphoneFrame: NSRect {
-        NSRect(x: wide ? send.frame.minX - 40 : bounds.width - (bounds.height == 54 ? 82 : 36),
+        NSRect(x: wide ? send.frame.minX - 40 : bounds.width - (bounds.height == 54 ? 82 : 36) - (reserveStop ? 38 : 0),
                y: (wide ? send.frame.midY : bounds.midY) - 17, width: 34, height: 34)
     }
     override var isFlipped: Bool { true }
@@ -63,11 +67,16 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let solid = contrast || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         let fill = dark ? (focused ? 0.15 : 0.10) : (focused ? 0.62 : 0.48)
-        layer?.backgroundColor = solid ? NSColor.controlBackgroundColor.cgColor
-                                       : NSColor.white.withAlphaComponent(fill).cgColor
+        let base=dark ? NSColor(srgbRed:0.10,green:0.11,blue:0.13,alpha:1) : NSColor.white
+        if let accent,let tinted=base.blended(withFraction:dark ? 0.32 : 0.22,of:accent) {
+            layer?.backgroundColor=tinted.withAlphaComponent(solid ? 1 : 0.92).cgColor
+        } else {
+            layer?.backgroundColor = solid ? NSColor.controlBackgroundColor.cgColor
+                                           : NSColor.white.withAlphaComponent(fill).cgColor
+        }
         layer?.borderWidth = contrast && focused ? 2 : 0.75
         layer?.borderColor = contrast ? (focused ? NSColor.keyboardFocusIndicatorColor : .separatorColor).cgColor
-                                      : NSColor.white.withAlphaComponent(dark ? 0.16 : 0.65).cgColor
+                                      : (accent?.withAlphaComponent(focused ? 0.8 : 0.5) ?? NSColor.white.withAlphaComponent(dark ? 0.16 : 0.65)).cgColor
     }
 
     init() {
@@ -116,8 +125,9 @@ final class FloatingComposer: NSView, NSTextViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func place(_ rect:NSRect, expanded:Bool) {
-        guard rect != frame || wide != expanded else { return }
+    func place(_ rect:NSRect, expanded:Bool, reserveStop:Bool=false) {
+        guard rect != frame || wide != expanded || self.reserveStop != reserveStop else { return }
+        self.reserveStop = reserveStop
         wide = expanded
         frame = rect
         send.isHidden = !wide

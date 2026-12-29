@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises'
+import { sameRound } from './audio-clock.mjs'
 import { withAudio } from './audio.mjs'
 import { image, inspect, pixels } from './motion-vision.mjs'
 
@@ -237,8 +238,12 @@ export async function soundRound({
     armed = false,
     pending,
     failed
-  const cue = (event) => {
-    if (!armed || failed) return
+  if (!frame.scope || !frame.controlRev || !frame.pageRev)throw Error('Sound actions require synchronized capture')
+  const round={scope:frame.scope,pageRev:frame.pageRev,controlRev:frame.controlRev}
+  const cue = (event, stamp) => {
+    if (signal.aborted || !armed || failed) return
+    if(!stamp || stamp.startMs<round.startMs)return
+    round.instance??=stamp.instance
     detected++
     const target = targets.key(event.midi)
     if (!target || pending || (pitched && event.confidence < 0.85)) {
@@ -246,7 +251,7 @@ export async function soundRound({
       return
     }
     last = performance.now()
-    pending = press(target, targets.visible, false, !!presentation)
+    pending = press(target, fresh=>sameRound(round,stamp,fresh) && targets.visible(fresh), false, !!presentation)
       .then(() => {
         completed++
         point = target
@@ -259,12 +264,17 @@ export async function soundRound({
       })
   }
   const status = await withAudio(signal, cue, async (active) => {
-    await press(button, (f) => targets.visible(f) && sameArea(frame, f, surface.bounds))
+    round.startMs=await press(button, (f) => f.scope===round.scope && f.pageRev===round.pageRev &&
+      f.controlRev===round.controlRev && targets.visible(f) && sameArea(frame, f, surface.bounds))
+    if(!Number.isFinite(round.startMs))throw Error('Missing playback timestamp')
+    active.throwIfAborted()
     armed = true
-    if (presentation) await report('listening', {})
-    const start = performance.now()
-    let nextCheck = start + 500
+    const disarm = () => { armed = false }
+    active.addEventListener('abort', disarm, {once:true})
     try {
+      if (presentation) await report('listening', {})
+      const start = performance.now()
+      let nextCheck = start + 500
       while (performance.now() - began < 96000) {
         await wait(100, undefined, { signal: active })
         if (failed) throw failed
@@ -278,10 +288,11 @@ export async function soundRound({
       }
       return 'duration'
     } finally {
-      armed = false
+      disarm()
+      active.removeEventListener('abort', disarm)
       await pending
     }
-  })
+  },true)
   if (failed) throw failed
   return { status, completed, detected, ignored, point, durationMs: Math.round(performance.now() - began) }
 }

@@ -22,7 +22,13 @@ accessSync('dist/client.js')
 
 // A previously built universal helper can still pass codesign and version checks.
 const host = readFileSync(app + '/Contents/MacOS/OpenSkydive')
-if (existsSync(app + '/Contents/PlugIns') || !host.includes('model.assignments.v2') ||
+if (existsSync(app + '/Contents/PlugIns') || !host.includes('io.github.aninstein.openskydive.realtime') || !host.includes('wss://api.openai.com/v1/realtime') ||
     !host.includes('openskydive')) {
   throw Error('Rebuild the standalone helper before packaging')
 }
+
+// A locally signed development build must never be staged as a release.
+for (const marker of ['--self-test','--fixture','NativeSelfTest.swift','display crop mapping','display layout routing','Input ownership: ','voice command test','test.opensky.fixture']) {
+  if (host.includes(marker)) throw Error('Test code in product helper: '+marker)
+}
+checkPayload(app)

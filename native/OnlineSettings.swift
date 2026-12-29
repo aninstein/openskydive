@@ -1,151 +1,169 @@
 import SwiftUI
 
-struct OnlineSettings: View {
-    @Environment(\.dismiss) private var dismiss
+struct RealtimeSettings: View {
     @ObservedObject var model: AssistantModel
-    @State var role: ModelRole
-    @State private var draft = OnlineProfile(.deepseek)
-    @State private var saved: OnlineProfile?
-    @State private var message = ""
+    @State private var transport = RealtimeConfig.load().kind
+    @State private var address = (try? RealtimeConfig.load().address()) ?? LiveTransport.realtime.example
+    @State private var modelID = RealtimeConfig.load().model?.id ?? ""
+    @State private var draft = ""
+    @State private var status = ""
     @State private var testing = false
-    @State private var deleting = false
+    @State private var removing = false
+    @State private var failed = false
 
-    private func load(_ provider: Provider, ref: OnlineReference? = nil, new:Bool = false) {
-        draft = OnlineProfile(provider)
-        draft.vision = role == .vision ? true : nil
-        saved = nil
-        message = ""
+    private var key:String { draft.trimmingCharacters(in:.whitespacesAndNewlines) }
+    private var env:Bool {
+        transport != .sash && (try? transport.normalize(address)) == transport.example && RealtimeKey.environment != nil
+    }
+    private func config() throws -> RealtimeConfig {
+        try RealtimeConfig(model:RealtimeModel(validating:modelID),endpoint:transport.normalize(address),transport:transport)
+    }
+    private func resolve(_ config:RealtimeConfig) throws -> String {
+        if key.isEmpty || env { return try RealtimeKey.read(config.account) }
+        return try RealtimeKey.validate(key)
+    }
+    private func apply(_ next:RealtimeConfig,message:String) throws {
+        try next.save()
+        model.live = next
+        model.emit("liveChanged")
+        model.data.error = ""
+        draft = ""
+        failed = false
+        status = message
+    }
+    private func save() {
         do {
-            if !new { saved = try OnlineProfile.read(provider,vision:role == .vision,matching:ref) }
-            if let saved { draft = saved; draft.key = "" }
-        } catch { message = error.localizedDescription }
+            let next = try config()
+            let value = try resolve(next)
+            if !key.isEmpty && !env { try RealtimeKey.store(value,account:next.account) }
+            try apply(next,message:"已保存，新任务将使用 "+(next.model?.id ?? "")+"。")
+        } catch { failed=true; status=error.localizedDescription }
     }
-    private func loadSelection() {
-        let ref = model.assignments.selected(role) ?? model.assignments.options(role).last
-        load(ref?.provider ?? draft.provider,ref:ref)
+    private func disable(remove:Bool = false) {
+        do {
+            if remove { try RealtimeKey.remove(model.live.account) }
+            try apply(RealtimeConfig(),message:remove ? "已移除密钥并关闭 Live。" : "已关闭 Live。")
+        } catch { failed=true; status=error.localizedDescription }
     }
-    private func resolve() throws -> OnlineProfile {
-        var result = draft
-        result.base = result.base.trimmingCharacters(in:.whitespacesAndNewlines)
-        result.model = result.model.trimmingCharacters(in:.whitespacesAndNewlines)
-        result.key = result.key.trimmingCharacters(in:.whitespacesAndNewlines)
-        if result.key.isEmpty, let saved {
-            guard saved.base == result.base else { throw Failure("接口地址已变化，请重新输入 API Key。") }
-            result.key = saved.key
+    private func test() {
+        testing=true
+        status="正在连接…"
+        failed=false
+        Task {
+            defer { testing=false }
+            do {
+                let input=RealtimeInput(instructions:"Reply only OK.",prompt:"ping",images:[],tokens:1024)
+                let selected = try config()
+                _ = try await RealtimeConnection().generate(input,config:selected,testKey:resolve(selected))
+                status=transport == .sash ? "网关健康检查通过，尚未测试推理。" : "已收到文字回复，尚未测试图片输入。"
+            } catch { failed=true; status=error.localizedDescription }
         }
-        if result.key != saved?.key { result.revision = UUID() }
-        _ = try result.endpoint()
-        return result
     }
-    var body: some View {
-        VStack(alignment:.leading,spacing:17) {
-            Text(model.editingProfile != nil ? "编辑在线模型" : model.addingProfile ? "添加在线模型" : "在线模型").font(.title2.bold())
-            Text(role == .vision ? "桌面视觉" : "文本配置 · 不切换宿主").font(.headline)
-            if model.editingProfile == nil && !model.addingProfile {
-              HStack {
-                Text("已保存模型")
-                Menu {
-                    ForEach(model.assignments.options(role),id:\.fingerprint) { ref in
-                        Button(ref.provider.rawValue + " · " + ref.model) { load(ref.provider,ref:ref) }
-                    }
-                    Divider()
-                    Button("新增模型…") { load(draft.provider,new:true) }
-                } label: {
-                    if let saved, saved.vision == draft.vision {
-                        Text(saved.provider.rawValue + " · " + saved.model)
-                    } else { Text("新增模型") }
-                }
+    private func changeTransport(_ next:LiveTransport) {
+        if address==transport.example || address.isEmpty {
+            address=next == .sash ? "" : next.example
+        }
+        transport=next
+        draft=""
+        status=""
+    }
+    private func fill(_ item:RealtimeModel) {
+        let next:LiveTransport=item == .motor ? .sash : .realtime
+        let service=next == .sash ? (model.live.kind == .sash ? model.live.endpoint ?? "" : "") : next.example
+        if transport != next || address != service { draft="" }
+        transport=next
+        address=service
+        modelID=item.id
+        status=""
+    }
+
+    private var form: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Label("接入在线模型",systemImage:"waveform").font(.headline)
+                Spacer()
+                Text(model.live.model.map { "当前使用 · "+$0.id } ?? "未启用")
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
-            }
-            Text("密钥仅保存在本机文件，界面不会显示已保存的密钥。")
-                .font(.callout).foregroundStyle(.secondary)
-            Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:14) {
+            Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:12) {
                 GridRow {
-                    Text("服务商")
-                    Picker("服务商",selection:Binding(get:{ draft.provider },set:{load($0,new:model.addingProfile)})) {
-                        ForEach(Provider.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().disabled(model.editingProfile != nil)
+                    Text("接口协议")
+                    Picker("接口协议",selection:Binding(get:{transport},set:changeTransport)) {
+                        ForEach(LiveTransport.allCases) { item in Text(item.title).tag(item) }
+                    }.labelsHidden()
                 }
                 GridRow {
-                    Text("Base URL")
-                    TextField("https://example.com/v1",text:$draft.base).disabled(draft.provider != .custom)
+                    Text("服务地址")
+                    TextField(transport.example,text:Binding(get:{address},set:{ address=$0;draft="";status="" }))
+                        .accessibilityLabel("服务地址")
                 }
-                GridRow { Text("模型 ID"); TextField("按服务商控制台填写",text:$draft.model) }
+                GridRow {
+                    Text("模型 ID")
+                    TextField("输入服务商提供的模型名称或部署 ID",text:$modelID)
+                        .accessibilityLabel("模型 ID").onChange(of:modelID) { _,_ in status="" }
+                }
                 GridRow {
                     Text("API Key")
-                    SecureField(saved == nil ? "输入密钥" : "已保存 · 留空继续使用",text:$draft.key)
+                    if env {
+                        Text("使用 OPENSKYDIVE_OPENAI_API_KEY 环境变量").foregroundStyle(.secondary)
+                    } else {
+                        SecureField("留空沿用此服务的钥匙串密钥",text:Binding(get:{draft},set:{draft=$0;status=""}))
+                            .accessibilityLabel("API Key")
+                    }
                 }
             }.textFieldStyle(.roundedBorder)
-            if role == .vision {
-                if saved == nil {
-                    Button("复用该服务已保存的 API 配置") {
-                        do {
-                            guard let existing = try OnlineProfile.read(draft.provider) else {
-                                message = "该服务没有已保存的配置。"
-                                return
-                            }
-                            saved = existing
-                            draft.base = existing.base
-                            draft.model = existing.model
-                            draft.key = ""
-                            message = "将沿用原密钥，可单独修改视觉模型 ID。"
-                        } catch { message = error.localizedDescription }
-                    }
-                }
-                Toggle("发送整个目标屏截图（需支持图片的模型）",isOn:$draft.images)
-                Text(draft.images ? "将发送目标屏截图、任务、控件、识别文字与操作记录。" :
-                    "仅发送任务、控件、识别文字与操作记录，不发送截图。")
-                    .foregroundStyle(draft.images ? Color.orange : Color.secondary)
-            } else {
-                Text("发送对话及允许在线使用的上下文，不发送屏幕截图。").foregroundStyle(.secondary)
-            }
-            Text("测试连接仅发送测试文字，可能产生费用。").font(.callout).foregroundStyle(.secondary)
-            if !message.isEmpty { Text(message).foregroundStyle(.orange) }
+            Text(transport == .sash ? "填写独享或按密钥隔离的 SASH 网关根地址。测试仅检查 /health。" :
+                "填写完整接口地址或以 /v1 结尾的基础地址。测试会发一条文字，可能计费。桌面视觉需要模型支持图片输入。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            Label("密钥保存在本机钥匙串。切换服务地址后需使用对应密钥。",systemImage:"lock")
+                .font(.callout).foregroundStyle(.secondary)
+            Text(transport == .sash ? "任务和带指针的屏幕截图会发送给上方服务。" :
+                "已提交的文字和语音转写、相关记忆、操作记录、选中的讲解代码、控件及跨屏截图可能发送给上方服务，请先隐藏敏感信息。")
+                .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
-                Button("测试连接") {
-                    testing = true
-                    message = "正在连接…"
-                    Task {
-                        defer { testing = false }
-                        do {
-                            let profile = try resolve()
-                            _ = try await profile.complete(system:"Reply only OK.",prompt:"ping")
-                            message = "连接成功，已收到模型回复。"
-                        } catch let failure as Failure { message = failure.localizedDescription }
-                        catch { message = "无法连接，请核对网络和接口。" }
-                    }
-                }
-                if let saved, saved.vision == draft.vision {
-                    Button("删除配置",role:.destructive) { deleting = true }
-                    .confirmationDialog("删除此模型的配置和密钥？",isPresented:$deleting) {
-                        Button("删除",role:.destructive) {
-                            do {
-                                try OnlineProfile.remove(draft.provider,vision:role == .vision,matching:saved.reference)
-                                model.assignments.remove(role,saved.reference)
-                                dismiss()
-                            } catch { message = error.localizedDescription }
-                        }
-                    }
-                }
+                Button("测试连接",action:test)
+                if testing { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(model.editingProfile == nil ? "保存并使用" : "保存修改") {
-                    do {
-                        let profile = try resolve()
-                        let old = model.editingProfile
-                        let selected = model.assignments.selected(role)
-                        try OnlineProfile.store.upsert(profile,replacing:old,inserting:model.addingProfile)
-                        if let old { model.assignments.remove(role,old) }
-                        model.assignments.select(role,profile.reference)
-                        if old != nil && selected != old { model.assignments.select(role,selected) }
-                        dismiss()
-                    } catch { message = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction)
+                if model.live.model != nil {
+                    Button("关闭 Live") { disable() }
+                    Button("移除密钥",role:.destructive) { removing=true }
+                        .confirmationDialog("移除当前已启用服务的钥匙串密钥并关闭 Live？",isPresented:$removing) {
+                            Button("移除密钥",role:.destructive) { disable(remove:true) }
+                        }
+                }
+                Button("保存并应用",action:save).buttonStyle(.borderedProminent)
             }
-        }.padding(28).frame(width:520).disabled(testing).onAppear {
-            if let ref = model.editingProfile { load(ref.provider,ref:ref) }
-            else if model.addingProfile { load(draft.provider,new:true) }
-            else { loadSelection() }
-        }
+            if !status.isEmpty { Text(status).foregroundStyle(failed ? Color.orange : Color.secondary) }
+        }.padding(20).configurationGroup()
+    }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            form
+            if model.running != nil { Text("当前任务结束后可切换模型。").foregroundStyle(.secondary) }
+            HStack {
+                Text("推荐模型").font(.headline)
+                Text("填入后可继续编辑，保存后才生效。").foregroundStyle(.secondary).font(.callout)
+            }
+            ForEach(RealtimeModel.recommendations) { item in
+                HStack(spacing:16) {
+                    VStack(alignment:.leading,spacing:6) {
+                        HStack {
+                            Text(item.title).font(.headline)
+                            if item == .motor {
+                                Link("项目 ↗",destination:URL(string:"https://openskydive.ai/")!)
+                                Link("模型卡 ↗",destination:URL(string:"https://huggingface.co/approximatelabs/OpenSkydive-9B-preview")!)
+                            } else {
+                                Link("官方文档 ↗",destination:URL(string:"https://developers.openai.com/api/docs/models/"+item.id)!)
+                            }
+                        }
+                        Text(item.detail).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
+                    Spacer()
+                    Button("填入配置") { fill(item) }.accessibilityLabel("填入 "+item.title)
+                }.padding(16).configurationGroup()
+            }
+        }.disabled(testing || model.running != nil)
     }
 }

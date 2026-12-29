@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { tutorial } from '../src/tutorial.mjs'
 import { lessonPlan } from '../src/intent.mjs'
-import { withModel } from '../src/ollama.mjs'
+import { withModel } from './live-client.mjs'
 import { defaultModel } from '../src/models.mjs'
 const signal=AbortSignal.timeout(90000)
 const recordings=[]

@@ -113,3 +113,29 @@ test('native exit cancels the active helper and closes without starting pending 
   assert.equal(queue.active, undefined)
   assert.deepEqual(queue.jobs.map(j => j.state), ['cancelled', 'queued'])
 })
+
+test('new conversational instructions survive a failed turn while manual stop cancels the backlog',async()=>{
+  const turn=goal=>({goal,kind:'conversation',composer:'floatTask'})
+  const seen=[]
+  const queue=new TaskQueue({update,async run(job,signal){
+    seen.push(job.goal)
+    if(job.goal==='fail')throw Error('failure')
+    if(job.goal==='pending')await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)))
+    return success
+  }})
+  queue.add(turn('fail'))
+  queue.add(turn('continue'))
+  await drain(queue)
+  assert.deepEqual(seen,['fail','continue'])
+  assert.equal(queue.held,false)
+  queue.add(turn('pending'))
+  queue.add(turn('never'))
+  await Promise.resolve()
+  queue.endConversation()
+  await drain(queue)
+  assert.deepEqual(seen,['fail','continue','pending'])
+  assert.deepEqual(queue.jobs.slice(-2).map(j=>j.state),['cancelled','cancelled'])
+  queue.add(turn('new'))
+  await drain(queue)
+  assert.equal(seen.at(-1),'new')
+})

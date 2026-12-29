@@ -189,14 +189,14 @@ struct CLISpeechSettings:View {
     var body:some View {
         VStack(alignment:.leading,spacing:15) {
             HStack { Text("语音设置").font(.title2.bold()); Spacer(); Button("完成") { dismiss() } }
-            source("单次听写",$input)
+            source("语音转文字",$input)
             source("回复朗读",$output)
             Toggle("自动朗读浮窗任务结果",isOn:$autoSpeak)
             if output != .system {
                 Toggle("画板旁白也使用此服务（含 MCP 发起的讲解）",isOn:$board)
             }
             Text(input == .system ? "本机听写在停顿后提交。可在浮窗的「调节」中关闭自动发送。" :
-                "点麦克风录音，再点一次停止并上传，限 30 秒。隐藏浮窗会取消录音。")
+                "持续语音和教学在停顿后分段上传。单次听写点停止上传，限 30 秒。")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if input != .system || output != .system {
                 Text("云端听写会上传录音，云端朗读会上传朗读文字，服务可能计费。密钥以明文保存在本机配置文件中。")

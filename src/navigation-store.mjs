@@ -8,7 +8,7 @@ import { fingerprint, publicPlan, official, universal } from './navigation-libra
 export function enabled() {
   return process.env.OPENSKYDIVE_NO_MEMORY !== '1' && process.env.OPENSKYDIVE_NO_LOG !== '1'
 }
-function openStore(home, readOnly) {
+export function openStore(home, readOnly) {
   const root = join(home, '.openskydive')
   const dir = join(root, 'strategies')
   const path = join(dir, 'navigation.sqlite')

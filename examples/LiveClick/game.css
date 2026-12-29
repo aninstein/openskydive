@@ -1218,3 +1218,115 @@ dialog.report {
     display: none;
   }
 }
+
+/* List searches share the prompt clock and leave the header controls clear. */
+#game.searching {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--edge) + var(--pill) + 12px) 0 var(--edge);
+  gap: clamp(10px, 2vh, 22px);
+}
+.searching #goal,
+#lookup {
+  width: min(90vw, 450px);
+}
+.searching #goal {
+  position: static;
+  transform: none;
+}
+.searching #prompt {
+  margin: auto;
+  white-space: normal;
+  font-size: clamp(16px, 2.7vmin, 24px);
+}
+#lookup {
+  --row: clamp(30px, 7.4dvh, 66px);
+  background: #fffef7;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 4px #eddebf, 0 8px 25px #8b6a3314;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.lookup-list {
+  height: calc(5 * var(--row));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-color: #c48c5a #f5e8d4;
+}
+.lookup-list button {
+  width: 100%;
+  height: var(--row);
+  display: grid;
+  grid-template-columns: 12% 16% 1fr auto;
+  text-align: left;
+  padding-inline: 3% 8%;
+  font-weight: bold;
+  font-size: clamp(15px, 2.3vmin, 21px);
+  border-bottom: 1px dashed var(--border);
+  scroll-snap-align: start;
+  transform: none;
+}
+.lookup-list small {
+  color: #906949;
+  text-align: center;
+  font-weight: 500;
+}
+.lookup-list .sprite {
+  width: min(10vw, calc(var(--row) * 0.72));
+}
+#lookup button:focus-visible {
+  outline-offset: -3px;
+}
+#lookup button:disabled {
+  cursor: default;
+  transform: none;
+}
+#lookup button:enabled:hover {
+  background: #fff0d6;
+}
+.lookup-list .hit {
+  background: #d6f3de;
+  color: #17704e;
+}
+.lookup-list .miss {
+  background: #ffe3d9;
+  color: #ae3526;
+}
+#lookup nav {
+  display: flex;
+  justify-content: center;
+  gap: 3%;
+  padding: clamp(5px, 1.5vh, 14px);
+}
+#lookup nav button {
+  width: clamp(32px, 5.5vmin, 44px);
+  aspect-ratio: 1;
+  font-weight: bold;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+#lookup [aria-current='page'] {
+  background: var(--coral);
+  color: white;
+}
+@media (max-width: 660px) and (min-height: 551px) {
+  #game.searching {
+    padding-top: 120px;
+  }
+}
+@media (max-height: 420px) {
+  #lookup {
+    --row: calc((100dvh - 190px) / 5);
+  }
+  .searching #goal {
+    padding-block: 2px 5px;
+  }
+  .searching .repeat-hint {
+    margin: 0 auto;
+  }
+}

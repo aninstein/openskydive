@@ -50,7 +50,7 @@ Alternatively, install the GitHub release with npm and Node.js 22.19+.
 npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
-Run `openskydive doctor` to check access. For local vision, `openskydive install` downloads Qwen3-VL 4B and its runtime once (several GB). Add `--no-model` to project setup to use host planning without the download.
+Run `openskydive doctor` to check permissions and [configure a Live model](docs/cli.en.md#choose-one-live-model) by protocol, endpoint, model ID and API key. Recommendations are optional. Installation does not automatically download weights.
 
 [Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
 
@@ -61,7 +61,7 @@ After installing the CLI, switch to the root of the project where you use Codex.
 ```sh
 openskydive install --codex
 openskydive doctor
-openskydive settings
+openskydive config
 ```
 
 Add `--dry-run` to the first command to preview changes. For Claude Code, TRAE IDE, OpenCode or DSH, replace `--codex` with `--claude`, `--trae`, `--opencode` or `--dsh`. Other MCP clients that support stdio can launch `openskydive mcp`. [Host setup guide](docs/cli.en.md#connect-an-agent)
@@ -72,10 +72,10 @@ Reopen the project session, open a page with a search box and ask your agent to 
 
 ### Use the CLI
 
-After installing the CLI, prepare the local model and check permissions. Skip this setup if you already configured MCP.
+Choose a Live model and check permissions before the first task.
 
 ```sh
-openskydive install
+openskydive config
 openskydive doctor
 openskydive settings
 ```
@@ -83,7 +83,7 @@ openskydive settings
 Open a page with a search box. Run the command below in Terminal and switch back to the page when prompted.
 
 ```sh
-openskydive local '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
+openskydive vision '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
 ```
 
 An arrow should point to the search box without changing its contents. Run `openskydive schema` to inspect the available parameters.
@@ -104,13 +104,13 @@ Why can a correct password still leave you without a login token? OpenSkydive st
 
 [**Full recording · 1:17**](docs/media/liveclick.mp4) · [Scorecard](docs/media/liveclick-result.png) · [Drag and hold details](docs/media/liveclick-gestures.png) · [Challenge rules (Chinese)](examples/LiveClick/README.md)
 
-The local Qwen3-VL 4B model chose the strategy. A controller located targets, tracks and rings in screenshots and executed macOS mouse events. The controller was built for this evaluation and is separate from the MCP server and CLI. The preview shows seconds 6–14 of the same run.
+In this earlier demo, the local Qwen3-VL 4B model chose the strategy. A controller located targets, tracks and rings in screenshots and executed macOS mouse events. The controller was built for this evaluation and is separate from the MCP server and CLI. The preview shows seconds 6–14 of the same run.
 
 The current source includes [general visual control](docs/cli.en.md) for CLI and MCP. The score above belongs to the earlier evaluation.
 
 ## From cloning Erupt to saving an admin form
 
-The local Qwen3-VL 4B model cloned Erupt in Terminal, started a build in IntelliJ IDEA and waited for Maven to package 48 modules before deploying a container. It opened the container in Docker to confirm its status was `Running`, then registered an account and signed in to Erupt. Under **System Management → Data Dictionary**, it added a shipping method, saved it and refreshed the list to verify the result.
+In this earlier demo, the local Qwen3-VL 4B model cloned Erupt in Terminal, started a build in IntelliJ IDEA and waited for Maven to package 48 modules before deploying a container. It opened the container in Docker to confirm its status was `Running`, then registered an account and signed in to Erupt. Under **System Management → Data Dictionary**, it added a shipping method, saved it and refreshed the list to verify the result.
 
 [![Entering a code, name and note for a shipping method in Erupt, then saving and refreshing the list](docs/media/erupt.gif)](docs/media/erupt.mp4)
 
@@ -137,8 +137,26 @@ The host agent can use `openskydive report` to present verified results as text,
 
 ## Models and privacy
 
-- Run `openskydive config` to open recommended models and online API settings. Use `openskydive store` to browse local vision model variants from Ollama. [Model demos](docs/demos.en.md) · [CLI and model configuration](docs/cli.en.md).
+- [Live settings](docs/cli.en.md#choose-one-live-model) apply to the floating window, CLI and MCP. The selected provider can receive submitted text, transcripts, relevant memories, UI labels and screenshots. Keys go to macOS Keychain. OpenSkydive-9B needs a separate authenticated HTTPS gateway and receives tasks and screen frames. Dictation is configured separately.
 - CLI and MCP write task summaries to `~/.openskydive/logs/` by default. These can contain private text. Set `OPENSKYDIVE_NO_LOG=1` before launching the process to disable new logs.
 - Local mode analyzes the screen on your Mac. With your consent, step-by-step collaboration can share controls on the main screen and recognized text with the host agent. Hide sensitive windows before starting, and take over for sign-ins, payments, sending messages or deleting data.
 
 [Architecture (Chinese)](docs/agent-architecture.md) · [DSH compatibility](docs/compat.en.md) · [Third-party notices](NOTICE.md) · [GPL v3](LICENSE)
+
+### Host operations and local memory
+
+Run the CLI directly or connect over `openskydive mcp`. Use `start`, `observe`, `act` and `stop` for host-driven work. Use `vision` for a Live screen task and `workflow` for Realtime planning. The legacy `local` command is limited to deterministic shortcuts. Inspect `openskydive schema` for arguments.
+
+```sh
+openskydive models list
+openskydive memory remember '{"bundle":"com.example.orders","text":"Filter orders by date before checking the order ID"}'
+openskydive memory recall '{"bundle":"com.example.orders","goal":"check orders"}'
+```
+
+MCP example for the `openskydive` tool
+
+```json
+{"op":"memory","operation":"recall","memory":{"bundle":"com.example.orders","goal":"check orders"}}
+```
+
+Start both processes from the same workspace. Short non-sensitive notes are stored under `~/.openskydive/memory/` and scoped by workspace and optional application bundle. Saving and retrieving notes does not require an API key. Recalled notes are visible to the requesting host and relevant notes can be included in Realtime prompts. They never confer authority. Set `OPENSKYDIVE_NO_MEMORY=1` to disable memory. Background scheduler analysis requires `OPENSKYDIVE_LIVE_SCHEDULER=1` to send task descriptions and outcomes online.

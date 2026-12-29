@@ -24,7 +24,7 @@ struct CursorMotion {
         started=at
         reduced=reduce
         pressed = -Double.infinity
-        duration=reduce ? 0 : min(0.65,0.18+hypot(from.x-to.x,from.y-to.y)/1850)*speed
+        duration=reduce ? 0 : min(0.26,hypot(from.x-to.x,from.y-to.y)/3500)*speed
     }
 }
 
@@ -87,26 +87,6 @@ struct DragTrail {
                 let t=time-(1-alpha)*0.18
                 drawTrail(from:motion.position(t-0.18/28),to:motion.position(t),alpha:alpha)
             }
-        }
-        func circle(_ size:Double)->NSBezierPath {
-            NSBezierPath(ovalIn:CGRect(x:p.x-size,y:p.y-size,width:2*size,height:2*size))
-        }
-        let breath=motion.reduced ? 0 : sin((time-motion.started)*4.5)
-        let radius=16+2.6*breath
-        color.withAlphaComponent(0.13+breath*0.035).setFill()
-        circle(radius).fill()
-        let halo=circle(radius)
-        halo.lineWidth=1.5
-        color.withAlphaComponent(0.46).setStroke()
-        halo.stroke()
-        if age>=0 && age<0.60 {
-            let t=age/0.60
-            let ring=circle(motion.reduced ? 20 : 7+32*(1-pow(1-t,3)))
-            ring.lineWidth=3.6-2.0*t
-            color.withAlphaComponent(1-t).setStroke()
-            ring.stroke()
-            color.withAlphaComponent(0.35*(1-t)).setFill()
-            circle(10).fill()
         }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
@@ -217,7 +197,7 @@ struct DragTrail {
     }
     func press() {
         surface.motion.pressed=now
-        show(seconds:1.25)
+        show(seconds:0.42)
     }
     func track(to point:CGPoint, arriving:Bool=false) {
         if !arriving || surface.motion.destination != local(point) { drag(to:point) }

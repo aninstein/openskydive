@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createEngine } from '../src/engine.mjs'
 import { install, cli } from '../src/install.mjs'
-import { downloadWeights, verifyWeights, installed, weights, weightInfo } from '../src/weights.mjs'
 
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'sky-engine-'))
@@ -76,84 +75,28 @@ test('agent registration is project scoped, repeatable and preserves conflicts',
   }
 })
 
-test('clean home lists seven ranked downloads, no installed models and only one default', (t) => {
+test('clean install offers only API providers and downloads no model', (t) => {
   const cwd = temp(t)
   const run = (...args) =>
     JSON.parse(execFileSync(process.execPath, [cli, ...args], { cwd, env: { ...process.env, HOME: cwd } }))
   const info = run('models', 'list')
-  assert.deepEqual(info.installed, [])
-  assert.ok(!info.available.some((m) => m.id === 'openskydive-9b'))
-  assert.deepEqual(info.available.filter((m) => m.recommended).map((m) => m.id), ['openskydive-9b-preview'])
-  assert.equal(info.selected, 'qwen3-vl:4b-instruct')
-  assert.deepEqual(
-    info.available.slice(0, 7).map((x) => x.id),
-    [
-      'swooplet-omni-2b',
-      'dexter-1-0.8b',
-      'openskydive-9b-preview',
-      'holo-3.1-0.8b',
-      'ui-tars-1.5-7b',
-      'northcua-nano-9b',
-      'valen-decision-1.5-0.8b',
-    ],
-  )
-  for (const w of weights) {
-    assert.match(w.revision, /^[a-f0-9]{40}$/)
-    assert.ok(weightInfo(w.id).files.some(([name]) => /\.(gguf|safetensors)$/.test(name)))
-    for (const [name, size, digest] of weightInfo(w.id).files) {
-      assert.ok(!name.includes('..') && !name.startsWith('/') && size > 0)
-      assert.match(digest, /^[a-f0-9]{40}([a-f0-9]{24})?$/)
-    }
-  }
+  assert.equal(info.selected,null)
+  assert.deepEqual(info.available.map(x=>x.id),['gpt-realtime-2.1-mini','gpt-realtime-2.1','openskydive-9b-preview'])
+  assert.ok(info.available.every(x=>x.requiresKey))
   const plan = run('install', '--codex', '--dry-run')
-  assert.equal(plan.defaultModel, info.selected)
-  assert.ok(plan.download)
+  assert.equal(plan.live,null)
+  assert.equal(plan.setup,'openskydive config')
+  assert.equal(plan.download,false)
   assert.deepEqual(readdirSync(cwd), [])
 })
 
-test('failed or truncated downloads never count and a verified reinstall recovers', async (t) => {
-  const root = temp(t)
-  const path = join(root, 'revision')
-  const data = 'ok'
-  const entry = {
-    name: 'test',
-    repo: 'test/model',
-    revision: 'revision',
-    files: [
-      [
-        'README.md',
-        2,
-        createHash('sha1')
-          .update('blob 2\0' + data)
-          .digest('hex'),
-      ],
-      ['nested/model', 2, createHash('sha256').update(data).digest('hex')],
-    ],
+test('retired download and engine commands cannot install anything',t=>{
+  const home=mkdtempSync(join(tmpdir(),'sky-no-weights-'))
+  t.after(()=>rmSync(home,{recursive:true,force:true}))
+  for(const args of [['models','pull','openskydive-9b-preview'],['engines','install','mlx-vlm'],['prepare']]){
+    assert.throws(()=>execFileSync(process.execPath,[cli,...args],{cwd:home,env:{...process.env,HOME:home},stdio:'pipe'}),/在线 API/)
   }
-  const load = (second, signal = new AbortController().signal) =>
-    downloadWeights(
-      entry,
-      signal,
-      () => {},
-      path,
-      async (url) => new Response(url.endsWith('model') ? second : data),
-    )
-  await assert.rejects(load('no'), /校验/)
-  await assert.rejects(load('ok', AbortSignal.abort()))
-  assert.deepEqual(readdirSync(root), [])
-  await load(data)
-  assert.equal(installed(entry, path), true)
-  writeFileSync(join(path, 'nested/model'), 'no')
-  await assert.rejects(
-    verifyWeights(entry, new AbortController().signal, () => {}, path),
-    /校验/,
-  )
-  assert.equal(installed(entry, path), false)
-  await load(data)
-  writeFileSync(join(path, 'nested/model'), '')
-  assert.equal(installed(entry, path), false)
-  await load(data)
-  assert.equal(installed(entry, path), true)
+  assert.deepEqual(readdirSync(home),[])
 })
 
 test('CLI transport keeps the same run across processes and closes on stop', { timeout: 10000 }, async (t) => {
@@ -216,4 +159,28 @@ test('named actions require a unique control and native review support for sensi
     await click('删除')
     assert.deepEqual(actions,[{kind:'click',x:568,y:286},{kind:'click',x:568,y:552},{kind:'click',x:100,y:100}])
   } finally { await engine.stop() }
+})
+
+test('voice launch accepts only explicit single, immediate local control scope',async()=>{
+  const engine=createEngine(()=>assert.fail('no desktop'))
+  const args={op:'local',mode:'control',goal:'打开飞叔',voiceLaunch:true}
+  for(const patch of [{mode:'guide'},{op:'start'},{op:'vision'},{spec:{}},{until:'完成'},{dockOnly:true},{display:'1'},{goal:'5分钟后提醒我'}])
+    await assert.rejects(engine.call({...args,...patch}),/Voice launch/)
+})
+
+test('MCP exact launch series uses one validated target per service and stops at missing receipts',async()=>{
+  const sent=[]
+  const {call}=createEngine(()=>{
+    const {promise:closed,resolve:stop}=Promise.withResolvers()
+    return {closed,stop,async send(request){
+      assert.equal(request.op,'routine')
+      sent.push(request.goal)
+      return sent.length===2?{status:'open-failed',completed:0}:{status:'opened',completed:1}
+    }}
+  })
+  const response=await call({op:'local',mode:'control',goal:'打开飞书再打开日历然后打开谷歌浏览器'})
+  assert.deepEqual(sent,['飞书','日历'])
+  assert.equal(response.status,'open-failed')
+  assert.deepEqual(response.steps.map(s=>s.state),['done','incomplete','skipped'])
+  assert.equal(response.completed,1)
 })

@@ -1,3 +1,4 @@
+const selection=()=>({model:'gpt-realtime-2.1',revision:'51454a77-37dc-4b64-8a56-405ff1778c80'})
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Cooperation} from '../src/cooperate.mjs'
@@ -6,7 +7,7 @@ import {runLocal} from '../src/local.mjs'
 import {defaultModel} from '../src/models.mjs'
 import {sessionPort} from '../ui/session.js'
 
-const fields={client:'ui',sessionId:'alpha',receiver:'test',mode:'read',kind:'short',goal:'请整理数据',desktop:'查看目标数字',model:defaultModel}
+const fields={client:'ui',sessionId:'alpha',receiver:'test',mode:'read',kind:'short',goal:'请整理数据',desktop:'查看目标数字',model:selection().model,liveRevision:selection().revision}
 const signal=AbortSignal.timeout(30000)
 const agent={session:{id:'alpha'}}
 const event=(ticket,owner=agent)=>({agent:owner,turn:1,message:{content:[{type:'text',text:ticket.prompt}]}})
@@ -70,7 +71,7 @@ test('cancelled and expired grants do not activate',()=>{
 })
 
 test('one-shot read returns lossless JSON, never pixels, and does not save extracted data in task history',async()=>{
-  const board=new EmbeddedBoard({file:null,run:async (job,sig,progress,blocked,submitted,answer)=>{
+  const board=new EmbeddedBoard({selection,file:null,run:async (job,sig,progress,blocked,submitted,answer)=>{
     assert.equal(job.goal,fields.desktop)
     assert.equal(job.mode,'read')
     assert.equal(submitted,true)
@@ -87,11 +88,11 @@ test('one-shot read returns lossless JSON, never pixels, and does not save extra
 })
 
 test('local-only answer is transient and restricted to its requesting client and session',async()=>{
-  const board=new EmbeddedBoard({file:null,run:async (_job,_s,_p,_b,_a,reply)=>{
+  const board=new EmbeddedBoard({selection,file:null,run:async (_job,_s,_p,_b,_a,reply)=>{
     reply('sensitive')
     return {status:'model-reports-done',completed:0}
   }})
-  const {jobs:[job]}=await board.handle({...fields,op:'add',remote:{provider:'example',model:'demo',fingerprint:'1'.repeat(64),images:false}})
+  const {jobs:[job]}=await board.handle({...fields,op:'add',live:selection().revision})
   await board.queue.idle
   for(const extra of [{client:'different'},{sessionId:'other'}]){
     assert.deepEqual((await board.handle({...fields,op:'state',...extra})).answers,{})
@@ -115,7 +116,7 @@ test('read-only mode rejects even a model returning a valid click',async()=>{
 
 test('optional WeChat panel tools still require explicit confirmation',async()=>{
   const requests=[]
-  const board=new EmbeddedBoard({file:null,connect:()=>({send:req=>requests.push(req),stop(){}})})
+  const board=new EmbeddedBoard({selection,file:null,connect:()=>({send:req=>requests.push(req),stop(){}})})
   const run=opts=>board.handle({client:'fake',op:'chatAccess',...opts})
   await assert.rejects(run({permission:'launch'}))
   await assert.rejects(run({permission:'send',confirm:true}))

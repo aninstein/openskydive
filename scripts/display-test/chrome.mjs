@@ -1,6 +1,8 @@
 // Run with an unlocked Mac and Chrome installed. Use a temporary profile.
 // Playwright creates isolated targets and checks the final destination.
 // Only the native OpenSkydive service is allowed to send shortcut events.
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 import { Bridge, executable } from '../../src/bridge.mjs'
 import { runLocal } from '../../src/local.mjs'
@@ -33,17 +35,54 @@ async function tabs(context,bridge,page,token){
 
 async function check(command,goal) {
   const context=await chromium.launchPersistentContext('',{
-    viewport:null,channel:'chrome',headless:false,
+    viewport:null,channel:'chrome',headless:false,chromiumSandbox:true,
     args:['--force-renderer-accessibility','--window-position=180,160','--window-size=1000,710']
   })
-  const bridge=new Bridge(executable,['--service','--immediate'])
+  const server=createServer((req,res)=>res.end('<title>Background</title><h1>Background</h1>'))
+  const bridge=new Bridge(process.env.KEY_TEST_BINARY||executable,['--service','--immediate'])
   try {
     const page=context.pages()[0]
     const token='SkyKeyCheck'+randomUUID().slice(0,8)
     await page.setContent(`<title>${token}</title><h1>${token}</h1><button>${token}</button>`)
+    if(command==='background'){
+      await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+      await page.setContent(`<title>${token}</title><a href="http://127.0.0.1:${server.address().port}/next">${token}</a>`)
+    }
     await page.bringToFront()
     await wait(900)
     if(command==='tabs')return await tabs(context,bridge,page,token)
+    if(command==='background'){
+      const send=req=>bridge.send({...req,ocr:false,image:false},AbortSignal.timeout(10000))
+      const before=await send({op:'start',goal,mode:'control',local:true,display:'main'})
+      assert.equal(before.bundle,'com.google.Chrome')
+      const links=before.controls.filter(c=>c.role==='AXLink' && c.text===token)
+      assert.equal(links.length,1)
+      assert.ok(!before.controls.some(c=>c.layer))
+      const [x,y]=links[0].at
+      const action={kind:'click',x,y,modifiers:['cmd']}
+      const after=await send({op:'act',actions:[action],frame:before.frame})
+      assert.equal(after.completed,1,after.interrupted)
+      assert.ok(!after.takeover && !after.partialInput)
+      const pages=context.pages()
+      assert.equal(pages.length,2)
+      await pages[1].waitForURL(`http://127.0.0.1:${server.address().port}/next`,{timeout:4000})
+      // The test browser can report both documents as visible. Check the native
+      // window title and the destinations independently of the AX receipt.
+      const windows=await Promise.all(pages.map(async p=>
+        (await (await context.newCDPSession(p)).send('Browser.getWindowForTarget')).windowId))
+      assert.equal(windows[0],windows[1])
+      execFileSync('swift',['-e',`
+        import AppKit
+        let windows=CGWindowListCopyWindowInfo(.optionOnScreenOnly,0) as! [[String:Any]]
+        guard windows.contains(where: { ($0["kCGWindowNumber"] as? Int) == ${before.windowID}
+            && ($0["kCGWindowName"] as? String)?.contains("${token}") == true }) else {exit(1)}
+      `])
+      const {applicationGoal,verifyApplication}=await import('../../src/verification.mjs')
+      const receipt=verifyApplication(applicationGoal(goal,before),before,after,action)
+      if(!after.frame||after.controls.some(c=>c.tab&&!c.destination))assert.equal(receipt.verified,false)
+      console.log('Verified background tab URL and original active title independently, AX receipt',receipt)
+      return
+    }
     let state,actions=0
     const result=await runLocal(null,async req=>{
       if(req.op==='act'){
@@ -65,8 +104,9 @@ async function check(command,goal) {
   } finally {
     await bridge.stop()
     await context.close()
+    server.close()
   }
 }
 
-for(const [command,goal] of [['history','打开历史记录'],['downloads','打开下载内容'],['settings','打开设置'],['tabs']])
+for(const [command,goal] of [['background','后台打开新标签'],['history','打开历史记录'],['downloads','打开下载内容'],['settings','打开设置'],['tabs']])
   await check(command,goal)

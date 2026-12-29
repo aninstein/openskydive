@@ -1,3 +1,4 @@
+import {originHelp} from './task-origin.mjs'
 import {
   existsSync,
   readFileSync,
@@ -19,9 +20,9 @@ export function serverConfig() {
   if (cellar) {
     const command = join(cellar[1], 'opt/openskydive/bin/openskydive')
     if (existsSync(command) && realpathSync(command) === resolve(dirname(cli), '../../openskydive'))
-      return { command, args: ['mcp'] }
+      return { command, args: ['mcp','--require-source-agent'] }
   }
-  return { command: process.execPath, args: [cli, 'mcp'] }
+  return { command: process.execPath, args: [cli, 'mcp','--require-source-agent'] }
 }
 export function dshPatch(config = serverConfig()) {
   return [
@@ -107,6 +108,7 @@ export function install(host, cwd, dryRun = false) {
   return {
     host,
     dryRun,
+    sourceAgent:originHelp,
     config: path,
     skill: dest,
     server: config,

@@ -8,8 +8,8 @@ import {annotationStep} from '../src/realtime.mjs'
 import {VideoWindow} from '../src/video.mjs'
 
 const ocr=Array.from({length:160},(_,n)=>({text:n===159?'审核完成':'区域'+n,at:[90,n+50]}))
-const scene={live:true,scope:'a',windowID:1,frame:'current',sequence:4,mode:'guide',width:600,height:300,ocr}
-const sample=(n,scope='a')=>({scope,sequence:n,revision:n,jpeg:'picture'+n,captured:n/4,words:['区域119','旧屏标签']})
+const scene={live:true,pageRev:1,viewRev:1,scope:'a',windowID:1,frame:'current',sequence:4,mode:'guide',width:600,height:300,ocr}
+const sample=(n,scope='a')=>({scope,pageRev:1,viewRev:1,sequence:n,revision:n,jpeg:'picture'+n,captured:n/4,words:['区域119','旧屏标签']})
 
 test('local screen map preserves late matches, fresh IDs, overlay priority and duplicate detection',async()=>{
   const controls=Array.from({length:100},(_,i)=>({role:'AXButton',text:'按钮'+i,at:[300,i],...(i===99&&{layer:'sheet'})}))
@@ -104,7 +104,7 @@ test('late answers cannot follow a same-app window switch or survive close',asyn
     close() {}
   })}
   const vision=new Perception(api,'live',new AbortController().signal)
-  const view={live:true,sequence:1,bundle:'app',displayID:2,liveWindow:'first',jpeg:'a'}
+  const view={live:true,pageRev:1,viewRev:1,sequence:1,bundle:'app',displayID:2,liveWindow:'first',jpeg:'a'}
   const next={...view,liveWindow:'second',jpeg:'b'}
   vision.push(view)
   vision.push(next)

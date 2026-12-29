@@ -1,3 +1,4 @@
+import {isRealtime,useRealtime,usesMotor,liveConfig} from './realtime-client.mjs'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,8 +9,6 @@ import { webURL } from './browser.mjs'
 import { createMotion, motionConfig } from './motion.mjs'
 import { learnPlan } from './learning.mjs'
 import { visualPlan, visualRun } from './visual-control.mjs'
-import { ready as modelReady, withLazyModel } from './ollama.mjs'
-import { withVisualModel } from './visual-model.mjs'
 import { selectedModel } from './models.mjs'
 import { journal } from './journal.mjs'
 
@@ -19,13 +18,9 @@ export async function runMotion(opts, io = {}) {
   if (opts.visual === undefined || !visualPlan(opts.visual).actions.includes('match'))
     return session(opts, io)
   const model = selectedModel()
-  if (!modelReady(model)) return session(opts, io)
+  if (!isRealtime(model) || usesMotor(liveConfig())) return session(opts, io)
   const signal = io.signal ?? new AbortController().signal
-  return withLazyModel(
-    signal,
-    (api) => session(opts, { ...io, signal }, { api, model }),
-    (active, work) => withVisualModel(active, work, model),
-  )
+  return useRealtime(model,signal,api=>session(opts,{...io,signal},{api,model}))
 }
 
 async function session(
@@ -137,20 +132,10 @@ async function session(
     const progress = (op) => (makeHelper ? undefined : helper.send({ op }, active))
     const phase = (note) => (makeHelper ? undefined : helper.send({op:'phase',note},active))
     if (vision || warming) await phase('warmup')
-    // Start loading during browser startup, before the first instruction.
-    // No screenshot is needed and label/sample matching never waits for it.
-    if (vision)
-      void vision
-        .api(
-          'generate',
-          { model: vision.model, prompt: '', stream: false, options: { num_ctx: 4096 } },
-          active,
-        )
-        .catch(() => {})
     await sleep(settle, undefined, { signal: active })
     await ready?.(active)
     active.throwIfAborted()
-    const { width, height } = await helper.send(
+    const { width, height, audioClock } = await helper.send(
       { op: 'init', pid: chrome.pid, ...(demo && { demo }) },
       active,
     )
@@ -158,6 +143,7 @@ async function session(
       width,
       height,
       observedMs: frame.observedMs,
+      ...(audioClock===1 && {scope:frame.scope,controlRev:frame.controlRev,pageRev:frame.pageRev}),
       data: Buffer.from(frame.rgb, 'base64'),
     })
     let seq = 0

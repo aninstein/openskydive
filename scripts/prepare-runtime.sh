@@ -11,16 +11,6 @@ fi
 stage=$(mktemp -d ./bin/prepare.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 export COPYFILE_DISABLE=1
-if ! test -f bin/payload/ollama.tgz; then
-  version=0.40.23
-  curl -q -fsSL --proto '=https' "https://github.com/ollama/ollama/releases/download/v$version/ollama-darwin.tgz" -o "$stage/ollama.tgz"
-  echo "db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed  $stage/ollama.tgz" | shasum -a 256 -c -
-  mkdir "$stage/ollama-$version"
-  tar -C "$stage/ollama-$version" -xzf "$stage/ollama.tgz"
-  curl -q -fsSL --proto '=https' "https://raw.githubusercontent.com/ollama/ollama/v$version/LICENSE" -o bin/payload/Ollama-LICENSE
-  tar -C "$stage" -czf "$stage/engine.tgz" "ollama-$version"
-  mv "$stage/engine.tgz" bin/payload/ollama.tgz
-fi
 if ! test -f bin/payload/dsh.tgz || test runtime/compat/package-lock.json -nt bin/payload/dsh.tgz; then
   cp runtime/compat/package*.json "$stage/"
   npm ci --prefix "$stage" --ignore-scripts

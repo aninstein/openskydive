@@ -1,0 +1,729 @@
+{
+  "date": "2026-12-22",
+  "desktop": {
+    "residentRestarted": true,
+    "screenRelockedBeforeFirstSubmission": true,
+    "feishuReadOwnChat": true,
+    "feishuMessagesSent": 1,
+    "realMicrophoneTest": true,
+    "codexDesktopTest": true,
+    "independentReadback": true,
+    "clientReceipt": "send-unknown",
+    "microphoneSource": "speaker playing synthetic utterance",
+    "speechEdgeToStopMs": 2393,
+    "calculatorMs": 2161,
+    "calculatorResult": 164,
+    "codexActivationMs": 1202,
+    "codexCallback": "two app-server threads, isolated MCP, fixed proposal and controlled frames",
+    "codexModelRoundTrip": false,
+    "windowReturnDraftMs": 21799,
+    "bodyCorrectionDraftMs": 27997,
+    "slowDraftMs": 29554,
+    "slowDraftStartMs": 20477,
+    "interruptedLaunchMs": 53794
+  },
+  "isolatedChat": {
+    "adapter": "Chrome on synthetic page, no network, actual local visual model",
+    "cases": [
+      {
+        "scenario": "veto",
+        "status": "draft-verified",
+        "recipient": "昌老师",
+        "draft": "你好",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            40
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            30
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            358
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            677
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            32
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            321
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            32
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            381
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            622
+          ]
+        ]
+      },
+      {
+        "scenario": "late",
+        "status": "draft-verified",
+        "recipient": "王老师",
+        "draft": "你好",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            38
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            34
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            355
+          ],
+          [
+            2,
+            "已选中原搜索词",
+            "verified",
+            1198
+          ],
+          [
+            2,
+            "已核对新搜索词",
+            "verified",
+            732
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            0
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            33
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            318
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            33
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            400
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            317
+          ]
+        ]
+      },
+      {
+        "scenario": "edited",
+        "status": "focus-changed",
+        "recipient": "",
+        "draft": "",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            36
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            35
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            351
+          ]
+        ]
+      },
+      {
+        "scenario": "body",
+        "status": "draft-verified",
+        "recipient": "昌老师",
+        "draft": "明天见",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            34
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            34
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            352
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            966
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            35
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            316
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            34
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            381
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            316
+          ]
+        ]
+      },
+      {
+        "scenario": "revise",
+        "status": "draft-verified",
+        "recipient": "王老师",
+        "draft": "你好",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            34
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            35
+          ],
+          [
+            2,
+            "搜索框仍为空且已聚焦，保留现场",
+            "verified",
+            618
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            48
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            673
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            30
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            317
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            32
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            384
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            318
+          ]
+        ]
+      },
+      {
+        "scenario": "manual",
+        "status": "draft-verified",
+        "recipient": "昌老师",
+        "draft": "你好",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            37
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            39
+          ],
+          [
+            2,
+            "搜索框已是目标联系人，跳过重复输入",
+            "manual",
+            365
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            0
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            31
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            336
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            31
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            384
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            316
+          ]
+        ]
+      },
+      {
+        "scenario": "existing",
+        "status": "draft-mismatch",
+        "recipient": "昌老师",
+        "draft": "人工未发送的原稿",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            38
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            34
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            353
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            684
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            32
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            2923
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            24
+          ]
+        ]
+      },
+      {
+        "scenario": "duplicate",
+        "status": "ambiguous-recipient",
+        "recipient": "",
+        "draft": "",
+        "sent": [],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            36
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            34
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            353
+          ]
+        ]
+      },
+      {
+        "scenario": "normal",
+        "status": "message-visible",
+        "recipient": "昌老师",
+        "draft": "",
+        "sent": [
+          "你好"
+        ],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            38
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            34
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            365
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            668
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            33
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            319
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            31
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            383
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            320
+          ],
+          [
+            5,
+            "请求发送",
+            "dispatched",
+            1329
+          ],
+          [
+            5,
+            "连续两帧核对新增消息和空编辑器",
+            "verified",
+            834
+          ]
+        ]
+      },
+      {
+        "scenario": "lost",
+        "status": "send-unknown",
+        "recipient": "昌老师",
+        "draft": "",
+        "sent": [
+          "你好"
+        ],
+        "receipts": [
+          [
+            1,
+            "目标应用在前台",
+            "verified",
+            35
+          ],
+          [
+            2,
+            "聚焦搜索",
+            "dispatched",
+            35
+          ],
+          [
+            2,
+            "输入联系人",
+            "dispatched",
+            358
+          ],
+          [
+            2,
+            "唯一匹配的联系人",
+            "verified",
+            678
+          ],
+          [
+            3,
+            "选择联系人",
+            "dispatched",
+            31
+          ],
+          [
+            3,
+            "会话标题与目标一致",
+            "verified",
+            318
+          ],
+          [
+            4,
+            "聚焦编辑器",
+            "dispatched",
+            34
+          ],
+          [
+            4,
+            "输入原文",
+            "dispatched",
+            384
+          ],
+          [
+            4,
+            "草稿与原文一致",
+            "verified",
+            336
+          ],
+          [
+            5,
+            "发送结果待核对",
+            "unknown",
+            131
+          ]
+        ]
+      }
+    ]
+  },
+  "audio": {
+    "source": "Tingting AIFF, on-device ASR, simulated panel events",
+    "transcript": "停止当前任务",
+    "onsetMs": 92,
+    "cancelAfterASRMs": 17,
+    "nextReplyMs": 20
+  },
+  "codex": {
+    "version": "0.136.0",
+    "adapter": "codex app-server ephemeral threads, real MCP, controlled window frames, fixed proposal",
+    "observations": [
+      "Codex loaded the proposal-only receiver",
+      "Second Codex thread rejected",
+      "Claim and submit OK, replay idempotent, changed/stale/pre-send rejected, executed=false",
+      "Original task received proposal, 5 checkpoints, review pending, no follow-on task"
+    ]
+  },
+  "genericScreen": {
+    "adapter": "isolated Chrome AX and mouse, synthetic HTML, local vision; Mac frame transport replaced",
+    "samples": [
+      {
+        "order": null,
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 0,
+        "elapsedMs": 96
+      },
+      {
+        "order": [
+          2,
+          0,
+          1
+        ],
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 1,
+        "elapsedMs": 3265
+      },
+      {
+        "order": null,
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 0,
+        "elapsedMs": 119
+      },
+      {
+        "model": "qwen3-vl:4b-instruct",
+        "preloadMs": 1033
+      },
+      {
+        "order": "overlay",
+        "status": "matched",
+        "hits": [
+          "close",
+          "0"
+        ],
+        "calls": 1,
+        "elapsedMs": 291
+      },
+      {
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 1,
+        "elapsedMs": 2017
+      },
+      {
+        "order": [
+          1,
+          0,
+          2
+        ],
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 1,
+        "elapsedMs": 1774
+      },
+      {
+        "order": [
+          2,
+          1,
+          0
+        ],
+        "status": "matched",
+        "hits": [
+          "0"
+        ],
+        "calls": 1,
+        "elapsedMs": 1796
+      }
+    ],
+    "firstTwoSamplesWithoutPreload": true,
+    "priorFailure": {
+      "timeoutMs": 1800,
+      "elapsedMs": 4794,
+      "calls": 3,
+      "status": "target-missing"
+    }
+  }
+}

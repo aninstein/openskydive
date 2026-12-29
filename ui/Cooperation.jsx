@@ -20,7 +20,7 @@ export function SessionTasks({items=[],select}){
 
 export function Engines({value,change,busy}){
   return <div className="os-engines" role="group" aria-label="执行方式">
-    {Object.entries({dsh:'DSH 协同',local:'纯本地',api:'在线 API'}).map(([id,title])=>
+    {Object.entries({api:'Live',dsh:'DSH 协同'}).map(([id,title])=>
       <button key={id} disabled={busy} aria-pressed={value===id} onClick={()=>change(id)}>{title}</button>)}
   </div>
 }

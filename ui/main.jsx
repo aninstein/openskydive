@@ -11,7 +11,7 @@ import {sessionPort} from './session'
 import {Engines,SessionTasks} from './Cooperation'
 import css from './panel.css'
 
-const names={running:'执行中',queued:'等待中',done:'已完成',review:'待核对',cancelled:'已取消',interrupted:'已中断'}
+const names={running:'执行中',queued:'等待中',done:'已完成',review:'未完成',cancelled:'已取消',interrupted:'已中断'}
 const states={WORKING:'执行中',WAITING_FOR_USER:'队列暂停',SUCCESS:'已完成',ERROR:'请核对',THINKING:'等待中'}
 const active=j=>j.state==='running'||j.state==='queued'
 const launches=new EventTarget()
@@ -178,7 +178,7 @@ function Jobs({data,run,busy,share,receiver}) {
 }
 
 function Launcher({sessionId,navigate,port}) {
-  const [engine,setEngine]=useState('dsh'), [scope,permit]=useState('tools')
+  const [engine,setEngine]=useState('api'), [scope,permit]=useState('tools')
   const [desktop,subtask]=useState(''),[sharing,preview]=useState('')
   const [recipient,display]=useState('')
   const inFlight=useRef(false)
@@ -192,7 +192,7 @@ function Launcher({sessionId,navigate,port}) {
   const [goal,setGoal]=useState(''), [until,receipt]=useState('')
   const [mode,access]=useState('control')
   const [shortcut,choose]=useState()
-  const [remote,online]=useState(null), [settings,configure]=useState(false)
+  const [settings,configure]=useState(false)
   const [busy,wait]=useState(false), [error,warn]=useState('')
   const [listening,record]=useState(false)
   const dialog=useRef(), editor=useRef(), revision=useRef(0), voice=useRef(0)
@@ -203,12 +203,12 @@ function Launcher({sessionId,navigate,port}) {
   const smart=engine==='dsh'&&!plan
   const toolsOnly=smart&&scope==='tools'
   const actual=smart?scope:mode
-  const ready=!!(toolsOnly||model?.ready&&engine!=='api'||engine==='api'&&remote||plan)
+  const ready=!!(toolsOnly||model?.ready&&engine!=='api'||engine==='api'&&data.live||plan)
   const receiver=visible?port.receiver():''
   const disabled=smart&&(!receiver||!data.version)
   function changeEngine(id){
     choose(undefined);permit('tools');subtask('');receipt('');warn('')
-    if(id==='api'&&!remote){configure(true);return}
+    if(id==='api'&&!data.live){configure(true);return}
     setEngine(id)
   }
   const pet=useCompanion(data)
@@ -219,7 +219,7 @@ function Launcher({sessionId,navigate,port}) {
   function open(){
     if(returning && returning.sessionId===sessionId){
       setGoal(returning.goal);receipt(returning.until);access(returning.mode)
-      online(returning.remote);choose(returning.shortcut);setEngine(returning.engine);permit(returning.scope);subtask(returning.desktop)
+      choose(returning.shortcut);setEngine(returning.engine);permit(returning.scope);subtask(returning.desktop)
       remember()
     }
     show(true);warn('')
@@ -238,7 +238,7 @@ function Launcher({sessionId,navigate,port}) {
     configure(false);inspect(false);voiceWarn('');preview('')
   }
   function openDSH(){
-    remember({sessionId,goal,until,mode,remote,shortcut,engine,scope,desktop})
+    remember({sessionId,goal,until,mode,shortcut,engine,scope,desktop})
     try { if(navigate()){close();return} } catch {}
     remember()
     inspect(true)
@@ -315,7 +315,7 @@ function Launcher({sessionId,navigate,port}) {
   async function add(text=goal){
     if(!text.trim()||blocked||mismatched||!ready||disabled||!live.current)return
     if(smart)return dispatch(text)
-    if(await run('add',{goal:text,mode,shortcut,until:mode==='control'?until:'',model:data.model,remote:engine==='api'&&!plan?remote:null})){
+    if(await run('add',{goal:text,mode,shortcut,until:mode==='control'?until:'',model:data.model,live:engine==='api'&&!plan?data.live?.revision:undefined})){
       setGoal('');receipt('');choose(undefined)
       if(!data.held&&!working)close()
     }
@@ -357,13 +357,13 @@ function Launcher({sessionId,navigate,port}) {
       {visible && <div className="os-body">
         <header>
           {detail?<button aria-label="返回任务管理" onClick={back}><Icon name="back"/></button>:<span className="os-brand"><Icon name="canopy" size={30}/></span>}
-          <h2>{permissions?'权限检查':settings?'在线模型':sharing?'交给当前 DSH 会话':<>OpenSkydive <small className="os-version">v{data.version||clientVersion}</small></>}</h2>
+          <h2>{permissions?'权限检查':settings?'Live 模型':sharing?'交给当前 DSH 会话':<>OpenSkydive <small className="os-version">v{data.version||clientVersion}</small></>}</h2>
           {!detail && <button className="os-hold" disabled={busy||listening} onClick={()=>run('hold',{held:!data.held})}>
             <Icon name={data.held?'play':'pause'} size={15}/>{data.held?'继续队列':controls.hold}</button>}
           <button aria-label="关闭面板" onClick={close}><Icon name="close" size={20}/></button>
         </header>
         {permissions ? <Permissions access={accessInfo} blocked={data.blocked} openDSH={navigate?openDSH:null} voiceError={voiceError}/>:
-         settings ? <Settings current={remote} select={value=>{online(value);setEngine(value?'api':'local');choose(undefined);configure(false)}}/>:
+         settings ? <Settings config={data.live} select={()=>{setEngine('api');choose(undefined);configure(false)}}/>:
          sharing?<section className="os-compose">
            <p>以下文字将进入当前会话并交给 {recipient}。不附带截图。</p>
            <textarea aria-label="要交给 DSH 的内容" value={sharing} style={{height:210}} onChange={e=>preview(e.target.value||' ')}/>
@@ -385,19 +385,16 @@ function Launcher({sessionId,navigate,port}) {
               </select>}
               <span style={{flex:1}}/>
               <button disabled={busy||!!shortcut} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
-              {!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
+              {!ready&&engine==='api'?<button className="os-primary" onClick={()=>configure(true)}>配置 Live</button>:
                 <button className="os-primary" disabled={!goal.trim()||busy||disabled||!ready||blocked||listening||!!mismatched} onClick={()=>add()}>
                   <Icon name={!smart&&(data.held||working)?'plus':'play'}/>{smart?'交给 DSH':data.held||working?'加入队列':'直接执行'}</button>}
             </footer>
           </section>
           {smart&&<p className="os-receiver"><b>{receiver||'请选择工作区并打开会话'}</b> · {toolsOnly?'任务进入当前对话，复用该会话的上下文、工具和技能。插件不主动读屏。':'本轮授权一次。任务和本机提取的结果会进入对话，截图留在本机。小窗倒计时 3 秒后开始。'}</p>}
           <div className="os-model">
-            {engine==='api'&&remote?<><span>{remote.provider} · {remote.model}</span><button disabled={listening} onClick={()=>configure(true)}>更改配置</button></>:
-              !toolsOnly&&<label>本机模型<select aria-label="本机模型" value={data.model||''} disabled={busy||!!data.preparing||listening} onChange={e=>run('select',{id:e.target.value})}>
-                {data.models.map(m=><option key={m.id} value={m.id}>{m.name}{m.ready?'  ✓':''}</option>)}
-              </select></label>}
+            {!toolsOnly&&<span>Live · {data.live?.model||'未配置'}</span>}
             <button className="os-permissions" disabled={busy||listening} onClick={()=>inspect(true)}>权限检查</button>
-            <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
+            <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置 Live</button>
           </div>
           {suggestion&&!plan&&<Draft key={goal} plan={suggestion} blocked={data.blocked}/>}
           {shortcut&&<p>快捷工具 · {shortcut==='document'?'使用飞书 CLI 当前账号创建空白文档':'打开东方财富并查询腾讯行情'}。不会调用模型。<button onClick={()=>{choose(undefined);setGoal('')}}>返回视觉规划</button></p>}
@@ -416,7 +413,7 @@ function Launcher({sessionId,navigate,port}) {
           {!goal&&!listening&&<details className="os-tools"><summary>快捷工具 · 不使用模型</summary>
             {Object.entries(shortcuts).map(([key,title])=><button key={key} onClick={()=>{choose(key);setGoal(title);receipt('');access('control')}}>{title}</button>)}
           </details>}
-          {!smart&&!plan&&<p className="os-note">视觉规划 · {engine==='api'&&remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。点红色方块停止。</p>}
+          {!smart&&!plan&&<p className="os-note">视觉规划 · {'所选在线服务会接收任务及相关截图'} · 开始前有 3 秒切到目标窗口。点红色方块停止。</p>}
         </>}
       </div>}
     </dialog>

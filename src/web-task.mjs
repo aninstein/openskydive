@@ -1,3 +1,4 @@
+import {reobserve,notPosted,usableFrame} from './reobserve.mjs'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { prepareStep } from './vision.mjs'
@@ -52,19 +53,21 @@ export async function runSearch(send,job,task,signal,progress,trace,caption=()=>
   const host=new URL(page.goal).hostname.replace(/^www\./,'')
   const expectedHost=s=>s===host||s.endsWith('.'+host)
   const request=fields=>{signal.throwIfAborted();return send({...fields,web:true,expected:query,ocr:false,image:true})}
-  let completed=0,state,owner
+  let completed=0,state,owner,windowID,displayID
   const report=(status,answer)=>({status,completed,answer})
   const stop=status=>{throw Object.assign(Error(status),{webStatus:status})}
   const observe=async()=>{
-    state=await request({op:'observe'})
+    const read=()=>request({op:'observe'})
+    state=windowID==null?await read():await reobserve(read,{signal,bundle:owner,windowID,displayID,
+      previous:state.frame,onWait:()=>trace('repair',{step:completed+1,takeover:true})})
   }
   const check=()=>{
     signal.throwIfAborted()
     if(state.userCorrection!==undefined || state.partialInput || state.interrupted&&!canRelocate(state))stop('interrupted')
     if(!state.frame || state.bundle!==owner)stop('focus-changed')
   }
-  // Two consecutive observations must agree on the semantic target and
-  // its position. Re-read the element from the final frame before acting.
+  // Native revision fencing and an exact semantic target allow immediate
+  // use. Legacy adapters still need two consistent observations.
   async function stable(find,fail='target-missing'){
     let prev
     for(let i=0;i<15;i++){
@@ -73,7 +76,9 @@ export async function runSearch(send,job,task,signal,progress,trace,caption=()=>
       const item=!state.obsolete && p && find(p)
       if(item){
         const key=JSON.stringify([p.id,item.role,item.text,item.at,item.destination,item.matches,item.focused])
-        if(prev===key){
+        if(prev===key || (p.id && state.capabilities?.controlRevision &&
+           Number.isSafeInteger(state.controlRev) && usableFrame(state,{bundle:owner,windowID,displayID}))){
+
           trace('observe',{step:completed+1,controls:p.items.length,image:true,live:state.live,sequence:state.sequence})
           return item
         }
@@ -107,6 +112,7 @@ export async function runSearch(send,job,task,signal,progress,trace,caption=()=>
       state=await request({op:'act',frame:state.frame,commandID:randomUUID(),actions:[action]})
       if(state.completed===1)progress(++completed,action.kind)
       trace('verify',{step,completed:state.completed,interrupted:!!state.interrupted})
+      if(windowID!=null && notPosted(state) && (state.stale||state.takeover))continue
       check()
       if(canRelocate(state) && !state.partialInput)continue
       if(state.completed!==1)stop('interrupted')
@@ -121,6 +127,8 @@ export async function runSearch(send,job,task,signal,progress,trace,caption=()=>
       routine:'webpage',instructions:page.goal,engine:page.engine})
     if(!state.frame)return report(state.status??'open-failed')
     owner=state.bundle
+    windowID=state.windowID
+    displayID=state.displayID
     progress(++completed,'open')
     trace('verify',{step:1,completed:1})
     const field=p=>expectedHost(p.host)&&searchField(p)
@@ -159,6 +167,7 @@ export async function runSearch(send,job,task,signal,progress,trace,caption=()=>
     return report('web-verified','已搜索「'+query+'」，并打开「'+link.text+'」。')
   }catch(error){
     signal.throwIfAborted()
+    if(/回到目标窗口/.test(error.message))return report('focus-changed')
     if(error.webStatus)return report(error.webStatus)
     if(/指定目标|同名目标/.test(error.message))return report('target-missing')
     if(/手动接管/.test(error.message))return report('handoff')

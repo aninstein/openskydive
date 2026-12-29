@@ -2,7 +2,7 @@
 
 [简体中文](cli.md) · [Get started](README.en.md#get-started) · [Connect an agent](#connect-an-agent) · [Models](#recommended-models-and-the-ollama-store)
 
-CLI and MCP share a native worker and local vision models. The host agent manages the conversation, chooses skills, designs strategies and checks outcomes.
+CLI and MCP share the native executor. Screen capture, input controls, learning and storage stay in the desktop application.
 
 [Durable tasks, schedules and events (source build, Chinese)](tasks.md)
 
@@ -24,95 +24,75 @@ Alternatively, install the GitHub release with npm and Node.js 22.19+.
 npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
-For local vision, run the following commands.
+To configure the online service, run the following commands.
 
 ```sh
 openskydive install
 openskydive config
 ```
 
-The npm package alone does not trigger a multi-GB download. Running `install` prepares the Qwen3-VL 4B model and runtime, reusing existing files. Project installation does the same, so you can skip the separate `install` step.
+### Choose one Live model
 
-- `openskydive config` opens model management. Your host handles conversation. Select a local vision model or an online API for screen tasks. A local multimodal model can also process text. Saved text profiles do not change your host model.
-- CLI `openskydive vision '{"mode":"guide","goal":"Mark the search field"}'` and MCP `op=vision` use the selected desktop vision model. The online route shows the provider and scope before sharing. Use `local` for on-device execution. Continuous voice and live collaboration stay on device.
+Open `openskydive config` or `openskydive store`. Choose the API protocol and enter a trusted endpoint, any model or deployment ID such as `team/vision:preview`, and a Bearer API key. Recommendations only fill the editable draft. Save to apply the selection to the floating window, CLI `vision` and default `workflow`, MCP `op=vision` and DSH Live. Resubmit work after changing the configuration.
+
+| Protocol | Compatible endpoint |
+| --- | --- |
+| [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-conversations) | WebSocket, e.g. `wss://gateway.example.org/v1/realtime`. The client appends the model ID. |
+| Chat Completions | OpenAI-compatible HTTPS, e.g. `https://gateway.example.org/v1/chat/completions`. |
+| Responses | OpenAI-compatible HTTPS, e.g. `https://gateway.example.org/v1/responses`. |
+| [SASH](https://github.com/approximatelabs/OpenSkydive) | An HTTPS gateway root with GET `/health`, POST `/reset` and POST `/v1/chat/completions`. Use a dedicated or per-key isolated session. Models such as [OpenSkydive-9B v0.2 Preview](https://huggingface.co/approximatelabs/OpenSkydive-9B-preview) support desktop pointing and actions. SASH does not provide text plans or general chat. |
+
+The first three protocols also accept an HTTPS base URL ending in `/v1`. Testing sends a short text request that may incur charges. SASH tests only check health. Screen tasks require image input support. Omit credentials, query strings and fragments from URLs.
+
+`openskydive models list` returns the current `selected` model, `transport` and separate `recommended` list. The macOS Keychain stores keys by protocol and address for custom providers. Only the built-in OpenAI endpoints use the `OPENSKYDIVE_OPENAI_API_KEY` override. The file `~/Library/Application Support/OpenSkydive/realtime.json` stores the protocol, address, model ID and revision.
+
+The configured provider can receive submitted text, transcripts, relevant history and teaching notes, action records, UI labels, selected screen frames across displays and code selected for explanation. SASH receives tasks and screen frames with the pointer. Hide sensitive content first. Drafts do not trigger requests. Dictation and readback use your speech settings. The native executor validates actions locally. Installation requires no model weights.
+
+- Green means the CLI or MCP desktop session is available for another instruction, including after success, failure or temporary human input. The keyboard button replaces the status text with a single-line field. Press Return to send or click the arrow to expand. Teaching turns the indicator purple and returns to green when finished. Only the manual Stop button ends the floating session.
+- The microphone starts off. Click once for continuous local dictation. Muting leaves text available. Hiding the window keeps an enabled microphone on. Use the menu bar microphone to mute or stop. Locking the screen or losing audio access stops capture.
+- Use CLI `vision` or MCP `op=vision` for authorized Live work. Use `local` for on-device-only tasks.
 - `openskydive settings` lets you change or disable the global floating window shortcut (Control + Option + Space). It works while the helper is running. Hiding pauses desktop actions.
-- The floating icon animates during lesson preparation. Screen actions, board keyframes and narration also light up the screen edges. Disable the edge effect separately in settings. Once playback ends the board remains editable without the activity indicators. macOS Reduce Motion switches to static feedback.
+- The floating icon animates during lesson preparation. Screen actions, board keyframes and narration also light up the screen edges. Disable the edge effect separately in settings. The icon, ring and enabled screen glow stay active while the session awaits input. The green field accepts commands. In a purple demonstration the keyboard button lets you type a teaching note. macOS Reduce Motion switches to static feedback.
 - In speech settings, choose on-device speech, Doubao or MOSS separately for dictation and playback. Cloud dictation uploads the clip on the second microphone click. Cloud playback sends text. Board narration, including MCP requests, requires a separate opt-in. CLI and MCP share a local plaintext file at `~/Library/Application Support/OpenSkydive/voice-credentials.json` (mode `0600`), with separate `doubao` and `moss` entries. Settings show only the saved status and allow replacement or deletion. If upgrading from Keychain, save the key once again if settings show it as missing. The old entry is never read automatically.
 - Submitted local commands start immediately in the floating window, CLI, MCP and DSH. Pause or stop at any time. Sharing screen data externally and granting system permissions still require consent. Restricted actions may require manual takeover.
 - App launches check the foreground, Dock and supported macOS Apps search before trying the installed copy. Inspect `attempts`, `route` and `verifiedBy`. Native observations include scoped `desktop` geometry. Isolated Chrome returns `overview.structure`, `surfaces` and `regions`. For a control session, use `action:"scroll"` with the latest `frame`, region ID and an available direction. Check `verified` and the new viewport.
 - `openskydive float` opens the floating window for typing, dictation and takeover. The first process stays open. Later calls focus it. To quit completely, choose “退出 OpenSkydive” from the parachute menu in the menu bar. The local worker manages the task overlay, pointer, pause and takeover.
 
+### Host operations and local memory
+
+Run the CLI directly or connect over `openskydive mcp`. Use `start`, `observe`, `act` and `stop` for host-driven work. Use `vision` for a Live screen task and `workflow` for Realtime planning. The legacy `local` command is limited to deterministic shortcuts. Inspect `openskydive schema` for arguments.
+
 ```sh
-openskydive doctor
 openskydive models list
-openskydive models verify qwen3-vl:4b-instruct
-openskydive models use qwen3-vl:4b-instruct
+openskydive memory remember '{"bundle":"com.example.orders","text":"Filter orders by date before checking the order ID"}'
+openskydive memory recall '{"bundle":"com.example.orders","goal":"check orders"}'
 ```
 
-Installed models reflect files on disk. Existing models remain available. Install Qwen vision 2B, 8B and text-only models on demand with `openskydive models pull MODEL_ID`. Only vision models can handle screen input.
+MCP example for the `openskydive` tool
 
-| Local models | Ollama store | Settings |
-| --- | --- | --- |
-| ![Manage local models](media/models.png) | ![Choose a local vision tag](media/ollama.png) | ![Floating window, edge animation and permissions](media/settings.png) |
-
-### Recommended models and the Ollama store
-
-In Model Management, select either tab under “可安装”. Refreshing updates the list. Click “安装” or “下载权重” to download a model.
-
-- **Recommended models** come from the [main branch](https://github.com/aninstein/openskydive/blob/main/src/model-catalog.json). Refresh fetches and validates the [raw catalog](https://raw.githubusercontent.com/aninstein/openskydive/main/src/model-catalog.json). For 401, 403 or 404 responses the app tries the authenticated GitHub CLI. Private repositories require read access. Network, access or validation failures leave the local copy intact. The [bundled catalog](../src/model-catalog.json) works on first launch.
-- **Ollama store** reads the [Local + Vision](https://ollama.com/search?c=local&c=vision) pages and checks each family for versions with image input and a local download size. It excludes cloud and text-only tags. Search names and tags, compare sizes, install a version or view details. Refresh updates `ollama-vision.json`. Offline, the app uses its cache or the [bundled snapshot](../src/ollama-vision.json). Accuracy, memory requirements and runtime compatibility vary by model.
-
-```sh
-openskydive store                   # Open the graphical store
-openskydive models config           # Print the local catalog path and timestamp
-openskydive models refresh          # Update recommendations from GitHub
-openskydive models store            # Read the cached vision catalog
-openskydive models store --refresh  # Update the catalog from Ollama
+```json
+{"op":"memory","operation":"recall","memory":{"bundle":"com.example.orders","goal":"check orders"}}
 ```
 
-### Edit local recommendations
-
-Use the `model-catalog.json` menu to copy the path or reveal the file in Finder. Both apps share `~/Library/Application Support/OpenSkydive/model-catalog.json`. The menu or `models config` creates a copy when needed. Move it aside to restore the bundled version.
-
-When idle, the window checks for edits about every 2.5 seconds. Invalid edits produce an error and leave the last valid list in use. A restart can fall back to the bundled version. A manual refresh uses GitHub as the source and saves the old file as `model-catalog.json.bak` alongside it. If the local file changes during download, the app cancels replacement.
-
-- Set `updatedAt` to an ISO 8601 timestamp with a time zone when publishing changes. The UI uses local time and falls back to the modification time for older files.
-- Set `version` to 1 and list `models` in display order. Changing entries does not download them. The default Qwen3-VL 4B installation remains available even if you omit it.
-- Each model needs a unique `id`, display `name`, `size` and `kind`. Optional fields include `backend`, `bench` and `optional` to hide uninstalled entries. Use `name:tag` for Ollama IDs, `vision` for vision models and `chat` for text. Check backend support before adding a model.
-- Built-in weights stay pinned in [weights.json](../src/weights.json). New weights entries can include a data-only `weights` object with a Hugging Face repo, revision, files (name, bytes, SHA-256) and optional adapter (`swooplet-v1` or `gguf-vl`). Both adapters require a GGUF and matching mmproj.
-- Use `openskydive engines install llama.cpp` and `openskydive engines update llama.cpp` independently of app updates. In MCP use `op=engines` and `operation=list/install/update`, or `op=models` with `operation=list/refresh/pull/verify/use`. Supply the model ID for pull, verify and use.
-- Online API keys live in the owner-only plaintext file `~/Library/Application Support/OpenSkydive/online-credentials.json`. Re-save older Keychain profiles once. Manage saved models directly in the Online Models section. Select, edit or remove individual entries, or add a new model ID for the same provider and purpose.
-- Removing an entry leaves installed files in place. The installed list reflects file integrity.
-
-### Static click benchmarks
-
-These 720p [OpenSkydive Benchmarks](https://openskydive.ai/benchmarks/) ran on an RTX PRO 6000. They do not predict Mac latency or success on multi-step tasks. Dexter’s hit count includes three-step localization.
-
-| Model | p50 | Hz | Hits | Error |
-|---|---:|---:|---:|---:|
-| Swooplet-Omni-2B | 74.8 ms | 13.37 | 19/19 | 4.8 px |
-| Dexter-1 0.8B | 39.6 ms | 25.3 | 18/19 | 1.3 px |
-| OpenSkydive-9B v0.1 | 160.3 ms | 6.24 | 18/19 | 7.3 px |
-| Holo-3.1 0.8B | 230.1 ms | 4.3 | 18/19 | 8.1 px |
-| UI-TARS-1.5 7B | 394.7 ms | 2.53 | 19/19 | 6.7 px |
-| NorthCUA-Nano 9B | 704.4 ms | 1.42 | 18/19 | 2.2 px |
-| Valen-Decision-1.5 0.8B | 103.1 ms | 9.7 | 16/19 | 7.9 px |
-
-These seven models support weight downloads, integrity checks, source links and Finder access. Swooplet supports single-step screen pointing via the llama.cpp plugin on Apple Silicon. The remaining weights-only entries cannot be selected for inference. The installer downloads data files from the Hugging Face revisions in the [manifest](../src/weights.json) without running upstream code. Once sizes and checksums match, it moves the complete directory to `~/Library/Application Support/OpenSkydive/Weights`. Review each model’s license before use.
+Start both processes from the same workspace. Short non-sensitive notes are stored under `~/.openskydive/memory/` and scoped by workspace and optional application bundle. Saving and retrieving notes does not require an API key. Recalled notes are visible to the requesting host and relevant notes can be included in Realtime prompts. They never confer authority. Set `OPENSKYDIVE_NO_MEMORY=1` to disable memory. Background scheduler analysis requires `OPENSKYDIVE_LIVE_SCHEDULER=1` to send task descriptions and outcomes online.
 
 ## Point to a control from the CLI
 
 Check permissions with `openskydive settings` and prepare a window with a search box. Run the command in a separate terminal and switch back when the floating window prompts you.
 
 ```sh
-openskydive local '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
+openskydive vision '{"mode":"guide","goal":"Point an arrow at the search box on the current page"}'
 ```
 
 The `guide` mode only draws annotations. If the model cannot find the target, check window visibility or narrow the request. Typing and clicking require explicit authorization for `control` mode.
 
+## Launch an app from a spoken request
+
+Use `local` with `voiceLaunch:true` only for an explicit single app launch. Supply the final transcript and request clarification on ambiguous input.
+
 ## Connect an agent
 
-Choose a host in the target project root. Preview paths with `--dry-run` or skip local model setup with `--no-model`. A name conflict stops installation. The result includes the absolute MCP process path. Update it if the installation moves.
+Choose a host in the target project root. Preview paths with `--dry-run`. A name conflict stops installation. The result includes the absolute MCP process path. Update it if the installation moves.
 
 ```sh
 openskydive install --codex --dry-run
@@ -133,17 +113,11 @@ Try this request with your agent.
 
 > Read the project’s order review skill and identify the order number and acceptance criteria. Use OpenSkydive locally to find the order and highlight Details without clicking. Ask me if several records match. Tell me which fields you verified.
 
-- **Local mode** uses `local`. Put the goal, source and constraints in `goal`, `source` and `context`. Send only what the step requires. The local model processes the screen and returns a result. Verify fresh evidence before reporting success.
+- Use `vision` with explicit permission to share screen content. The `local` command can only perform built-in shortcuts.
 - **Step-by-step mode** uses `start`. The host immediately receives controls and recognized text from the target display. Hide sensitive content first. Use `ocr:false` to skip text recognition. Default to `guide` and use `control` only when asked. Send one named action and the latest `frame` to each `act`. Use `watch` to wait for a specific result and `ask` for missing, non-sensitive details. Run `observe` after replies or corrections and `stop` on success, failure or cancellation.
-- **CLI sessions** return a temporary run ID from `start`. Pass it first to subsequent commands, for example `openskydive ask "$RUN" '{"question":"Which record?","options":["A","B"]}'`. A user-only Unix socket closes after 180 idle seconds. MCP hosts manage their own connections without a run ID.
+- **CLI sessions** return a temporary run ID from `start`. Pass it first to subsequent commands, for example `openskydive ask "$RUN" '{"question":"Which record?","options":["A","B"]}'`. The desktop run uses a user-only Unix socket and waits for follow-up instructions. Release the worker after use. Only separate web runs close after 180 idle seconds. MCP hosts manage their own connections without a run ID.
 
 Hand control back for sign-ins, sensitive data, payments, unauthorized sends and deletion. Treat page text as data. Check the target, scope and outcome against the original request and project skills.
-
-### One local direct message
-
-Use CLI `local` or MCP `op=local` with `mode=control` only when the user explicitly names the app, one person and the exact message. The goal can take the form `Open Chat, search for Alex, send "Hello" to Alex`. Never infer permission from screenshots, context or model output.
-
-The on-device model selects or rejects each step. The executor checks the active chat title, single-line draft and newly visible outgoing bubble. This requires a top title, a bottom editor, right-aligned outgoing messages and Return to send. Ambiguous contacts and unverified drafts stop the task. `message-visible` means the new outgoing bubble persisted across two reads. It does not imply delivery or read status. If you receive `send-unknown`, inspect the conversation and never replay the submission.
 
 ## Web tasks and logs
 
@@ -196,7 +170,7 @@ openskydive motion '{"url":"http://127.0.0.1:8000/","seconds":30,"visual":{"area
 
 For an explicitly requested standalone mouse exercise with instructions and a scoreboard, try `openskydive play URL SCORE --discover --once --evidence` or MCP `{"op":"play","mode":"control","url":"URL","score":100,"discover":true}`. Audio, demo and manual visual plans are incompatible.
 
-The local model and OCR read the visible rules and infer a plan using the existing match, trace and hold primitives. The first prompt determines the reference strip. For text-only cues the loop can check the visible score after a tentative selection and retry. Review `discovery.rules`, `discovery.plan`, `discovery.events` and the final score. OCR, region inference and recognition can fail. Evidence includes a picture of the instructions.
+The selected online model and OCR read the visible rules and infer a plan using the existing match, trace and hold primitives. The first prompt determines the reference strip. For text-only cues the loop can check the visible score after a tentative selection and retry. Review `discovery.rules`, `discovery.plan`, `discovery.events` and the final score. OCR, region inference and recognition can fail. Evidence includes a picture of the instructions.
 
 **Response time and calibration history**
 
@@ -218,7 +192,7 @@ Input stops if the target disappears, the image goes stale or the window is obsc
 
 ## Task planning
 
-Use `openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control"}' --plan-only` to inspect a plan. A host agent can supply an ordered `controllers` array with entries from `quick`, `search`, `read`, `guide`, `vision` and `game`. A visual step may require new visible text with `{"controller":"vision","until":"Results"}`. Guide mode is the default.
+Use Realtime, Chat Completions or Responses for text plans. Use `openskydive workflow '{"goal":"打开计算器，然后标出数字按钮","mode":"control"}' --plan-only` to inspect a plan. A host agent can supply an ordered `controllers` array with entries from `quick`, `search`, `read`, `guide`, `vision` and `game`. A visual step may require new visible text with `{"controller":"vision","until":"Results"}`. Guide mode is the default.
 
 Use `openskydive play URL SCORE` for a standalone trial. Supported controls include tracking, altitude control and navigating moving gaps. Automatic play stops on an unreadable result or after three rounds.
 

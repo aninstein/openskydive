@@ -15,7 +15,7 @@ function setup() {
   }
   return runInNewContext(
     code +
-      '\n;({newQuestion,points,registerHit,measure,readHistory,saveRun,newGesture,gradeGesture,railY,followsRail,railGeometry,questionKinds,precisionGoal,schedule})',
+      '\n;({newQuestion,points,registerHit,measure,readHistory,saveRun,newGesture,gradeGesture,railY,followsRail,railGeometry,questionKinds,precisionGoal,schedule,newLookup,gradeLookup})',
     {
       localStorage,
     }
@@ -170,28 +170,30 @@ test('hold scores release time symmetrically, including the 500 ms boundary', ()
   assert.equal(run.rows[0].goal, 2000)
 })
 
-test('five guaranteed prompts plus ten independent draws, including threshold values', () => {
+test('seven guaranteed prompts plus eight independent draws, including threshold values', () => {
   const { questionKinds } = setup()
   for (const [draw, counts] of [
-    [0, [10, 3, 2]],
-    [0.69999, [10, 3, 2]],
-    [0.7, [0, 13, 2]],
-    [0.84999, [0, 13, 2]],
-    [0.85, [0, 3, 12]],
-    [0.99999, [0, 3, 12]],
+    [0, [8, 3, 2]],
+    [0.69999, [8, 3, 2]],
+    [0.7, [0, 11, 2]],
+    [0.84999, [0, 11, 2]],
+    [0.85, [0, 3, 10]],
+    [0.99999, [0, 3, 10]],
   ]) {
     const kinds = questionKinds(() => draw)
     assert.equal(kinds.length, 15)
+    for (const kind of ['scroll', 'paged'])
+      assert.equal(kinds.filter((k) => k === kind).length, 1)
     assert.deepEqual(
       ['click', 'drag', 'hold'].map((k) => kinds.filter((x) => x === k).length),
       counts
     )
   }
-  const random = [0, 0.7, 0.85, 0.8, 0, 0.2, 0.9, 0, 0.5, 0.6]
+  const random = [0, 0.7, 0.85, 0.8, 0, 0.2, 0.9, 0]
   const kinds = questionKinds(() => random.shift() ?? 0.25)
   assert.deepEqual(
     ['click', 'drag', 'hold'].map((k) => kinds.filter((x) => x === k).length),
-    [6, 5, 4]
+    [4, 5, 4]
   )
 })
 
@@ -285,4 +287,75 @@ test('capture loss cannot score on its own or via a different pointer, cancel or
   disposed.expire()
   disposed.fire('pointerup')
   assert.deepEqual(disposed.outcomes,[])
+})
+
+test('unique lookup targets always require scrolling, and a page change when paged', () => {
+  const { newLookup } = setup()
+  for (const [kind, pages, size] of [['scroll', 1, 20], ['paged', 5, 10]]) {
+    for (let page = pages === 1 ? 0 : 1; page < pages; page++) {
+      for (let row = 5; row < size; row++) {
+        const draws = [(row - 5 + 0.5) / (size - 5)]
+        if (pages > 1) draws.unshift((page - 1 + 0.5) / (pages - 1))
+        const q = newLookup(kind, () => draws.shift() ?? 0.5)
+        assert.equal(q.entries.length, pages * size)
+        assert.equal(new Set(q.entries).size, pages * size)
+        assert.equal(q.position, page * size + row)
+        assert.equal(q.entries[q.position], q.goal)
+      }
+    }
+  }
+})
+
+test('lookup awards once, rejects wrong or late selections and saves compact history', () => {
+  const { newLookup, gradeLookup, schedule, saveRun, readHistory } = setup()
+  const qs = [newLookup('scroll'), newLookup('paged')]
+  assert.equal(schedule(qs), 22000)
+  assert.equal(qs[0].end, 8000)
+  assert.equal(qs[1].start, 8000)
+  for (const [i, max] of [100, 150].entries()) {
+    const q = qs[i]
+    const limit = q.end - q.start
+    const missed = newLookup(q.kind)
+    assert.equal(gradeLookup(missed, 0, 300), 0)
+    assert.equal(missed.actual, missed.entries[0])
+    assert.equal(gradeLookup(missed, missed.position, 500), 0)
+    const late = newLookup(q.kind)
+    assert.equal(gradeLookup(late, late.position, limit), 0)
+    assert.equal(late.actual, null)
+    assert.equal(gradeLookup(q, q.position, limit - 1), max)
+    assert.equal(gradeLookup(q, q.position, limit - 1), 0)
+    assert.equal(q.points, max)
+    if (i === 0) saveRun(qs, false, max, 1)
+  }
+  saveRun(qs, true, 250)
+  const [full, partial] = readHistory()
+  assert.equal(partial.rows.length, 1)
+  assert.equal(partial.totals.paged.earned, 0)
+  assert.equal(partial.maxScore, 250)
+  assert.equal(full.maxScore, 250)
+  assert.equal(full.totals.scroll.earned, 100)
+  assert.equal(full.totals.paged.earned, 150)
+  assert.equal(full.totals.drag.count, 0)
+  for (const row of full.rows) {
+    assert.equal(row.goal, row.actual)
+    assert.equal(row.entries, undefined)
+  }
+})
+
+test('15-prompt schedules include both lookups in the clock and the full score', () => {
+  const { questionKinds, newQuestion, newGesture, newLookup, schedule, saveRun, readHistory } = setup()
+  for (const [draw, seconds] of [[0, 87], [0.75, 63], [0.9, 71]]) {
+    const questions = questionKinds(() => draw).map((kind) => {
+      if (kind === 'click') return newQuestion({ sheet: 'toys' })
+      if (kind === 'drag') return newGesture('straight', {})
+      if (kind === 'hold') return newGesture('hold', null, 1000)
+      return newLookup(kind)
+    })
+    assert.equal(schedule(questions), seconds * 1000)
+    saveRun(questions, true, 0)
+    const [run] = readHistory()
+    assert.equal(run.rows.length, 15)
+    assert.equal(run.maxScore, questions.reduce((sum, q) => sum + q.maxPoints, 0))
+    assert.equal(run.totals.scroll.max + run.totals.paged.max, 250)
+  }
 })

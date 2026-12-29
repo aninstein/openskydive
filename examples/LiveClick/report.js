@@ -88,12 +88,14 @@ function scoreDetails(totals) {
     [t('Drag', '滑轨'), totals.drag],
     [t('Hold', '长按'), totals.hold],
   ]
+  if (totals.scroll) groups.push([t('Scroll', '滚动查找'), totals.scroll])
+  if (totals.paged) groups.push([t('Page and scroll', '翻页查找'), totals.paged])
   if (!groups.every(([, g]) => [g?.earned, g?.count, g?.max].every(Number.isInteger))) return ''
   return `<details id="score-details">
     <summary>${t('Score calculation', '得分计算')}</summary>
     <table><thead><tr><th>${t('Action', '题型')}</th><th>${t('Prompts', '题数')}</th><th>${t('Points', '得分')}</th><th>${t('Maximum', '满分')}</th></tr></thead>
     <tbody>${groups.map(([name, g]) => `<tr><td>${name}</td><td>${g.count}</td><td>${g.earned}</td><td>${g.max}</td></tr>`).join('')}</tbody></table>
-    <p class="interpret">${t('Score rate divides total points by the maximum across all 15 prompts. Unplayed prompts earn zero if you stop early.', '得分率为三类实得分之和除以全部 15 题的满分。提前停止时，未作答的题按 0 分计。')}</p>
+    <p class="interpret">${t('Score rate divides total points by the maximum across all 15 prompts. Unplayed prompts earn zero if you stop early.', '得分率为各题实得分之和除以全部 15 题的满分。提前停止时，未作答的题按 0 分计。')}</p>
   </details>`
 }
 
@@ -103,7 +105,7 @@ function record(justFinished = false, index = 0) {
   if (!run) {
     panel(
       title,
-      `<p>${t('No results yet. Complete a test to see click, drag and hold measurements.', '还没有记录。测试后可查看点击表现、拖动位置和长按误差。')}</p><button class="primary" id="again">${t('Start test', '开始测试')}</button>`
+      `<p>${t('No results yet. Complete a test to see click, drag, hold and list search results.', '还没有记录。测试后可查看点击表现、拖动位置、长按误差和查找结果。')}</p><button class="primary" id="again">${t('Start test', '开始测试')}</button>`
     )
     $('again').onclick = start
     return
@@ -130,6 +132,7 @@ function record(justFinished = false, index = 0) {
     ${legacy || !clicks.length ? '' : reportMetrics(clicks)}
     ${scoreDetails(run.totals)}
     ${gestureDetails(rows)}
+    ${lookupDetails(rows)}
     <details id="breakdown" ${clicks.length ? '' : 'hidden'} ${legacy ? 'open' : ''}>
       <summary>${t('Click prompts', '点击题得分')}</summary>
       <table><thead><tr><th>${t('Target', '目标')}</th>${legacy ? '' : '<th>' + t('Found', '找到') + '</th>'}
@@ -145,6 +148,14 @@ function record(justFinished = false, index = 0) {
     hour12: false,
   })
   for (const row of rows) {
+    if (isLookup(row)) {
+      const tr = $('lookup-rows').insertRow()
+      const name = row.kind === 'scroll' ? t('Scroll', '滚动查找') : t('Page and scroll', '翻页查找')
+      const choice = row.actual === null ? t('No selection', '未选择') : lookupLabel(row.actual)
+      for (const value of [name, lookupLabel(row.goal), choice, rowScore(row)])
+        tr.insertCell().textContent = value
+      continue
+    }
     if (row.kind) {
       addGestureRow(row)
       continue
@@ -171,8 +182,19 @@ function rowScore(row) {
   return Number.isInteger(row.maxPoints) ? fraction(row.points, row.maxPoints) : row.points
 }
 
+function lookupDetails(rows) {
+  const searches = rows.filter(isLookup)
+  if (!searches.length) return ''
+  const found = searches.filter((row) => row.outcome === 'hit').length
+  return `<details>
+    <summary>${t('List search', '列表查找')} · ${found} / ${searches.length} ${t('found', '次命中')}</summary>
+    <table><thead><tr><th>${t('Action', '题型')}</th><th>${t('Target', '目标')}</th><th>${t('Selected', '选择')}</th><th>${t('Points', '得分')}</th></tr></thead>
+    <tbody id="lookup-rows"></tbody></table>
+  </details>`
+}
+
 function gestureDetails(rows) {
-  const actions = rows.filter((row) => row.kind)
+  const actions = rows.filter((row) => row.kind && !isLookup(row))
   if (!actions.length) return ''
   const earned = actions.filter((row) => row.outcome === 'hit').length
   return `<details id="motor-results">

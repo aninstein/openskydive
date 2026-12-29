@@ -53,8 +53,41 @@ export function navigationReceipt(before,after,command) {
     !receipt(before,command) && !!receipt(after,command)
 }
 export function inputAllowed(goal,kind) {
-  if(/(?:只|仅)(?:能)?(?:使用|用)?鼠标|(?:不要|禁止|不用)(?:使用|用)?(?:键盘|快捷键)|mouse only/iu.test(goal))
-    return ['click','doubleClick','rightClick','drag','move','scroll','wait','mark'].includes(kind)
-  if(/(?:只|仅)(?:能)?(?:使用|用)?键盘|(?:不要|禁止|不用)(?:使用|用)?鼠标|keyboard only/iu.test(goal))return ['key','type','wait','mark'].includes(kind)
-  return true
+  if (['wait','mark'].includes(kind)) return true
+  const mouseOnly=/(?:只|仅)(?:能)?(?:使用|用)?\s*鼠标|(?:不要|禁止|不用)(?:使用|用)?(?:键盘|快捷键)|mouse[ -]only/iu.test(goal)
+  const keyboardOnly=/(?:只|仅)(?:能)?(?:使用|用)?\s*键盘|(?:不要|禁止|不用)(?:使用|用)?鼠标|keyboard[ -]only/iu.test(goal)
+  return (!mouseOnly || ['click','doubleClick','rightClick','drag','move','scroll'].includes(kind)) &&
+    (!keyboardOnly || ['key','type'].includes(kind))
+}
+
+// Enforce explicit combinations before a planner can degrade them to a plain click.
+const names = {cmd:'cmd|command|⌘',shift:'shift|⇧',alt:'alt|option|⌥',ctrl:'ctrl|control|⌃'}
+const mod = '(?:'+Object.values(names).join('|')+')'
+const gesture = new RegExp('('+mod+'(?:[ +、和]*'+mod+')*)\\s*(?:键|key)?\\s*(?:[+＋-]|并|然后|再)?\\s*(?:(?:使用|用)?鼠标)?\\s*(双击|右键|拖动|拖拽|单击|点击|点一下|点|double[ -]?click|right[ -]?click|drag|click)','iu')
+export function requestedGesture(goal) {
+  const match=gesture.exec(goal)
+  if (!match) return
+  const kind=/双击|double/i.test(match[2])?'doubleClick':/右键|right/i.test(match[2])?'rightClick':
+    /拖|drag/i.test(match[2])?'drag':'click'
+  const mods=Object.keys(names).filter(m=>new RegExp(names[m],'iu').test(match[1]))
+  return {kind,modifiers:mods}
+}
+
+export function allowedAction(goal,action) {
+  if (!inputAllowed(goal, action.kind) || (action.modifiers?.length && !inputAllowed(goal,'key'))) return false
+  if (['wait','mark','move','scroll'].includes(action.kind)) return true
+  const request=requestedGesture(goal)
+  if (!request) return true
+  const {kind,modifiers:mods}=request
+  return action.kind===kind && mods.length===action.modifiers?.length && mods.every(m=>action.modifiers.includes(m))
+}
+
+// A parameterized declaration strategy may only bind a single method that
+// the current task names explicitly. Never infer it from the old lesson.
+export function methodGoal(goal,method){
+  if(typeof method!=='string'||typeof goal!=='string'||
+     !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}\((String|int|long)\)$/.test(method)||
+     !/声明|定义|declaration|definition/i.test(goal)||/不要|禁止|先别|别点|不用|do not|don't|never/i.test(goal))return false
+  const signatures=goal.match(/[a-zA-Z_][a-zA-Z_0-9]*\([^()]*\)/g)
+  return signatures?.length===1 && signatures[0]===method
 }

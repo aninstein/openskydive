@@ -56,15 +56,28 @@ final class Reader {
     private let system = AVSpeechSynthesizer()
     private var player:AVAudioPlayer?
     private var request:Task<Void,Never>?
+    private var pausedForInput=false
+    func listen(_ active:Bool) {
+        if active {
+            guard !pausedForInput else {return}
+            if player?.isPlaying == true {player?.pause();pausedForInput=true}
+            else if system.isSpeaking {pausedForInput=system.pauseSpeaking(at:.immediate)}
+        } else if pausedForInput {
+            pausedForInput=false
+            if let player {player.play()} else if system.isPaused {system.continueSpeaking()}
+        }
+    }
     private var stoppedAt = -Double.infinity
     var recentlySpeaking:Bool {
-        system.isSpeaking || player?.isPlaying == true || ProcessInfo.processInfo.systemUptime-stoppedAt < 0.6
+        pausedForInput || system.isSpeaking || player?.isPlaying == true || ProcessInfo.processInfo.systemUptime-stoppedAt < 0.6
     }
     func stop() {
         if system.isSpeaking || player?.isPlaying == true {stoppedAt=ProcessInfo.processInfo.systemUptime}
+        pausedForInput=false
         request?.cancel()
         onActivity?(.idle)
         player?.stop()
+        player=nil
         system.stopSpeaking(at:.immediate)
     }
     private func trackPlayback() async {
@@ -72,7 +85,7 @@ final class Reader {
         onActivity(.playing)
         repeat {
             do {try await Task.sleep(for:.milliseconds(100))} catch {return}
-        } while system.isSpeaking || player?.isPlaying == true
+        } while pausedForInput || system.isSpeaking || player?.isPlaying == true
         if !Task.isCancelled {onActivity(.idle)}
     }
     func speak(_ text:String, failed:@escaping (String)->Void) {

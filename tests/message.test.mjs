@@ -18,7 +18,7 @@ test('one message requires explicit literal authority in the original goal',()=>
     assert.equal(messageIntent(input),undefined,input)
 })
 
-async function simulate(t,{modify=()=>{},choose=step=>step,until}={}){
+async function simulate(t,{request=goal,conversationAnchor,modify=()=>{},choose=step=>step,turn,until,liveTurn}={}){
   t.mock.timers.enable({apis:['setTimeout']})
   const actions=[], plans=[]
   let frame=0
@@ -45,7 +45,7 @@ async function simulate(t,{modify=()=>{},choose=step=>step,until}={}){
     return result(choose({kind:p.action,id:1}))
   }
   let receipt
-  const promise=runLocal(api,send,{mode:'control',goal,allowMessage:true,until},signal).then(v=>{receipt=v})
+  const promise=runLocal(api,send,{mode:'control',goal:request,conversationAnchor,allowMessage:true,turn,until,liveTurn},signal).then(v=>{receipt=v})
   for (let i=0;!receipt && i<100;i++){
     t.mock.timers.tick(1000)
     await new Promise(resolve=>setImmediate(resolve))
@@ -110,3 +110,109 @@ test('leaving and returning does not refresh a preexisting receipt',async()=>{
     {goal:'Save',mode:'control',until:'Saved'},signal)
   assert.equal(r.status,'unverified')
 })
+
+test('spoken app, search, pronoun and literal stay together through intent and planning',async()=>{
+  const {decideFloating}=await import('../src/floating-answer.mjs')
+  const {routeSubmission,runDesktop}=await import('../src/assistant.mjs')
+  const {planTasks,verified}=await import('../src/workflow.mjs')
+  const target={app:'飞书',recipient:'昌老师',text:'你好'}
+  for(const input of ['打开飞书，搜索昌老师，再给他发个你好','打开飞书搜索昌老师再给他发个你好','打开飞书，然后搜索昌老师，再给他发个你好。','打开飞书，搜索昌老师，再给他发送你好','打开飞书，搜索昌老师，再给他发个“你好”']){
+    const job={goal:input,dictated:true,composer:'floatTask',mode:'guide'}
+    const decision=await decideFloating(job,signal,async request=>{
+      assert.equal(request.goal,input)
+      assert.equal(request.spoken,true)
+      return {intent:'control'}
+    })
+    assert.deepEqual(routeSubmission(job,decision),{mode:'control'})
+    assert.deepEqual(messageIntent(input),target)
+    await assert.rejects(planTasks({goal:input,signal}),/未配置文本规划模型/)
+    assert.equal((await runDesktop({...job,mode:'control',retryOf:'past'},signal)).status,'handoff')
+  }
+  assert.ok(verified('message-visible'))
+  assert.ok(!verified('send-unknown'))
+  for(const input of ['打开飞书，搜索昌老师，再给李老师发个你好','打开飞书，搜索昌老师，再给他发个红包',
+    '打开飞书，搜索昌老师，不要给他发个你好','打开飞书，搜索昌老师，再给他发个你好再发一次',
+    '打开飞书，搜索昌老师，再给他发个你好先别发','打开飞书，搜索昌老师，再给他发一句',
+    '打开飞书，搜索昌老师，再给他发个剪贴板里的内容','打开飞书，搜索联系人，再给他发个你好']){
+    assert.equal(messageIntent(input),undefined,input)
+  }
+})
+
+test('one OCR title inside its wider AX label is one recipient',async t=>{
+  const {receipt}=await simulate(t,{modify:(s,n)=>{
+    if(n>=5)s.controls=[{...word('小林',510,40),role:'AXStaticText',box:[420,18,180,44]}]
+  }})
+  assert.equal(receipt.status,'message-visible')
+})
+
+test('same title and draft in a different window cannot authorize Return',async t=>{
+  const {actions,receipt}=await simulate(t,{modify:(s,n)=>{s.windowID=n>=7?88:42}})
+  assert.equal(receipt.status,'focus-changed')
+  assert.ok(!actions.some(a=>a.kind==='key'))
+})
+
+for (const reason of ['takeover','sceneChanged']) {
+  test(reason+' during planning discards stale coordinates without replaying submitted steps',async t=>{
+    let active=new AbortController(), interrupted=false
+    const {actions,receipt,plans}=await simulate(t,{turn:()=>active.signal,choose:step=>{
+      if(step.kind==='send' && !interrupted){
+        interrupted=true
+        active.abort(reason)
+        active=new AbortController()
+      }
+      return step
+    }})
+    assert.equal(plans.filter(p=>p==='send').length,2)
+    assert.equal(receipt.status,'message-visible')
+    assert.equal(actions.length,8)
+    assert.equal(actions.filter(a=>a.kind==='key').length,1)
+  })
+}
+
+test('a rejected initial window reports the focus failure with no submission',async()=>{
+  const r=await runLocal(()=>assert.fail('no inference'),async()=>{
+    throw Error('焦点窗口不在目标屏，已停止输入')
+  },{goal,mode:'control',allowMessage:true},signal)
+  assert.equal(r.status,'focus-changed')
+  assert.equal(r.submissionAttempted,false)
+  assert.equal(r.completed,0)
+})
+
+test('a verified editor submit button takes priority and the receipt survives rich text and a moved window',async t=>{
+  let submitted=0
+  const {actions,receipt}=await simulate(t,{liveTurn:{step(){}},modify(s,n,req){
+    s.windowID=12
+    s.displayID=1
+    const dx=n>=7?25:0
+    s.windowBox[0]+=dx
+    for(const row of s.ocr)row.at[0]+=dx
+    if(n>=6)s.editor={box:[400+dx,675,540,80],role:'AXTextArea',matches:false,
+      editorPrompt:n!==7,richMatches:n===7,submitAt:[910+dx,740]}
+    if(n===8){
+      if(req.op==='act' && req.submitDraft===job.text)submitted++
+      s.controls=[{...s.ocr.pop(),role:'AXStaticText'}]
+    }
+  }})
+  assert.equal(receipt.status,'message-visible')
+  assert.equal(submitted,1)
+  assert.deepEqual(actions.at(-1),{kind:'click',x:935,y:740})
+})
+
+const selfRequest='在聊天工具找小林（本人工作账号）发“早安”'
+test('self qualifier binds identity separately from the search term and cannot match a bare homonym',async t=>{
+  assert.deepEqual(messageIntent(selfRequest),{...job,self:true})
+  const {receipt,actions}=await simulate(t,{request:selfRequest})
+  assert.equal(receipt.status,'target-missing')
+  assert.deepEqual(actions.filter(a=>a.kind==='type').map(a=>a.text),['小林'])
+})
+for(const present of [true,false]){
+  test('local conversation reference must be visible as outgoing before composing '+present,async t=>{
+    const conversationAnchor='Prior outgoing test message'
+    const {receipt,actions}=await simulate(t,{request:selfRequest,conversationAnchor,modify(s,n){
+      if(n===4)s.controls=[{text:'小林',at:[270,190],role:'AXStaticText',box:[240,181,60,18]}]
+      if(n>=5)s.ocr.push(word(conversationAnchor,present?870:470,480))
+    }})
+    assert.equal(receipt.status,present?'message-visible':'recipient-unverified')
+    assert.equal(actions.filter(a=>a.kind==='key').length,present?1:0)
+  })
+}

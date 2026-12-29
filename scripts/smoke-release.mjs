@@ -28,7 +28,7 @@ const key = 'openskydive@openskydive-market'
 
 async function check(binary) {
   assert.equal(run(binary, '--version').trim(), version)
-  const child = spawn(binary, ['mcp'], { ...options, timeout: 30000, stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(binary, ['mcp','--require-source-agent'], { ...options, timeout: 30000, stdio: ['pipe', 'pipe', 'inherit'] })
   const exit = once(child, 'exit')
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   let id = 0
@@ -55,12 +55,13 @@ async function check(binary) {
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
     const { tools } = await rpc('tools/list')
     assert.equal(tools[0].name, 'openskydive')
+    assert.ok(tools[0].inputSchema.properties.sourceAgent.enum.includes('codex'))
     const result = await rpc('tools/call', { name: 'openskydive', arguments: { op: 'status' } })
     assert.ok(result.structuredContent.macOS)
     console.log('MCP status OK', binary.slice(home.length))
     assert.ok(tools.some(tool => tool.name === 'openskydive_task'))
     const task = async (command, spec) => (await rpc('tools/call', {
-      name:'openskydive_task', arguments:{command,spec},
+      name:'openskydive_task', arguments:{command,spec,...(command==='auto'&&{sourceAgent:'codex'})},
     })).structuredContent
     const event = {source:'smoke',topic:'check',key:'build'}
     const {taskId,state} = await task('auto', {

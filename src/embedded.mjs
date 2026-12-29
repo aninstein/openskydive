@@ -1,13 +1,15 @@
+import { liveConfig, setupLive } from './realtime-client.mjs'
 import { pluginOwner } from './scheduler/host.mjs'
 import { task,installed } from './scheduler/client.mjs'
 import { createRequire } from 'node:module'
 import { direct } from './intent.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { focusAssistant } from './result.mjs'
 import { Bridge } from './bridge.mjs'
 import { runDesktop } from './assistant.mjs'
-import { catalog, selectModel, selectedModel } from './models.mjs'
-import { prepare, ready } from './ollama.mjs'
 import { TaskQueue } from './tasks.mjs'
 import { Cooperation } from './cooperate.mjs'
 
@@ -18,7 +20,8 @@ const host = import.meta.url.includes('/profiles/desktop/') ? 'desktop' : 'web'
 const history = join(storage,'openskydive',host+'-tasks.json')
 
 export class EmbeddedBoard {
-  constructor({blocked = () => false, file = history, run = runDesktop, connect = () => new Bridge()} = {}) {
+  constructor({selection=liveConfig,blocked = () => false, file = history, run = runDesktop, connect = () => new Bridge()} = {}) {
+    this.selection=selection
     this.blocked = blocked
     this.connect = connect
     this.lifetime = new AbortController()
@@ -43,7 +46,9 @@ export class EmbeddedBoard {
       grant.phase='returned'
       return {status:'input-blocked'}
     }
-    const id=queue.add({...grant,goal:grant.desktop})
+    const config=this.selection()
+    if(!config || grant.model!==config.model || grant.liveRevision!==config.revision)throw Error(setupLive)
+    const id=queue.add({...grant,goal:grant.desktop,liveConfig:config})
     grant.desktopId=id
     const job=queue.jobs.find(j=>j.id===id)
     const entry={}
@@ -90,11 +95,16 @@ export class EmbeddedBoard {
       if (open) this.openRequests.delete(sessionId)
       return {open,active:this.queue?.jobs.filter(j=>['running','queued'].includes(j.state)).length ?? 0}
     }
-    if (['profile','test','save','forget'].includes(op)) {
-      if (!input.profile?.provider) throw Error('请选择服务商')
-      return this.native({op,profile:input.profile},AbortSignal.timeout(95000))
-    }
     if (typeof client !== 'string' || !client || client.length > 80) throw Error('无效面板')
+    if(op==='configureLive'){
+      if(!await focusAssistant('config')){
+        const child=spawn(process.execPath,[fileURLToPath(new URL('./cli.mjs',import.meta.url)),'config'],
+          {detached:true,stdio:'ignore'})
+        child.unref()
+        await new Promise((resolve,reject)=>child.once('spawn',resolve).once('error',reject))
+      }
+      return {opened:true}
+    }
     if(op==='chatAccess'){
       const {permission,goal}=input
       if(input.confirm!==true||!['launch','view','draft'].includes(permission))throw Error('请手动选择本次微信权限')
@@ -121,33 +131,23 @@ export class EmbeddedBoard {
     }
 
     const queue = this.queue ??= new TaskQueue(this.options)
-    const model = selectedModel()
+    const config=this.selection()
+    const model=config?.model??'host'
     if(op==='cooperate'){
       if(input.mode!=='tools'&&(queue.held||queue.active))throw Error('请先恢复队列或等待当前桌面任务结束')
-      if(input.mode!=='tools'&&(input.model!==model||!ready(model)))throw Error('请先准备本机模型')
+      if(input.mode!=='tools'&&(input.model!==model||!config))throw Error(setupLive)
       if(input.mode==='control'&&this.blocked())throw Error('DSH 已禁止系统输入')
-      return this.coop.prepare(input)
+      return this.coop.prepare({...input,liveRevision:config?.revision})
     }
     if(op==='admission'){this.coop.settle(input);return {}}
     if(op==='deferred'){
       if(!sessionId||!['pause','resume','cancel','check'].includes(input.command))throw Error('无效的任务控制')
       await task(input.command,{taskId:id,expectedGeneration:input.generation},{owner:pluginOwner(sessionId),signal:this.lifetime.signal})
-    } else if (op === 'select') {
-      if (this.preparing) throw Error('正在下载模型')
-      selectModel(id)
-      this.problem = ''
-    } else if (op === 'prepare') {
-      if (!ready(model) && !this.preparing && id === model) {
-        this.problem = ''
-        this.preparing = '正在准备'
-        prepare(this.lifetime.signal, status=>{
-          if (status.total) this.preparing = Math.floor(100*(status.completed || 0)/status.total)+'%'
-        },model).catch(()=>{this.problem='下载中断，请检查网络后重试。'}).finally(()=>{this.preparing=''})
-      }
     } else if (op === 'add') {
-      if (!direct(input) && !input.remote && (model !== input.model || !ready(model))) throw Error('请检查所选模型')
+      if(input.live && (!config || config.revision!==input.live || input.remote))throw Error(setupLive)
+      if (input.remote || !direct(input) && !input.live)throw Error(setupLive)
       if (this.blocked() && input.mode === 'control') throw Error('DSH 已禁止系统输入')
-      const task=queue.add({goal:input.goal,shortcut:input.shortcut,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
+      const task=queue.add({goal:input.goal,shortcut:input.shortcut,kind:input.kind,mode:input.mode,until:input.until,model:input.live?config.model:'host',liveConfig:input.live?config:undefined,remote:input.remote})
       this.replies.set(task,{client,sessionId,expires:Date.now()+1800000})
     } else if (op === 'hold') {
       if (typeof input.held === 'boolean' && input.held !== queue.held) queue.command({op})
@@ -169,8 +169,8 @@ export class EmbeddedBoard {
       try{deferred=(await task('list',{},{owner:pluginOwner(sessionId),signal:this.lifetime.signal})).tasks}
       catch{this.problem='后台任务暂时不可用'}
     }
-    return {version,jobs:queue.jobs,deferred,answers,cooperation:this.coop.list(client,sessionId),held:queue.held,blocked:this.blocked(),model:selectedModel(),
-      models:catalog.map(m=>({...m,ready:ready(m.id)})),preparing:this.preparing,problem:this.problem,
+    return {version,live:config,jobs:queue.jobs,deferred,answers,cooperation:this.coop.list(client,sessionId),held:queue.held,blocked:this.blocked(),model,
+      models:config?[{id:model,name:model,ready:true}]:[],preparing:false,problem:this.problem,
       partial:this.mic?.client===client ? this.mic.partial : ''}
   }
 }

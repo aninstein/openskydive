@@ -54,3 +54,11 @@ test('CLI and MCP engine passes native screens, leaving web scroll region intact
   assert.ok(requests.some(r=>r.op==='routine'&&r.goal==='飞书'&&r.dockOnly===true))
   assert.equal(displayRequest({op:'act',frame:'latest'},{display:'2'}).display,undefined)
 })
+
+test('subsequent operations follow a verified application window without overriding display constraints',async()=>{
+  const {followWindow}=await import('../src/displays.mjs')
+  assert.deepEqual(followWindow({},4),{display:'id:4'})
+  for(const scope of [{display:'main'},{lockDisplay:true},{captureRegion:[0,0,30,30]}])
+    assert.deepEqual(followWindow(scope,4),{})
+  assert.deepEqual(followWindow({},undefined),{})
+})

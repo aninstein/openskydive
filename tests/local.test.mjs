@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runLocal } from '../src/local.mjs'
-import { lines } from '../src/ollama.mjs'
+import { lines } from '../src/response-lines.mjs'
 import { batches } from '../src/flow.mjs'
 
 const signal=AbortSignal.timeout(10000)
@@ -124,5 +124,17 @@ test('clarification is local, non-sensitive and cannot repeatedly interrupt the 
     },{goal:'Choose',mode:'control',interactive},signal)
     assert.equal(asked,expected)
     assert.equal(run.status,'blocked')
+  }
+})
+
+test('local planning failures surface a cause without leaking model output or dispatching input',async()=>{
+  for(const [failure,status] of [[new SyntaxError('private output'),'local-model-format'],[Error('本地推理请求失败 HTTP 500'),'local-model-error']]){
+    const res=await runLocal(async()=>{throw failure},async req=>{
+      assert.equal(req.op,'start')
+      return state
+    },{goal:'定位',mode:'guide'},signal)
+    assert.equal(res.status,status)
+    assert.equal(res.completed,0)
+    assert.doesNotMatch(JSON.stringify(res),/private/)
   }
 })

@@ -1,12 +1,11 @@
+import {homedir} from 'node:os'
+import { usesMotor, isRealtime, liveConfig, setupLive } from './realtime-client.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { catalogPath } from './model-catalog.mjs'
-import { selectedModel } from './models.mjs'
-import { ready } from './ollama.mjs'
 import { inkIntent, planInk } from './ink.mjs'
 
-export const boardPath = join(dirname(catalogPath),'board.json')
+export const boardPath = join(homedir(),'Library/Application Support/OpenSkydive/board.json')
 const defaults = {background:5,elements:15}
 function validateSettings(value) {
   for (const [key,min,max] of [['background',5,30],['elements',0,60]]) {
@@ -46,7 +45,7 @@ const item=obj({
 },['type','x','y'])
 export const boardTool={
   name:'openskydive_board',
-  description:'Draw directly on the Mac desktop. Use open for an editable transparent board, show for your own animated scene, explain for a Chinese request using the installed local model, status or close. For an explicit current-code request, explain with goal 讲解当前代码 reads the focused editor selection or visible text locally. Only with user authorization, save captures the board display including other visible apps to a local PNG and returns the path. show replaces the board. Item centers x,y are fractions from top left, w,h in points. Edges are pairs of IDs. Frames use increasing milliseconds. Provide data for charts. Optional speech plays aloud in Chinese. config reads opacity or updates it when explicitly requested.',
+  description:'Draw directly on the Mac desktop. Use open for an editable transparent board, show for your own animated scene, explain for a Chinese request using the selected online model, status or close. For an explicit current-code request, explain with goal 讲解当前代码 reads the focused editor selection or visible text and shares it with the selected provider. Only with user authorization, save captures the board display including other visible apps to a local PNG and returns the path. show replaces the board. Item centers x,y are fractions from top left, w,h in points. Edges are pairs of IDs. Frames use increasing milliseconds. Provide data for charts. Optional speech plays aloud in Chinese. config reads opacity or updates it when explicitly requested.',
   inputSchema:obj({
     command:{type:'string',enum:['open','show','explain','close','status','save','config']},
     goal:str(1500),items:list(item,32),edges:list(list(str(32),2,2),64,0),
@@ -97,8 +96,9 @@ export function boardRequest(args){
   if(command==='explain'&&(!goal||['open','close','save'].includes(inkIntent(goal))))throw Error('请输入要讲解的内容')
   return args
 }
-export async function explainBoard(text,signal,model=selectedModel()){
-  if(!ready(model))throw Error('请在模型页准备本机模型后再讲解')
+export async function explainBoard(text,signal,model=liveConfig()?.model){
+  if(usesMotor(liveConfig()))throw Error('SASH 动作模型不支持文字分析和讲解')
+  if(!isRealtime(model))throw Error(setupLive)
   const {infer}=await import('./inference.mjs')
   const goal=inkIntent(text)?text:'在屏幕上讲解'+text
   return infer({model},signal,g=>planInk(goal,g))

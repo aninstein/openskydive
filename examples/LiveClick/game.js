@@ -170,6 +170,7 @@ function newQuestions() {
       const target = targets[click++]
       return newQuestion(target, textOnly.has(target))
     }
+    if (Object.hasOwn(lookupRules, kind)) return newLookup(kind)
     if (kind === 'hold') return newGesture('hold', null, pick(holdGoals))
     const shape = guaranteed.pop() ?? pick(shapes)
     const precise = precision.pop() ?? Math.random() < 0.5
@@ -214,6 +215,7 @@ function clearPrompt() {
   gesture?.destroy()
   gesture = null
   $('gesture').replaceChildren()
+  $('lookup').replaceChildren()
   field.replaceChildren()
   wave = []
 }
@@ -224,16 +226,21 @@ function populate(index) {
   const q = questions[index]
   $('step').textContent =
     t('Prompt ', '第 ') + (index + 1) + ' / ' + questions.length + t('', ' 题')
-  $('game').classList.toggle('motor', Boolean(q.kind))
-  $('gesture').hidden = !q.kind
+  const search = isLookup(q)
+  $('game').classList.toggle('searching', search)
+  $('game').classList.toggle('motor', Boolean(q.kind) && !search)
+  $('lookup').hidden = !search
+  $('gesture').hidden = !q.kind || search
   field.hidden = Boolean(q.kind)
   beep(525)
   if (q.kind) {
-    gesture = mountGesture(q, started + q.end, (delta) => {
+    const award = (delta) => {
       score += delta
       $('score').textContent = score
       beep(delta ? 785 : 185)
-    })
+    }
+    if (search) mountLookup(q, started + q.start, award)
+    else gesture = mountGesture(q, started + q.end, award)
     return
   }
   hint.textContent = clickHint
@@ -384,6 +391,7 @@ function tick(now) {
 }
 window.addEventListener('resize', () => {
   if (!active) return
+  if (isLookup(questions[step])) return
   if (gesture) return gesture.resize()
   layout()
   const visible = wave.filter((p) => p.element && !p.done)
@@ -441,7 +449,9 @@ $('help').onclick = () => {
     t('How to play', '玩法说明'),
     `
     <div class="how">
-      <p>${t('15 prompts in random order. Each test includes 3 drags and 2 holds. Each of the other 10 prompts has a 70% chance of a click, 15% of a drag and 15% of a hold.', '每轮 15 题，顺序随机。先安排 3 道滑轨、2 道长按，剩余 10 题各自独立抽取，点击 70%、滑轨 15%、长按 15%。')}</p>
+      <p>${t('15 prompts in random order. Each test includes 3 drags, 2 holds and 1 of each list search. Each of the other 8 prompts has a 70% chance of a click, 15% of a drag and 15% of a hold.', '每轮 15 题，顺序随机。先安排 3 道滑轨、2 道长按、滚动查找和翻页查找各 1 道。剩余 8 题各自独立抽取，点击 70%、滑轨 15%、长按 15%。')}</p>
+      <p><strong>${t('Scroll · 8 s · 100 pts', '滚动查找 · 8 秒 · 100 分')}</strong> · ${t('Scroll through 20 rows, 5 visible at a time. Click the matching name and number.', '窗口一次显示 5 行。滚动浏览 20 条数据，点击名称和编号都匹配的那一行。')}</p>
+      <p><strong>${t('Page and scroll · 14 s · 150 pts', '翻页查找 · 14 秒 · 150 分')}</strong> · ${t('50 rows across 5 pages. Click a page number, then scroll through its 10 rows, 5 at a time. In both searches you can select only one row. A wrong choice or timeout earns zero.', '共 50 条，分 5 页，每页 10 条，一次显示 5 行。点击页码，再滚动查找。两种查找题都只能选一次，点错或超时得 0 分。')}</p>
       <p><strong>${t('Drag · 3 s', '滑轨 · 3 秒')}</strong> · ${t('Follow the track. Reach at least 96% to score 50, 60 or 70 points for a straight line, single bend or S-curve. If you see a dashed line, release with the object centered on it. This adds 20 to the maximum on any shape. Each percentage point of error along the path costs 10% of that maximum. Beyond ±3 points you score zero.', '沿直线、单弯或 S 形轨道拖到终点（至少 96%），分别得 50、60、70 分。遇到虚线时，将物品中心对准虚线后松手。三种轨道的定点题上限均增加 20 分。按轨道长度计算，每偏差 1 个百分点扣本题满分的 10%，超过 ±3 个百分点得 0 分。')}</p>
       <p><strong>${t('Hold · 4 s', '长按 · 4 秒')}</strong> · ${t('Hold inside the ring for 1, 1.5, 2 or 2.5 seconds for up to 32, 36, 40 or 44 points. Each 0.1 s of error costs 10% of the maximum. Beyond ±0.5 s you score zero. Drags and holds allow one attempt. Leaving the track or ring scores zero.', '按住圆环 1、1.5、2 或 2.5 秒，满分依次为 32、36、40、44 分。每早或晚 0.1 秒扣本题满分的 10%，超过 ±0.5 秒得 0 分。滑轨和长按均只有一次机会，偏离轨道或移出圆环得 0 分。')}</p>
       <p><strong>${t('Click · 6 s', '点击 · 6 秒')}</strong> · ${t('Find 5 targets. Match dolls by clothing color. Click each target up to 3 times, at least 0.5 s apart. Each hit on it earns the same points. Dots show progress.', '每题找 5 个目标，玩偶题看衣服颜色。每个目标最多点 3 次，每次同分，间隔至少 0.5 秒。圆点表示已命中次数。')}</p>
@@ -449,10 +459,73 @@ $('help').onclick = () => {
     <table><thead><tr><th>${t('Time on screen', '停留时间')}</th><th>${t('Standard', '普通题')}</th><th>${t('Doll + color', '颜色＋玩偶')}</th></tr></thead>
     <tbody>${[2, 4, 6].map((s) => `<tr><td>${s === 6 ? '6' : s + '–' + (s + 1)} ${t('sec', '秒')}</td><td>${points(s, false)}</td><td>${points(s, true)}</td></tr>`).join('')}</tbody></table>
     <p class="how"><strong>${t('Text-only bonus', '纯文字题加分')}</strong> · ${t('Without an example, add 1 point per hit, including repeats. A click prompt is worth up to 48, 63 or 78 points. History shows points earned versus the full test maximum. Deductions round to the nearest point.', '没有示例图时，每次命中再加 1 分，复点也加分。点击题满分为 48、63 或 78 分。历史记录显示实得分和整轮满分。各题扣分按四舍五入取整。')}</p>
-    <p class="mini">${t('Wait 0.1 s when switching targets. Misses affect accuracy only. Scores reset after each test. This browser keeps the last 20 results.', '切换目标最少间隔 0.1 秒。点错或点空只影响准确率。结束后积分清零，本机保留最近 20 轮。')}</p>
+    <p class="mini">${t('In click prompts, wait 0.1 s when switching targets. Misses affect accuracy only. Scores reset after each test. This browser keeps the last 20 results.', '点击题切换目标最少间隔 0.1 秒。点错或点空只影响准确率。结束后积分清零，本机保留最近 20 轮。')}</p>
     <a href="poems.html${langQuery}" class="link">${t('View Chinese characters', '查看古诗字库')} ›</a>
     <button class="primary" id="okay">${t('Got it', '知道了')}</button>`
   )
   $('okay').onclick = () => $('panel').close()
 }
 $('historyButton').onclick = () => record()
+
+const lookupItem = (code) => items.toys[code % items.toys.length]
+function lookupLabel(code) {
+  return itemName(lookupItem(code)) + ' #' + code
+}
+
+function mountLookup(q, startTime, award) {
+  const root = $('lookup')
+  const { pages, pageSize } = lookupRules[q.kind]
+  const target = lookupLabel(q.goal)
+  $('prompt').textContent = t('Find and click ' + target, '找到并点击「' + target + '」')
+  const instruction = pages === 1
+    ? t('Scroll through 20 rows', '滚动查找 · 共 20 条')
+    : t('Page and scroll · 50 rows', '点击页码再滚动 · 共 50 条')
+  hint.textContent = instruction + t(' · One try · ', ' · 只选一次 · ') + q.maxPoints + t(' pts', ' 分')
+
+  const list = document.createElement('div')
+  list.className = 'lookup-list'
+  root.append(list)
+  const pager = document.createElement('nav')
+  if (pages > 1) {
+    pager.setAttribute('aria-label', t('Pages', '翻页'))
+    for (let page = 0; page < pages; page++) {
+      const button = document.createElement('button')
+      button.textContent = page + 1
+      button.onclick = () => showPage(page)
+      pager.append(button)
+    }
+    root.append(pager)
+  }
+
+  function showPage(page) {
+    if (q.outcome !== 'missed') return
+    Array.from(pager.children).forEach((button, i) => {
+      button.disabled = page === i
+      button.setAttribute('aria-current', page === i ? 'page' : 'false')
+    })
+    list.replaceChildren()
+    for (let i = page * pageSize; i < (page + 1) * pageSize; i++) {
+      const code = q.entries[i]
+      const row = document.createElement('button')
+      const item = lookupItem(code)
+      row.innerHTML = `<small>${i + 1}</small>${item.art}<span>${itemName(item)}</span><b>#${code}</b>`
+      row.onclick = () => {
+        if (!row.isConnected || q.outcome !== 'missed') return
+        const box = row.getBoundingClientRect()
+        const viewport = list.getBoundingClientRect()
+        if (box.bottom <= viewport.top || box.top >= viewport.bottom) return
+        const delta = gradeLookup(q, i, performance.now() - startTime)
+        if (q.outcome === 'missed') return
+        row.className = q.outcome
+        hint.textContent = delta
+          ? t('Found it! +', '找到了！+') + delta + t(' pts', ' 分')
+          : t('Wrong row · 0 pts', '选错了 · 0 分')
+        for (const button of root.querySelectorAll('button')) button.disabled = true
+        award(delta)
+      }
+      list.append(row)
+    }
+    list.scrollTop = 0
+  }
+  showPage(0)
+}

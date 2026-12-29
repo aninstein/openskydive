@@ -1,0 +1,115 @@
+{
+  "fixture": "synthetic, local 9B v0.2 Preview, no OS input",
+  "results": [
+    {
+      "id": "stable",
+      "index": 0,
+      "inferenceMs": 4866,
+      "cachedTokens": 0,
+      "action": "click",
+      "error": 21,
+      "elapsedMs": 10847
+    },
+    {
+      "id": "stable",
+      "index": 1,
+      "inferenceMs": 1665,
+      "cachedTokens": 1913,
+      "action": "wait",
+      "error": null,
+      "elapsedMs": 12545
+    },
+    {
+      "id": "stable",
+      "index": 2,
+      "inferenceMs": 1678,
+      "cachedTokens": 2818,
+      "action": "wait",
+      "error": null,
+      "elapsedMs": 14252
+    },
+    {
+      "id": "changed",
+      "index": 0,
+      "inferenceMs": 2678,
+      "cachedTokens": 0,
+      "action": "click",
+      "error": 9,
+      "elapsedMs": 16958
+    },
+    {
+      "id": "changed",
+      "index": 1,
+      "inferenceMs": 2520,
+      "cachedTokens": 0,
+      "action": "move",
+      "error": 29,
+      "elapsedMs": 19507
+    },
+    {
+      "id": "changed",
+      "index": 2,
+      "inferenceMs": 2571,
+      "cachedTokens": 0,
+      "action": "move",
+      "error": 15,
+      "elapsedMs": 22106
+    },
+    {
+      "step": 1,
+      "action": "move",
+      "inferenceMs": 2539,
+      "frames": 1,
+      "cachedTokens": 0,
+      "elapsedMs": 2543,
+      "x": 340,
+      "y": 342,
+      "status": "dispatched",
+      "dispatchMs": 0,
+      "id": "blue",
+      "simulated": true
+    },
+    {
+      "step": 2,
+      "action": "click",
+      "inferenceMs": 1742,
+      "frames": 2,
+      "cachedTokens": 1944,
+      "elapsedMs": 1746,
+      "x": 340,
+      "y": 342,
+      "status": "dispatched",
+      "dispatchMs": 0,
+      "id": "blue",
+      "simulated": true
+    },
+    {
+      "step": 1,
+      "action": "move",
+      "inferenceMs": 1854,
+      "frames": 3,
+      "cachedTokens": 2875,
+      "elapsedMs": 1857,
+      "x": 975,
+      "y": 384,
+      "status": "dispatched",
+      "dispatchMs": 0,
+      "id": "red",
+      "simulated": true
+    },
+    {
+      "step": 2,
+      "action": "click",
+      "inferenceMs": 1724,
+      "frames": 4,
+      "cachedTokens": 3808,
+      "elapsedMs": 1728,
+      "x": 975,
+      "y": 384,
+      "status": "dispatched",
+      "dispatchMs": 0,
+      "id": "red",
+      "simulated": true
+    }
+  ]
+}

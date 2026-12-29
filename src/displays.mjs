@@ -66,3 +66,11 @@ export function transferRequest({goal, mode, until, remote, duplex, dockOnly}) {
   const transfer={source:endpoint(match[1]),field:match[2],destination:endpoint(match[3])}
   return {op:'start',local:true,image:false,ocr:false,mode,goal,transfer}
 }
+
+// A launcher can be on a different screen from the application it activated.
+// Follow the verified window, unless the user constrained the capture.
+export function followWindow(job,displayID) {
+  if (!job.display && !job.lockDisplay && !job.captureRegion &&
+      Number.isSafeInteger(displayID) && displayID>0) return {display:'id:'+displayID}
+  return {}
+}

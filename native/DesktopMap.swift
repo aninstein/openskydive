@@ -240,11 +240,11 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             try await Task.sleep(for:.seconds(duration))
             try await check()
             guard !panel.covers(p),valid() else{return false}
-            mouse(.mouseMoved,p)
+            try InputDispatch.mouse(.mouseMoved,p)
             try await wait(75)
             guard valid(),!panel.covers(p),let now=CGEvent(source:nil)?.location,hypot(now.x-p.x,now.y-p.y)<4 else{return false}
             panel.pointer.press()
-            mouse(.leftMouseDown,p);mouse(.leftMouseUp,p)
+            try InputDispatch.mouse(.leftMouseDown,p);try InputDispatch.release()
             clickedOn=tile.id; clickPoint=p
             return true
         }
@@ -263,7 +263,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                     let event=CGEvent(mouseEventSource:nil,mouseType:.mouseMoved,mouseCursorPosition:edge,mouseButton:.left)
                     event?.setIntegerValueField(.mouseEventDeltaY,value:edge.y>=b.maxY-1 ? 4:0)
                     event?.setIntegerValueField(.mouseEventDeltaX,value:edge.x>=b.maxX-1 ? 4:edge.x<=b.minX ? -4:0)
-                    event?.post(tap:.cghidEventTap)
+                    try InputDispatch.single(event)
                     try await wait(65)
                 }
                 try await wait(260)
@@ -273,9 +273,9 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
         }
         try await check()
         if !strict && pinned && AXIsProcessTrusted() {
-            let candidates=DesktopWindow.visible(layout).filter {
+            let candidates=DesktopWindow.resolved(DesktopWindow.visible(layout).filter {
                 $0.screen==start && NSRunningApplication(processIdentifier:$0.pid)?.bundleIdentifier==id
-            }
+            })
             if candidates.count>1 {throw Failure("目标屏有多个匹配窗口，请指定目标窗口")}
             if let w=candidates.first,let app=NSRunningApplication(processIdentifier:w.pid) {
                 let list=attribute(AXUIElementCreateApplication(w.pid),kAXWindowsAttribute) as? [AXUIElement] ?? []
@@ -283,6 +283,8 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                 guard hits.count==1 else {throw Failure("无法核对指定屏窗口")}
                 try await check()
                 attempts.append("focus-window")
+                try panel.ownership?.check()
+                CommandTiming.current?.dispatched()
                 AXUIElementPerformAction(hits[0],kAXRaiseAction as CFString)
                 if !app.isActive {_=app.activate(options:[])}
                 for _ in 0..<12 {
@@ -293,6 +295,34 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
             }
         }
         if !strict && !pinned && verified(id) {return receipt("foreground")}
+        // A unique, already visible app window can be raised without
+        // revealing the Dock or opening a second copy of the application.
+        if !strict && !pinned && AXIsProcessTrusted(),
+           panel.originalGoal.range(of:"程序坞|鼠标|键盘|Dock|Finder|访达中|应用列表|图标|演示|示范|教我",options:.caseInsensitive)==nil {
+            let running=NSRunningApplication.runningApplications(withBundleIdentifier:id).filter{
+                !$0.isTerminated && !$0.isHidden &&
+                (installedURL==nil || $0.bundleURL?.standardizedFileURL==installedURL?.standardizedFileURL)
+            }
+            if running.count==1,let app=running.first {
+                let candidates=DesktopWindow.resolved(DesktopWindow.visible(layout).filter{$0.pid==app.processIdentifier})
+                if let focus=focusedWindow(app.processIdentifier), let rect=elementRect(focus),
+                   candidates.filter({$0.matches(rect)}).count==1 {
+                    try await check()
+                    try panel.ownership?.check()
+                    attempts.append("focus-window")
+                    if app.activate(options:[]) {
+                        CommandTiming.current?.dispatched()
+                        for _ in 0..<14 {
+                            try await wait(50)
+                            if verified(id),focusedWindow(app.processIdentifier).map({CFEqual($0,focus)})==true {
+                                return receipt("window")
+                            }
+                        }
+                        throw Failure("目标应用正在切换，请重新观察")
+                    }
+                }
+            }
+        }
         if AXIsProcessTrusted() {
             attempts.append("dock")
             panel.show("在程序坞查找 "+name)
@@ -320,7 +350,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                     if try await click(p,valid:{field() != nil}) {
                         try await wait(120)
                         guard field() != nil else {throw Failure("应用搜索框已变化")}
-                        keyboard(0,flags:.maskCommand)
+                        try keyboard(0,flags:.maskCommand)
                         try await wait(100)
                         guard let selected=field(),
                               let old=attribute(selected,kAXValueAttribute) as? String,
@@ -328,7 +358,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                         else {throw Failure("应用搜索框焦点已变化")}
                         for c in name {
                             guard field() != nil else{throw Failure("应用搜索框已关闭")}
-                            keyboard(0,units:Array(String(c).utf16))
+                            try keyboard(0,units:Array(String(c).utf16))
                             try await wait(32)
                         }
                         try await wait(450)
@@ -353,7 +383,7 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
                         }
                         for _ in 0..<2 {
                             guard field() != nil else {break}
-                            keyboard(53)
+                            try keyboard(53)
                             try await wait(200)
                         }
                     }
@@ -366,6 +396,8 @@ func desktopMap(_ display:Display, goal:String, pid:pid_t) -> JSON {
         guard AppGrid.read()==nil else {throw Failure("应用列表仍在前台，未切换到其他窗口")}
         attempts.append("workspace")
         panel.show("核对安装位置并打开 "+name)
+        try panel.ownership?.check()
+        CommandTiming.current?.dispatched()
         if let url=installedURL, Bundle(url:url)?.bundleIdentifier==id {
             let config=NSWorkspace.OpenConfiguration()
             config.activates=true

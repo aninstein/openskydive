@@ -47,6 +47,8 @@ export function checkLibrary(base = root) {
 export function checkPayload(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
+    if (/^(?:tests?|fixtures?|display-test|__tests__|__pycache__|COMMAND_HUMAN)$|\.(?:test|spec)\.[cm]?[jt]s$|^(?:CommandSpeech|ContinuousFloat|NativeSelfTest|SelfTest|Fixture)\.swift$/i.test(entry.name))
+      throw Error('Test material in distribution: ' + path)
     if (/\.(?:sqlite\d*|db)(?:-(?:wal|shm|journal))?$|^\.openskydive$|^liveclick-\d+\.json$/i.test(entry.name))
       throw Error('Private data in distribution: ' + path)
     if (entry.isDirectory()) checkPayload(path)

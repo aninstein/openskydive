@@ -2,8 +2,8 @@
 // Use NAVIGATION_TEST=1 for a deterministic first decision. Both use native input.
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { withPlanner } from '../../src/visual-model.mjs'
-import { ready } from '../../src/ollama.mjs'
+import { withPlanner } from '../live-client.mjs'
+import { ready } from '../live-client.mjs'
 import { selectedModel } from '../../src/models.mjs'
 import { runLocal } from '../../src/local.mjs'
 import { inventory } from '../../src/navigation-store.mjs'

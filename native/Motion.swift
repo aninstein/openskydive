@@ -99,6 +99,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
 
     func stop() async {
         cancelled = true
+        if !sharedLease {InputDispatch.stop()}
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         presentation?.finishLesson()
@@ -118,6 +119,9 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
     private var seq = 0
     private var started = 0.0
     private var captured = 0.0
+    private let captureScope=UUID().uuidString
+    private var pageRev=1
+    private var document:String?
     private var lastClick = -Double.infinity
     private var cancelled = false
     private var monitor: Any?
@@ -126,7 +130,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
 
     func receive() {
         DispatchQueue.global().async {
-            guard let line = readLine() else { exit(0) }
+            guard let line = readLine() else { DispatchQueue.main.async { terminateHelper() }; return }
             Task { @MainActor in
                 do {
                     let request = try JSONDecoder().decode(Message.self, from: Data(line.utf8))
@@ -134,6 +138,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                     self.receive()
                 } catch {
                     reply(["error": error.localizedDescription])
+                    InputDispatch.stop()
                     exit(1)
                 }
             }
@@ -146,6 +151,10 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         }
         try acquire()
         let bar = Controls(goal:"实时视觉",control:true,image:true,local:true,screen:screen,submitted:true)
+        let owner = InputOwnership { _ in terminateHelper() }
+        try owner.start()
+        InputDispatch.owner = owner
+        bar.ownership = owner
         presentation = bar
         let shared = bar.shareActivity(.browser,entry:entry)
         if !shared { bar.attachFeedback() }
@@ -207,6 +216,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         }
         window = win
         title = name
+        document=focusedWindow(pid).flatMap { attribute($0,kAXDocumentAttribute) as? String }
         try check(win)
         let scale = min(1, 800 / win.frame.width, 640 / win.frame.height)
         config.width = Int(win.frame.width * scale) / 2 * 2
@@ -240,18 +250,20 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                        !secureInput(pid), (try? self.check(win, at:p)) != nil {
                         if self.sharedPanel == nil { lesson.click(p, in:win.frame) }
                         bar.resize()
-                    } else { self.cancelled = true }
+                    } else if self.sharedLease { self.cancelled = true }
                 }
             }
         }
-        return ["width": config.width, "height": config.height]
+        return ["width": config.width, "height": config.height,"audioClock":1]
     }
 
     private func check(_ win: SCWindow, at point: CGPoint? = nil) throws {
+        if presentation?.teaching == nil {try presentation?.ownership?.check()}
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         guard sharedPanel?.route?.current() != false,layout==DisplayLayout.current(),session?["CGSSessionScreenIsLocked"] as? Bool != true,
             !cancelled, let pid = win.owningApplication?.processID,
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            !secureInput(pid),
             let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [JSON]
         else { throw Failure("Motion stopped on takeover or focus change") }
@@ -319,7 +331,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         guard let points = req.points,
             let ms = req.durationMs, (80...5000).contains(ms), req.frame == seq, seq > 0,
             now - started + Double(ms) / 1000 < 121, now - lastClick >= 0.075,
-            presentation?.teaching == nil, sharedPanel?.teaching == nil, dragging == nil
+            presentation?.teaching == nil, sharedPanel?.teaching == nil, !InputDispatch.pressed
         else { throw Failure("Invalid motion gesture") }
         let path = try Self.gesturePath(points, in: win.frame)
         let first = path[0]
@@ -328,18 +340,16 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         try await approach(first, in:win)
         guard frames.age(captured) < 100 else { throw Failure("Expired motion frame") }
         captured = -Double.infinity
-        mouse(.mouseMoved, first)
+        try InputDispatch.mouse(.mouseMoved, first)
         cursor.track(to:first, arriving:true)
-        dragging = first
-        mouse(.leftMouseDown, first)
+        try InputDispatch.mouse(.leftMouseDown, first)
         previousClick = nil
         if path.count > 1 { cursor.beginDrag(at:first) }
         let start = now
         progress(path.count > 1 ? "沿轨迹拖动" : "长按 " + String(format:"%g",Double(ms)/1000) + " 秒")
         defer {
-            mouse(.leftMouseUp, dragging ?? first)
+            if InputDispatch.pressed {try? InputDispatch.release(cancelled:true)}
             if path.count > 1 { cursor.endDrag() }
-            dragging = nil
             lastClick = now
         }
         cursor.press()
@@ -354,11 +364,11 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             try check(win, at: point)
             guard now - due < 0.1 else { throw Failure("Motion gesture stalled") }
             if path.count > 1 {
-                dragging = point
-                mouse(.leftMouseDragged, point)
+                try InputDispatch.mouse(.leftMouseDragged, point)
                 cursor.track(to: point)
             }
         }
+        try InputDispatch.release()
         return ["performed": true, "downMs": start * 1000]
     }
 
@@ -386,6 +396,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             return [:]
         }
         if req.op == "finish", !sharedLease {
+            InputDispatch.stop()
             presentation?.finishStrip()
             cursor.hide()
             cancelled = true
@@ -430,17 +441,26 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
         if req.op == "gesture", let win = window {
             return try await gesture(req, win)
         }
-        if req.op == "snapshot", let win = window, let (rgb, _) = frames.take(readOnly: true) {
+        if req.op == "snapshot", let win = window, let (rgb, stamp) = frames.take(readOnly: true) {
             try check(win)
             // Read-only output for post-run review, never an input token.
             if tracking && (req.note == "recognize" || lastInputPhase.map({now - $0 > 0.65}) == true) {
                 lastInputPhase = nil
                 presentation?.reportPhase(.recognize)
             }
-            return ["rgb": rgb.base64EncodedString(), "observedMs": now * 1000]
+            return ["rgb": rgb.base64EncodedString(), "observedMs": now * 1000-frames.age(stamp),
+                "scope":captureScope,"pageRev":pageRev,"controlRev":presentation?.ownership?.revision ?? 1]
         }
         guard let win = window, req.op == "step", req.frame == seq, !cancelled, now - started < 121
         else { throw Failure("Expired motion request or user takeover") }
+        if req.sampleIdle==true, let pid=win.owningApplication?.processID {
+            let current=focusedWindow(pid).flatMap { attribute($0,kAXDocumentAttribute) as? String }
+            if document != current {
+                document=current
+                pageRev+=1
+                if req.click==true {throw Failure("Sound or input page changed")}
+            }
+        }
         var clicked = false
         var downMs = 0.0
         if let x = req.x, let y = req.y, frames.age(captured) < 100 {
@@ -457,7 +477,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
                 try await approach(p, in:win)
                 guard frames.age(captured) < 100 else { throw Failure("Expired motion frame") }
             }
-            mouse(.mouseMoved, p)
+            try InputDispatch.mouse(.mouseMoved, p)
             cursor.track(to:p, arriving:flight)
             if tracking && !following && req.click != true {
                 following = true
@@ -467,14 +487,13 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             if req.pageDown == true, req.click != true, frames.age(captured) < 100 {
                 let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                     wheel1: -Int32(win.frame.height * 0.45), wheel2: 0, wheel3: 0)
-                event?.setIntegerValueField(.eventSourceUserData, value: eventTag)
-                event?.post(tap: .cghidEventTap)
+                try InputDispatch.single(event)
                 progress("滚动画面")
             } else if req.click == true, frames.age(captured) < 100 {
                 guard now - lastClick >= 0.075 else { throw Failure("Unsafe click timing") }
                 downMs = now * 1000
-                mouse(.leftMouseDown, p)
-                mouse(.leftMouseUp, p)
+                try InputDispatch.mouse(.leftMouseDown, p)
+                try InputDispatch.release()
                 lastClick = now
                 cursor.press()
                 clicked = true
@@ -493,8 +512,11 @@ private final class WindowFrames: NSObject, SCStreamOutput, @unchecked Sendable 
             if let (rgb, time) = frames.take(), frames.age(time) < 80 {
                 captured = time
                 seq += 1
+                let age=frames.age(time)
                 return [
-                    "frame": seq, "time": time * 1000, "age": frames.age(time), "rgb": rgb.base64EncodedString(),
+                    "scope":captureScope,"pageRev":pageRev,"controlRev":presentation?.ownership?.revision ?? 1,
+                    "observedMs":now*1000-age,
+                    "frame": seq, "time": time * 1000, "age": age, "rgb": rgb.base64EncodedString(),
                     "clicked": clicked, "downMs": downMs,
                 ]
             }

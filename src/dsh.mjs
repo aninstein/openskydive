@@ -1,3 +1,4 @@
+import {originFor,originSchema,originHelp} from './task-origin.mjs'
 import {deferredIntent} from './scheduler/policy.mjs'
 import { apply as registerPanelTool } from './index.mjs'
 import { createEngine } from './engine.mjs'
@@ -40,12 +41,13 @@ export function adaptTool(ctx, board, native) {
 
   return {
     ...native,
-    description: native.description + ' ' + engine.definition.description,
-    parameters: { ...native.parameters, properties: { ...shared, ...original, op } },
+    description: originHelp+' '+native.description + ' ' + engine.definition.description,
+    parameters: originSchema({ ...native.parameters, properties: { ...shared, ...original, op } }),
     async execute(args, exec) {
       const { agent, signal } = exec
       signal.throwIfAborted()
       if (!agent || (owner && owner !== agent)) throw Error('需要独占的 DSH Agent 会话')
+      const origin=originFor(args,{required:true,expected:'dsh'})
       if (owner && args.op === 'stop') {
         await stop()
         return { stopped: true }
@@ -53,7 +55,9 @@ export function adaptTool(ctx, board, native) {
       if (owner && args.op === 'status') return { active: true, embedded: true }
       if (operations.has(args.op) && !(args.op === 'local' && args.goal?.trim() && !args.spec && !deferredIntent(args.goal))) {
         if (owner) throw Error('请先结束已有任务')
-        return native.execute(args, exec)
+        const {sourceAgent,...fields}=args
+        const response=await native.execute(fields, exec)
+        return origin?{...response,origin}:response
       }
       if (board.coop.turns.has(agent)) throw Error('协同任务只能使用已授权的 assist')
       if (native.isActive() || pending || (browser && args.op !== 'web')) throw Error('请先结束已有任务')

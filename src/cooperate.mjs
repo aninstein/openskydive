@@ -7,7 +7,7 @@ export class Cooperation {
   records = new Map()
   turns = new WeakMap()
 
-  prepare({client,sessionId,goal,kind='long',mode,model,until='',desktop='',receiver}) {
+  prepare({client,sessionId,goal,kind='long',mode,model,liveRevision,until='',desktop='',receiver}) {
     if (!client || typeof sessionId!=='string'||!sessionId||sessionId.length>256 ||
         typeof goal!=='string'||!goal.trim()||goal.length>1500||
         !['short','long'].includes(kind)||!['tools','read','control'].includes(mode)||
@@ -31,6 +31,7 @@ export class Cooperation {
       lines.push('使用当前会话、可用工具和技能处理。未授权读取或操作桌面，需要看屏时先询问我。')
     }else{
       job.model=checkModel(model)
+      job.liveRevision=liveRevision
       job.desktop=desktop.trim()||job.goal
       job.until=mode==='control'?until.trim():''
       lines.push('你负责规划和后续处理。桌面部分请调用 openskydive 工具，参数仅 {"op":"assist"}，本次已授权一次本机'+

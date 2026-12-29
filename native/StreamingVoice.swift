@@ -51,7 +51,25 @@ struct VoiceActivity {
 }
 
 @MainActor final class StreamingVoice {
+    let source:SpeechSource
+    init(source:SpeechSource = .system){self.source=source}
+    private var cloud:TurnAudio?
+    private var pending:Task<Void,Never>?
+    private var queued=0
+    private var firstSound=0.0
+    private(set) var interval:ClosedRange<Double>?
+    private var draining=false
     var onset: () -> Void = {}
+    var endpointDelay:Double=0.72
+    var edge:((String,Double)->Void)?
+    private var silent = false
+    private func sound(at time:Double,first:Bool) {
+        if first || silent { edge?("start",time*1000) }
+        silent=false
+        if first {firstSound=time;cloud?.begin();onset()}
+    }
+    var context: () -> [String] = { [] }
+    var emptyTurn: () -> Void = {}
     var words: (String,Bool) -> Void = { _,_ in }
     var failed: () -> Void = {}
     private var engine: AVAudioEngine?
@@ -70,6 +88,7 @@ struct VoiceActivity {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func prepare() async throws {
+        if source != .system { _=try source.apiKey();return }
         if #available(macOS 26, *), SpeechSource.localAnalyzer {
             output = try await LocalDictation.outputFormat()
         }
@@ -85,6 +104,7 @@ struct VoiceActivity {
 
     func start() throws {
         guard engine == nil else { return }
+        if source == .system {
         try Self.checkAccess(microphone:PrivacyAccess.microphone.state, speech:PrivacyAccess.speech.state,
                              localAnalyzer:SpeechSource.localAnalyzer)
         if SpeechSource.localAnalyzer {
@@ -95,10 +115,16 @@ struct VoiceActivity {
                   recognizer.isAvailable else { throw Failure("请在系统设置 → 键盘 → 听写中启用普通话。") }
             service = recognizer
         }
+        } else if PrivacyAccess.microphone.state != "allowed" {throw Failure("请允许使用麦克风")}
         let input = AVAudioEngine()
         let node = input.inputNode
         let format = node.outputFormat(forBus:0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure("麦克风不可用") }
+        if source != .system {
+            let audio=TurnAudio(rate:Int(format.sampleRate))
+            cloud=audio
+            pipe.replace(audio.append)
+        }
         engine = input
         errors = 0
         carry=""
@@ -106,9 +132,12 @@ struct VoiceActivity {
         node.installTap(onBus:0,bufferSize:1024,format:format) { [weak self,pipe] buffer,_ in
             let rms = pipe.append(buffer)
             Task { @MainActor in
-                guard let self, self.engine != nil else { return }
+                guard let self, self.engine != nil, !self.draining else { return }
                 let time = self.now
-                if self.gate.hear(rms,at:time) { self.onset() }
+                let first=self.gate.hear(rms,at:time)
+                if first || (self.gate.started && self.gate.lastSound == time) {
+                    self.sound(at:time,first:first)
+                }
             }
         }
         do { try input.start() } catch { stop(); throw error }
@@ -122,33 +151,95 @@ struct VoiceActivity {
                     self.failed()
                     return
                 }
-                if !self.text.isEmpty && self.gate.quiet(at:time) {
+                if self.gate.started && !self.silent && time-self.gate.lastSound >= 0.22 {
+                    self.silent=true
+                    self.edge?("quiet",self.gate.lastSound*1000)
+                }
+                if self.cloud != nil {
+                    if self.gate.started && time-self.firstSound>29 {
+                        self.stop();self.failed();return
+                    }
+                    if self.gate.quiet(at:time) && time-self.gate.lastSound>=self.endpointDelay {self.submitAudio()}
+                    continue
+                }
+                if !self.text.isEmpty && self.gate.quiet(at:time) && time-self.gate.lastSound>=self.endpointDelay {
                     self.finish()
                 } else if time-self.startedAt>48 || (self.text.isEmpty && self.gate.started && time-self.gate.lastSound>2) {
                     // Keep long continuous speech across recognizer rotation.
                     // Do not execute the partial as a separate command.
-                    if !self.text.isEmpty { self.carry=String(self.text.prefix(1501)) }
+                    if !self.text.isEmpty { self.carry=self.text }
                     self.rotate()
                 }
             }
         }
     }
 
+    private func submitAudio() {
+        guard let cloud,gate.started else{return}
+        guard queued<4 else {stop();failed();return}
+        let range=firstSound...max(firstSound,gate.lastSound)
+        let wave=cloud.take()
+        gate=VoiceActivity()
+        silent=false
+        let previous=pending
+        queued+=1
+        pending=Task { [weak self] in
+            await previous?.value
+            guard let self,!Task.isCancelled,self.engine != nil else{return}
+            defer { self.queued-=1 }
+            do {
+                guard self.source==SpeechSource.input else {throw Failure("语音来源已切换")}
+                let result=try await self.source.recognize(wave)
+                guard !Task.isCancelled,self.engine != nil else{return}
+                self.interval=range
+                if result.isEmpty {self.emptyTurn()} else {self.words(result,true)}
+            } catch {
+                if self.engine != nil && !Task.isCancelled {self.stop();self.failed()}
+            }
+        }
+    }
+
+    // Freeze capture before awaiting the last ASR reply. Never let a late
+    // teaching transcript escape into the command channel.
+    func finishTeaching() async {
+        guard let engine else{return}
+        draining=true
+        timer?.cancel()
+        engine.stop()
+        pipe.replace(nil)
+        if cloud != nil {
+            submitAudio()
+            await pending?.value
+        } else {
+            // A final local callback may arrive just after the audio pipe closes.
+            for _ in 0..<15 {
+                if Task.isCancelled || self.engine == nil {return}
+                try? await Task.sleep(for:.milliseconds(60))
+            }
+            if !text.isEmpty {finish()}
+        }
+    }
+
     private func finish() {
+        interval=firstSound...max(firstSound,gate.lastSound)
         let final = text
         carry=""
-        rotate()
+        if draining { text="" } else { rotate() }
         if !final.isEmpty { words(final,true) }
     }
 
     private func rotate() {
+        if draining {return}
+        if gate.started && text.isEmpty {emptyTurn()}
         do { try beginTurn() } catch { stop(); failed() }
     }
 
     private func update(_ value: String) {
         guard !value.isEmpty, text != carry + value else { return }
         errors = 0
-        if gate.transcript(at:now) { onset() }
+        let time=now
+        let first=gate.transcript(at:time)
+        sound(at:time,first:first)
         text = carry + value
         words(text,false)
     }
@@ -158,16 +249,19 @@ struct VoiceActivity {
         let id = UUID()
         token = id
         gate = VoiceActivity()
+        silent=false
         startedAt = now
         text = carry
+        if cloud != nil {return}
         if !carry.isEmpty { _=gate.transcript(at:startedAt) }
         if #available(macOS 26, *), let output {
             let speech = try LocalDictation(format:engine.inputNode.outputFormat(forBus:0),output:output)
             analysis?.cancel()
             pipe.replace(speech.append,finish:speech.finish)
+            let hints=context()
             analysis = Task { [weak self] in
                 do {
-                    let result = try await speech.recognize { [weak self] value in
+                    let result = try await speech.recognize(contextualStrings:hints) { [weak self] value in
                         guard let self, self.token == id else { return }
                         self.update(value.trimmingCharacters(in:.whitespacesAndNewlines))
                     }
@@ -210,6 +304,9 @@ struct VoiceActivity {
 
     func stop() {
         token = UUID()
+        pending?.cancel()
+        pending=nil
+        cloud=nil
         timer?.cancel()
         timer = nil
         engine?.stop()

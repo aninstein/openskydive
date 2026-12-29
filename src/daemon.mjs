@@ -1,4 +1,4 @@
-// One short-lived, private Unix socket per CLI run. The run UUID is a capability.
+// One private Unix socket per CLI run. The run UUID is a capability.
 import { createConnection, createServer } from 'node:net'
 import { mkdirSync, lstatSync, chmodSync } from 'node:fs'
 import { fork } from 'node:child_process'
@@ -51,7 +51,9 @@ export async function daemon(engine = createEngine(cliBridge,{taskOwner:'cli'}))
   }
   const arm = () => {
     clearTimeout(timer)
-    timer = setTimeout(close, 180000)
+    // A desktop conversation waits indefinitely for its next instruction.
+    // Its native owner still releases the socket on stop, crash or logout.
+    if(start.op==='web')timer = setTimeout(close, 180000)
   }
   const server = createServer((socket) => {
     socket.on('error', () => socket.destroy())
@@ -63,7 +65,7 @@ export async function daemon(engine = createEngine(cliBridge,{taskOwner:'cli'}))
       try {
         const request = JSON.parse(line)
         op = request.op
-        if (!['observe', 'act', 'watch', 'ask', 'stop', 'status', 'web'].includes(op))
+        if (!['session','observe', 'act', 'watch', 'ask', 'stop', 'status', 'web'].includes(op))
           throw Error('Invalid run operation')
         arm()
         const value = await engine.call(request, controller.signal)
@@ -84,6 +86,7 @@ export async function daemon(engine = createEngine(cliBridge,{taskOwner:'cli'}))
     await once(server, 'listening')
     chmodSync(path, 0o600)
     arm()
+    if(start.op==='start')engine.workerClosed?.then(close)
     if (!process.connected) return await close()
     process.send({ value })
   } catch (e) {

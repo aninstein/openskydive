@@ -60,11 +60,11 @@ struct NavigationKey: Equatable {
         }
         return result
     }
-    static func read(_ app:AXUIElement) -> [NavigationKey] {
+    static func read(_ app:AXUIElement, layoutCodes:[String:Int]?=nil) -> [NavigationKey] {
         AXUIElementSetMessagingTimeout(app,0.08)
         guard let bar=axElement(app,kAXMenuBarAttribute) else {return []}
         let deadline=ProcessInfo.processInfo.systemUptime+0.35
-        let codes=characterCodes()
+        let codes=layoutCodes ?? characterCodes()
         func virtualKey(_ node:AXUIElement) -> Int? {
             if let value=attribute(node,"AXMenuItemCmdVirtualKey") as? Int {return value}
             guard let char=attribute(node,"AXMenuItemCmdChar") as? String else {return nil}

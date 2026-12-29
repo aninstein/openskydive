@@ -15,7 +15,7 @@ test('CLI and stdio MCP keep task tools but do not expose or initialize a person
     assert.ifError(result.error)
     return result
   }
-  const absent=['memory','strategy','personal','private-agent']
+  const absent=['strategy','personal','private-agent']
   const help=cli(['--help'])
   assert.equal(help.status,0)
   for(const op of absent) {
@@ -30,9 +30,9 @@ test('CLI and stdio MCP keep task tools but do not expose or initialize a person
     assert.ok(!properties.op.enum.includes(key))
     assert.ok(!Object.hasOwn(properties,key))
   }
-  for(const op of ['start','act','local','web','task','report'])assert.ok(properties.op.enum.includes(op))
+  for(const op of ['start','act','local','web','task','report','memory'])assert.ok(properties.op.enum.includes(op))
   const legacy={op:'local',goal:'inspect',memory:true}
-  assert.match(cli(['local',JSON.stringify(legacy)]).stderr,/Invalid field: memory/)
+  assert.match(cli(['local',JSON.stringify(legacy)]).stderr,/Invalid field: memory|Unexpected operation/)
   const calls=[...absent.map(op=>({op})),legacy,{op:'status',index:true},{op:'start',forget:'any'}]
   const input=[{method:'initialize'},{method:'tools/list'},...calls.map(args=>({
     method:'tools/call',params:{name:schema.name,arguments:args}

@@ -33,9 +33,13 @@ test('Chrome combines landmarks, rendered controls and two-axis wheel receipts',
   assert.equal(state.controls.find(c=>c.text==='Second').visible,false)
   const step=(frame,region,direction)=>engine.call({op:'web',action:'scroll',frame,region,direction})
   const rail=state.overview.regions.find(r=>r.directions.includes('right'))
+  const initial=state
   const first=state.frame
   state=await step(first,rail.id,'right')
   assert.equal(state.verified,true)
+  assert.equal(state.scope,initial.scope)
+  assert.equal(state.pageRev,initial.pageRev)
+  assert.ok(state.viewRev>initial.viewRev)
   assert.equal(state.controls.find(c=>c.text==='Second').visible,true)
   await assert.rejects(step(first,rail.id,'right'),/latest/)
   state=await step(state.frame,rail.id,'left')
@@ -47,4 +51,9 @@ test('Chrome combines landmarks, rendered controls and two-axis wheel receipts',
   assert.equal(state.verified,true)
   await run.page.locator('main > div').first().evaluate(n=>n.remove())
   await assert.rejects(step(state.frame,rail.id,'right'),/changed/)
+  await run.page.reload()
+  const reloaded=await engine.call({op:'web',action:'read'})
+  assert.equal(reloaded.scope,initial.scope)
+  assert.ok(reloaded.pageRev>initial.pageRev)
+  await assert.rejects(step(state.frame,0,'down'),/latest/)
 })

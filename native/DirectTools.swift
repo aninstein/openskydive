@@ -75,6 +75,7 @@ struct SimpleArithmetic {
     let pid=app.processIdentifier
     try await Task.sleep(for:.milliseconds(250))
     guard let win=focusedWindow(pid) else {return fallback}
+    reply(["event":"calculation","phase":"ready","bundle":"com.apple.calculator"])
     let codes:[Character:Int]=["0":kVK_ANSI_Keypad0,"1":kVK_ANSI_Keypad1,"2":kVK_ANSI_Keypad2,
         "3":kVK_ANSI_Keypad3,"4":kVK_ANSI_Keypad4,"5":kVK_ANSI_Keypad5,"6":kVK_ANSI_Keypad6,
         "7":kVK_ANSI_Keypad7,"8":kVK_ANSI_Keypad8,"9":kVK_ANSI_Keypad9,".":kVK_ANSI_KeypadDecimal,
@@ -84,14 +85,10 @@ struct SimpleArithmetic {
         try await panel.check()
         guard panel.route?.current() != false,app.isActive, !app.isTerminated, let current=focusedWindow(pid), CFEqual(win,current),
               !secureInput(pid), let code=codes[key] else { return fallback }
-        for down in [true,false] {
-            let event=CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:down)
-            if key != "C" {event?.flags = .maskNumericPad}
-            event?.setIntegerValueField(.eventSourceUserData,value:eventTag)
-            event?.postToPid(pid)
-        }
+        try keyboard(CGKeyCode(code),flags:key == "C" ? [] : .maskNumericPad,pid:pid)
         try await Task.sleep(for:.milliseconds(65))
     }
+    reply(["event":"calculation","phase":"typed","bundle":"com.apple.calculator"])
     try await Task.sleep(for:.milliseconds(250))
     try await panel.check()
     guard app.isActive else {return fallback}
@@ -102,7 +99,7 @@ struct SimpleArithmetic {
         // Calculator labels the display as an edit field. Only its AXValue is numeric.
         if let label=attribute(control.node,kAXValueAttribute) as? String,
            label.replacingOccurrences(of:",",with:"").replacingOccurrences(of:"−",with:"-")==math.answer {
-            return ["status":"calculated","completed":1,"answer":value]
+            return ["status":"calculated","completed":1,"answer":value,"bundle":"com.apple.calculator","displayID":tile.id]
         }
     }
     return fallback

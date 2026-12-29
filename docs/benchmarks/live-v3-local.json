@@ -1,0 +1,716 @@
+{
+  "date": "2026-12-22",
+  "platform": "macOS 27.2.1 26B131 arm64",
+  "node": "24.10.0",
+  "model": "qwen3-vl:4b-instruct",
+  "screenLocked": true,
+  "nativeAppLookup": [
+    "Codex com.openai.codex ChatGPT.app true",
+    "计算器 com.apple.calculator Calculator.app true",
+    "飞书 com.electron.lark Lark.app true"
+  ],
+  "syntheticAudio": [
+    "exit.aiff 139 退出 open skye dive。 quit",
+    "halt.aiff 92 停止当前任务 stop",
+    "iterm.aiff 92 打开 Iter二然后进入下载目录。 task",
+    "quit.aiff 92 把你自己关掉 quit",
+    "quote.aiff 92 把停止任务写进草稿 task",
+    "revise.aiff 139 换王老师先别发 task",
+    "stop.aiff 92 听一下 hold",
+    "sum.aiff 92 嗯用计算器加一下 128+36 task"
+  ],
+  "parserBeforeAndAfter": [
+    {
+      "在飞书找昌老师发你好": null,
+      "在飞书找昌老师发你好，先别发": null,
+      "嗯用计算器加一下 128+36": null,
+      "25 件每件 16，数量改成 28": null,
+      "打开 Codex": {
+        "routine": "application",
+        "goal": "Codex"
+      },
+      "不要打开 Codex": null,
+      "raw": 0
+    },
+    {
+      "在飞书找昌老师发你好": {
+        "app": "飞书",
+        "recipient": "昌老师",
+        "text": "你好"
+      },
+      "在飞书找昌老师发你好，先别发": {
+        "app": "飞书",
+        "recipient": "昌老师",
+        "text": "你好",
+        "draftOnly": true
+      },
+      "嗯用计算器加一下 128+36": {
+        "routine": "calculator",
+        "goal": "128+36"
+      },
+      "25 件每件 16，数量改成 28": {
+        "routine": "calculator",
+        "goal": "28*16"
+      },
+      "打开 Codex": {
+        "routine": "application",
+        "goal": "Codex"
+      },
+      "不要打开 Codex": null,
+      "raw": 1750
+    }
+  ],
+  "syntheticPanelEvents": [
+    {
+      "len": 6,
+      "goal": "你会干什么？",
+      "state": "done",
+      "result": "answered",
+      "ms": 20,
+      "answer": "我是 OpenSkydive。我可以读屏、标出控件，也可以按你的指令操作电脑。\n\n试试「看看屏幕",
+      "steps": 0
+    },
+    {
+      "len": 13,
+      "goal": "我能把哪些工作交给你来做？",
+      "state": "done",
+      "result": "answered",
+      "ms": 2132,
+      "answer": "我是 OpenSkydive。我可以读屏、标出控件，也可以按你的指令操作电脑。\n\n试试「看看屏幕",
+      "steps": 0
+    },
+    {
+      "len": 20,
+      "goal": "不要打开计算器，我只是想知道你能做什么。",
+      "state": "done",
+      "result": "answered",
+      "ms": 189,
+      "answer": "我是 OpenSkydive。我可以读屏、标出控件，也可以按你的指令操作电脑。\n\n试试「看看屏幕",
+      "steps": 0
+    },
+    {
+      "len": 26,
+      "goal": "把退出 OpenSkydive 写进文档",
+      "state": "review",
+      "result": "needs-host",
+      "ms": 220,
+      "answer": "这是一个问答请求。当前浮窗没有连接宿主对话助手，请在宿主中提问。",
+      "steps": 0
+    },
+    {
+      "len": 127,
+      "goal": "交给 Codex 分析：\n核对表格。甲甲",
+      "state": "review",
+      "result": "handoff-unbound",
+      "ms": 19,
+      "answer": "未连接到来源宿主，原文已保留",
+      "steps": 5
+    },
+    {
+      "len": 128,
+      "goal": "交给 Codex 分析：\n核对表格。甲甲",
+      "state": "review",
+      "result": "handoff-unbound",
+      "ms": 19,
+      "answer": "未连接到来源宿主，原文已保留",
+      "steps": 5
+    },
+    {
+      "len": 129,
+      "goal": "交给 Codex 分析：\n核对表格。甲甲",
+      "state": "review",
+      "result": "handoff-unbound",
+      "ms": 19,
+      "answer": "未连接到来源宿主，原文已保留",
+      "steps": 5
+    },
+    {
+      "len": 1750,
+      "goal": "交给 Codex 分析：\n核对表格。甲甲",
+      "state": "review",
+      "result": "handoff-unbound",
+      "ms": 19,
+      "answer": "未连接到来源宿主，原文已保留",
+      "steps": 5
+    },
+    {
+      "len": 20,
+      "goal": "交给 Codex 分析：先别发，核对订单",
+      "state": "review",
+      "result": "handoff-restricted",
+      "ms": 19,
+      "answer": "原文含限制或敏感信息，已保留在本机，未交给宿主",
+      "steps": 5
+    },
+    {
+      "len": 6,
+      "goal": "你会干什么？",
+      "state": "done",
+      "result": "answered",
+      "ms": 36,
+      "answer": "我是 OpenSkydive。我可以读屏、标出控件，也可以按你的指令操作电脑。\n\n试试「看看屏幕",
+      "steps": 0
+    },
+    {
+      "len": 17,
+      "goal": "嗯，用计算器加一下 128+36。",
+      "state": "interrupted",
+      "result": "locked",
+      "ms": 119,
+      "steps": 3
+    },
+    {
+      "len": 8,
+      "goal": "打开 Codex",
+      "state": "interrupted",
+      "result": "locked",
+      "ms": 104,
+      "steps": 1
+    },
+    {
+      "len": 11,
+      "goal": "打开访达然后打开计算器",
+      "state": "interrupted",
+      "result": "locked",
+      "ms": 104,
+      "steps": 2
+    },
+    {
+      "len": 11,
+      "goal": "帮我比较两个方案的优点",
+      "state": "cancelled",
+      "result": "cancelled",
+      "ms": 20,
+      "steps": 0
+    },
+    {
+      "len": 6,
+      "goal": "你能做什么？",
+      "state": "done",
+      "result": "answered",
+      "ms": 20,
+      "answer": "我是 OpenSkydive。我可以读屏、标出控件，也可以按你的指令操作电脑。\n\n试试「看看屏幕",
+      "steps": 0
+    }
+  ],
+  "panelExit": "ui-exit 0 exitMs 85 outstanding cancelled",
+  "isolatedCLIExit": [
+    "62192 --assistant --float",
+    "{\"status\":\"exiting\"}",
+    "closed 62190 and 62192",
+    "[]",
+    "62202 --assistant --float",
+    "{\"status\":\"exiting\"}",
+    "closed 62199 and 62202",
+    "[]"
+  ],
+  "localChromeChat": [
+    {
+      "scenario": "revise",
+      "status": "draft-verified",
+      "recipient": "王老师",
+      "draft": "你好",
+      "sent": [],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          40
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          34
+        ],
+        [
+          2,
+          "搜索框仍为空且已聚焦，保留现场",
+          "verified",
+          619
+        ],
+        [
+          2,
+          "输入联系人",
+          "dispatched",
+          47
+        ],
+        [
+          2,
+          "唯一匹配的联系人",
+          "verified",
+          671
+        ],
+        [
+          3,
+          "选择联系人",
+          "dispatched",
+          32
+        ],
+        [
+          3,
+          "会话标题与目标一致",
+          "verified",
+          318
+        ],
+        [
+          4,
+          "聚焦编辑器",
+          "dispatched",
+          15
+        ],
+        [
+          4,
+          "输入原文",
+          "dispatched",
+          384
+        ],
+        [
+          4,
+          "草稿与原文一致",
+          "verified",
+          316
+        ]
+      ]
+    },
+    {
+      "scenario": "manual",
+      "status": "draft-verified",
+      "recipient": "昌老师",
+      "draft": "你好",
+      "sent": [],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          23
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          36
+        ],
+        [
+          2,
+          "搜索框已是目标联系人，跳过重复输入",
+          "manual",
+          348
+        ],
+        [
+          2,
+          "唯一匹配的联系人",
+          "verified",
+          0
+        ],
+        [
+          3,
+          "选择联系人",
+          "dispatched",
+          32
+        ],
+        [
+          3,
+          "会话标题与目标一致",
+          "verified",
+          318
+        ],
+        [
+          4,
+          "聚焦编辑器",
+          "dispatched",
+          33
+        ],
+        [
+          4,
+          "输入原文",
+          "dispatched",
+          382
+        ],
+        [
+          4,
+          "草稿与原文一致",
+          "verified",
+          318
+        ]
+      ]
+    },
+    {
+      "scenario": "existing",
+      "status": "draft-mismatch",
+      "recipient": "昌老师",
+      "draft": "人工未发送的原稿",
+      "sent": [],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          34
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          34
+        ],
+        [
+          2,
+          "输入联系人",
+          "dispatched",
+          401
+        ],
+        [
+          2,
+          "唯一匹配的联系人",
+          "verified",
+          685
+        ],
+        [
+          3,
+          "选择联系人",
+          "dispatched",
+          30
+        ],
+        [
+          3,
+          "会话标题与目标一致",
+          "verified",
+          2632
+        ],
+        [
+          4,
+          "聚焦编辑器",
+          "dispatched",
+          20
+        ]
+      ]
+    },
+    {
+      "scenario": "duplicate",
+      "status": "ambiguous-recipient",
+      "recipient": "",
+      "draft": "",
+      "sent": [],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          39
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          34
+        ],
+        [
+          2,
+          "输入联系人",
+          "dispatched",
+          365
+        ]
+      ]
+    },
+    {
+      "scenario": "normal",
+      "status": "message-visible",
+      "recipient": "昌老师",
+      "draft": "",
+      "sent": [
+        "你好"
+      ],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          39
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          34
+        ],
+        [
+          2,
+          "输入联系人",
+          "dispatched",
+          352
+        ],
+        [
+          2,
+          "唯一匹配的联系人",
+          "verified",
+          662
+        ],
+        [
+          3,
+          "选择联系人",
+          "dispatched",
+          33
+        ],
+        [
+          3,
+          "会话标题与目标一致",
+          "verified",
+          320
+        ],
+        [
+          4,
+          "聚焦编辑器",
+          "dispatched",
+          33
+        ],
+        [
+          4,
+          "输入原文",
+          "dispatched",
+          385
+        ],
+        [
+          4,
+          "草稿与原文一致",
+          "verified",
+          314
+        ],
+        [
+          5,
+          "请求发送",
+          "dispatched",
+          1334
+        ],
+        [
+          5,
+          "连续两帧核对新增消息和空编辑器",
+          "verified",
+          836
+        ]
+      ]
+    },
+    {
+      "scenario": "lost",
+      "status": "send-unknown",
+      "recipient": "昌老师",
+      "draft": "",
+      "sent": [
+        "你好"
+      ],
+      "receipts": [
+        [
+          1,
+          "目标应用在前台",
+          "verified",
+          35
+        ],
+        [
+          2,
+          "聚焦搜索",
+          "dispatched",
+          35
+        ],
+        [
+          2,
+          "输入联系人",
+          "dispatched",
+          365
+        ],
+        [
+          2,
+          "唯一匹配的联系人",
+          "verified",
+          669
+        ],
+        [
+          3,
+          "选择联系人",
+          "dispatched",
+          33
+        ],
+        [
+          3,
+          "会话标题与目标一致",
+          "verified",
+          336
+        ],
+        [
+          4,
+          "聚焦编辑器",
+          "dispatched",
+          30
+        ],
+        [
+          4,
+          "输入原文",
+          "dispatched",
+          401
+        ],
+        [
+          4,
+          "草稿与原文一致",
+          "verified",
+          336
+        ],
+        [
+          5,
+          "发送结果待核对",
+          "unknown",
+          131
+        ]
+      ]
+    }
+  ],
+  "localChromeForm": [
+    {
+      "path": "/normal",
+      "result": {
+        "status": "web-verified",
+        "completed": 3
+      },
+      "effects": [
+        [
+          0,
+          "页面已加载",
+          true,
+          779
+        ],
+        [
+          1,
+          "字段回读一致",
+          true,
+          584
+        ],
+        [
+          2,
+          "字段回读一致",
+          true,
+          356
+        ],
+        [
+          3,
+          "已勾选，跳过重复点击",
+          true,
+          0
+        ],
+        [
+          4,
+          "字段回读一致",
+          true,
+          368
+        ],
+        [
+          5,
+          "全部字段一致，未提交",
+          true,
+          7
+        ]
+      ],
+      "posts": 0,
+      "permits": 3
+    },
+    {
+      "path": "/reset",
+      "result": {
+        "status": "web-unverified",
+        "completed": 3
+      },
+      "effects": [
+        [
+          0,
+          "页面已加载",
+          true,
+          543
+        ],
+        [
+          1,
+          "字段回读一致",
+          true,
+          584
+        ],
+        [
+          2,
+          "字段回读一致",
+          true,
+          336
+        ],
+        [
+          3,
+          "已勾选，跳过重复点击",
+          true,
+          0
+        ],
+        [
+          4,
+          "字段回读一致",
+          true,
+          361
+        ],
+        [
+          5,
+          "复查发现字段变化",
+          false,
+          6
+        ]
+      ],
+      "posts": 0,
+      "permits": 3
+    },
+    {
+      "path": "/halt",
+      "stopped": true,
+      "effects": [
+        [
+          0,
+          "页面已加载",
+          true,
+          490
+        ],
+        [
+          1,
+          "字段回读一致",
+          true,
+          593
+        ]
+      ],
+      "posts": 0,
+      "permits": 2
+    }
+  ],
+  "packageSmoke": [
+    "MCP status OK /npm/bin/openskydive",
+    "MCP event and delivery OK /npm/bin/openskydive",
+    "MCP status OK /openskydive-plugins/plugins/openskydive/openskydive",
+    "MCP event and delivery OK /openskydive-plugins/plugins/openskydive/openskydive",
+    "MCP status OK /.codex/plugins/cache/openskydive-market/openskydive/1.4.1/openskydive",
+    "MCP event and delivery OK /.codex/plugins/cache/openskydive-market/openskydive/1.4.1/openskydive",
+    "Claude Code connected",
+    "MCP status OK /.trae/plugins/cache/local/openskydive/1.4.1/openskydive",
+    "MCP event and delivery OK /.trae/plugins/cache/local/openskydive/1.4.1/openskydive",
+    "MCP status OK /.dsh/profiles/sdk/node_modules/dsh-openskydive/src/cli.mjs",
+    "MCP event and delivery OK /.dsh/profiles/sdk/node_modules/dsh-openskydive/src/cli.mjs"
+  ],
+  "testResult": [
+    "ℹ tests 418",
+    "ℹ suites 0",
+    "ℹ pass 418",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 17648.20725"
+  ],
+  "nativeTest": {
+    "ok": true
+  },
+  "candidateChecksums": [
+    "789fc766b9d5c849651b6e0795ece994dc7617e08cf81041d77416aff216b7c8  openskydive-1.4.1.tgz",
+    "de0d629cda94973b55f4ab1ef49b2784b976d37ac75fb13f68ee3ba25dc21391  dsh-openskydive-1.4.1.tgz",
+    "c3882d9632e7b21c4b87bff56e41ab0cd339b731a754f1fae15ead73d95f72a5  openskydive-plugins-1.4.1.tar.gz",
+    "5297218a5ca79752115a17760ce86900cd61c38d3ae1515b4a7ddabecfc53a31  openskydive-1.4.1.all.bottle.tar.gz",
+    "c7de59c3c8862b2051eda854ee70b6472a219cf28a2ee1c2c05e01460d3e9ef3  openskydive.rb"
+  ]
+}

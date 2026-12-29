@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve, basename } from 'node:path'
 import pkg from '../package.json' with { type: 'json' }
+import { checkPayload } from './navigation-library.mjs'
 import { pack } from './pack-compat.mjs'
 
 const { name, version, license, description } = pkg
@@ -65,7 +66,7 @@ function buildPlugins() {
   cpSync('skills', join(plugin, 'skills'), { recursive: true })
   // TRAE selects the wrong MCP loader if a second, root plugin.json is present.
   const config = {
-    mcpServers: { openskydive: { type: 'stdio', command: './openskydive', args: ['mcp'], cwd: '.' } },
+    mcpServers: { openskydive: { type: 'stdio', command: './openskydive', args: ['mcp','--require-source-agent'], cwd: '.' } },
   }
   write(join(plugin, '.codex-plugin/plugin.json'), {
     ...metadata,
@@ -77,7 +78,7 @@ function buildPlugins() {
   write(join(plugin, '.claude-plugin/plugin.json'), metadata)
   write(join(plugin, '.mcp.json'), {
     mcpServers: {
-      openskydive: { type: 'stdio', command: '${CLAUDE_PLUGIN_ROOT}/openskydive', args: ['mcp'] },
+      openskydive: { type: 'stdio', command: '${CLAUDE_PLUGIN_ROOT}/openskydive', args: ['mcp','--require-source-agent'] },
     },
   })
   write(join(plugin, '.trae-plugin/plugin.json'), {
@@ -122,7 +123,12 @@ function bundleNode() {
     const expected = pkg.dependencies[dep]
     if (JSON.parse(readFileSync(join(dir, 'package.json'))).version !== expected)
       throw Error('Run npm ci before packaging')
-    cpSync(dir, join(runtime, dir), { recursive: true })
+    // The Chromium runtime does not use Playwright's project scaffolding.
+    const templates = join(dir, 'lib/tools/skills/playwright-component-testing/templates')
+    cpSync(dir, join(runtime, dir), {
+      recursive: true,
+      filter: path => dep !== 'playwright-core' || resolve(path) !== resolve(templates),
+    })
   }
 }
 
@@ -133,6 +139,7 @@ try {
   exec('tar', ['-xzf', cli, '-C', runtime, '--strip-components=1'])
   buildPlugins()
   bundleNode()
+  checkPayload(root)
   const archive = join(out, market + '-' + version + '.tar.gz')
   exec('tar', ['-czf', archive, '-C', tmp, market], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
   const formula = join(out, 'homebrew-tap/Formula/openskydive.rb')

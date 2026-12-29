@@ -32,14 +32,55 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     func changedScene(since revision: UInt32) -> Bool {
         queue.sync { sceneVersion > revision }
     }
+    private struct Waiter {
+        let minimum:Double
+        let continuation:CheckedContinuation<Frame?,Error>
+    }
+    private var waiting:[UUID:Waiter]=[:]
+
+    // Registration, frame arrival, timeout, cancellation and shutdown all
+    // consume the same entry on the capture queue. No missed wakeup or double resume.
+    private func finish() {
+        stopped=true
+        latest=nil
+        gate.reset()
+        listener=nil
+        for waiter in waiting.values {waiter.continuation.resume(throwing:Failure("取景流已停止"))}
+        waiting.removeAll()
+    }
+
+    func waitForFrame(after minimum:Double, timeoutMs:Int=128) async throws -> Frame? {
+        let id=UUID()
+        return try await withTaskCancellationHandler(operation:{
+            try await withCheckedThrowingContinuation { continuation in
+                queue.sync {
+                    if Task.isCancelled {continuation.resume(throwing:CancellationError());return}
+                    if stopped {continuation.resume(throwing:Failure("取景流已停止"));return}
+                    if let frame=latest, frame.captured >= minimum, clock.now()-frame.captured < 0.3 {
+                        continuation.resume(returning:frame)
+                        return
+                    }
+                    waiting[id]=Waiter(minimum:minimum,continuation:continuation)
+                    queue.asyncAfter(deadline:.now() + .milliseconds(timeoutMs)) { [weak self] in
+                        self?.waiting.removeValue(forKey:id)?.continuation.resume(returning:nil)
+                    }
+                }
+            }
+        },onCancel:{
+            self.queue.async { [self] in
+                waiting.removeValue(forKey:id)?.continuation.resume(throwing:CancellationError())
+            }
+        })
+    }
+
     private var stopped = false
     private var stream: SCStream?
     private var source: (SCContentFilter, SCStreamConfiguration)?
 
     init(_ display: Display) { self.display = display }
 
-    @MainActor func start(hz:Int = 8) async throws {
-        let (filter, config) = try await display.captureSource()
+    @MainActor func start(hz:Int = 8,onlyPID:pid_t? = nil) async throws {
+        let (filter, config) = try await display.captureSource(onlyPID:onlyPID)
         config.queueDepth = 3
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(hz))
@@ -68,15 +109,11 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     }
 
     private func clear() {
-        queue.sync {
-            stopped = true
-            latest = nil
-            gate.reset()
-        }
+        queue.sync { finish() }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        queue.async { [self] in stopped = true; latest = nil; gate.reset() }
+        queue.async { [self] in finish() }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -120,22 +157,33 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
                 listener?(sequence)
             }
         }
-        latest = Frame(image: image, sequence: sequence, revision: revision, captured: time)
+        let frame=Frame(image:image,sequence:sequence,revision:revision,captured:time)
+        latest=frame
+        if clock.now()-time < 0.3 {
+            for (id,waiter) in waiting where time >= waiter.minimum {
+                waiting.removeValue(forKey:id)?.continuation.resume(returning:frame)
+            }
+        }
     }
 
     // Quiet desktops may deliver no new frames. A fresh sample through the
     // same filter also fences a delayed callback from before the last input.
     @MainActor func next(after minimum: Double) async throws -> Frame {
         guard let (filter, config) = source else { throw Failure("实时画面不可用") }
-        for _ in 0..<8 {
-            if let frame = queue.sync(execute: { latest }), frame.captured >= minimum,
-               clock.now() - frame.captured < 0.3 { return frame }
-            try await Task.sleep(for: .milliseconds(16))
+        if let frame=try await waitForFrame(after:minimum) {
+            try Task.checkCancellation()
+            return frame
         }
+        try Task.checkCancellation()
         let asked = clock.now()
         let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config)
-        let frame = queue.sync { ingest(sample, asked); return latest }
-        guard let frame, frame.captured >= asked else { throw Failure("未取得最新画面") }
+        try Task.checkCancellation()
+        // A delayed display sample must not acquire the timestamp of this callback.
+        let metadata=(CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary:false) as? [[SCStreamFrameInfo:Any]])?.first
+        let ticks=(metadata?[.displayTime] as? NSNumber)?.uint64Value
+        let captured=ticks.flatMap {clock.at(hostTicks:$0)} ?? asked
+        let frame = queue.sync { ingest(sample, captured); return latest }
+        guard let frame, frame.captured >= minimum, clock.now()-frame.captured < 0.3 else { throw Failure("未取得最新画面") }
         return frame
     }
 
@@ -189,6 +237,7 @@ final class LiveScreen: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     }
 }
 
+#if OPENSKY_TESTS
 // Deterministic pixel input into the same frame path, without a display grant.
 extension LiveScreen {
     @MainActor static func selfTest(_ display: Display) throws {
@@ -230,12 +279,41 @@ extension LiveScreen {
         else { throw Failure("missed skipped screen revision") }
         feed.queue.sync { feed.ingest(black,0.003) }
         guard feed.changedScene(since:3) else { throw Failure("scene replacement") }
+        // Exercise the production registration race without a screen grant.
+        let probe=LiveScreen(display)
+        let done=DispatchSemaphore(value:0)
+        Task.detached {
+            do {
+                probe.queue.sync {probe.ingest(white,0)}
+                let minimum=probe.now()
+                let requested=Task {try await probe.waitForFrame(after:minimum,timeoutMs:1000)}
+                for _ in 0..<100 {
+                    if probe.queue.sync(execute:{!probe.waiting.isEmpty}) {break}
+                    try await Task.sleep(for:.milliseconds(2))
+                }
+                probe.queue.sync {
+                    probe.ingest(patch,probe.now())
+                }
+                guard let fresh=try await requested.value, fresh.sequence==2,
+                      try await probe.waitForFrame(after:probe.now()+1,timeoutMs:4)==nil else {return}
+                let cancelled=Task {try await probe.waitForFrame(after:probe.now()+1,timeoutMs:500)}
+                cancelled.cancel()
+                do {_=try await cancelled.value;return} catch is CancellationError {}
+                let stopped=Task {try await probe.waitForFrame(after:probe.now()+1,timeoutMs:500)}
+                try await Task.sleep(for:.milliseconds(5))
+                probe.clear()
+                do {_=try await stopped.value;return} catch is Failure {}
+                guard probe.queue.sync(execute:{probe.waiting.isEmpty}) else {return}
+                done.signal()
+            } catch {return}
+        }
+        guard done.wait(timeout:.now()+3) == .success else {throw Failure("frame wake, cancellation or stop")}
         feed.stop()
         feed.queue.sync { feed.ingest(white,0.004) }
         guard feed.latest == nil, feed.stale(3,x:w/2,y:h/2) else { throw Failure("live stop") }
     }
 }
-
+#endif
 
 extension LiveScreen.Frame {
     // Only a local preview consumer receives this hint. No action coordinates,

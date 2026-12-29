@@ -1,6 +1,227 @@
 # 实时人机协同场景回放与验收
 
-2026-12-21 · 配套[总设计](live-collaboration.md)和[组合手势规范](keyboard-mouse-gestures.md) · 除现状基线外，均为待执行用例
+2026-12-21 · 配套[总设计](live-collaboration.md)和[组合手势规范](keyboard-mouse-gestures.md) · 未注明结果的场景仍待验收
+
+<a id="cli-mcp-p5"></a>
+
+## P5 回归 · CLI 和 MCP
+
+### 常驻会话与键鼠让权
+
+- 绿色运行和紫色教学均保留降落伞动画、旋转外圈和输入框底色。开启屏幕边缘跑马灯时，三屏实测等待、教学、打字均有 3 个边缘窗口。隔离会话点停止后降至 0。图标和外圈以不同时间的窗口截图对照。
+- 浮窗回归通过键盘输入「打开计算器」作为教学说明，确认教学数增加 1，任务队列无新增执行。切回绿色后原位输入、展开、缩小、回车收取回复，窗口保持 444 × 54 点。原生自检另验证草稿隔离。
+- 下方 P4 的 `TEACH_BUTTONS=1` 用例通过实际教学窗口输入「只选择样本」，验证收到一条说明后继续示范。CLI、MCP 都通过组合键教学、独立试用、目标移位后复用与遗忘。
+
+- 原生自检覆盖成功、失败、切换任务、关麦、教学返回、手动停止和迟到快照。Node 测试覆盖主动暂停、未派发重规划、部分派发拒绝重放与队列取消。
+- `HANDOFF_TEST=1 SESSION_TEST=cli bash scripts/display-test/run.sh` 和 `SESSION_TEST=mcp` 对照运行。三屏测试窗口依次注入外部鼠标移动和方向键按下、松开事件。CLI 和 MCP 都在两次让权后拿到新画面和新票据，各完成一次实际点击。宿主仍负责发起后续观察与动作。首次联调分别遇到焦点不在目标屏和输入已让权，现场未发出目标点击，浮窗保持绿色。重新运行后通过。
+- `FLOAT_MODEL_TEST=1 FLOAT_CONTROL_TEST=1 bash scripts/display-test/float-question.sh` 用隔离的 CLI 浮窗和本机模型跑问答、打开计算器、教学返回、输入和停止。脚本不开麦。
+- 单独验证了合成音频联动。临时测试构建用文件替换音频输入，保留本机识别、浮窗、模型和应用执行。一次开启后完成「你会干什么」「打开计算器」，关麦后打字并收到回答，最后手动停止。早期真人轮次第一句超时。后续真人连续开麦结果见下表。
+
+[分工与接口](live-refactor.md#p5) · [浮窗](../tests/float-submission.test.mjs) · [持续感知](../tests/live-runtime.test.mjs)
+
+| 路径 | 已核对结果 |
+| --- | --- |
+| 真实输入框 | macOS 隔离用户目录启动仓库 CLI 助手。辅助功能依次填写并点击发送。「你会干什么。」显示能力卡片，「什么是二分查找？」显示未连接宿主，两次均无读屏和键鼠步骤。「打开计算器」核对前台应用与一次打开回执。无模型时另测两次能力说明。锁屏时无法操作，解锁后完整重跑 |
+| 对话与语音 | Qwen3-VL 4B 对 16 条固定样本的分类与预期一致。首轮混淆了询问方法和浏览器检索，修订提示后重跑。默认模式下「请把日历调到前台」和「在输入框输入“你会干什么”」需要额外授权。单独注入听写终稿，真实本地推理并在原生浮窗核对回答。首轮未测麦克风或第三方宿主 |
+| 模型 | CLI 与 MCP stdio 的 probe 均实测通过分类、单图、双图顺序。Swooplet 本机缺权重。持续帧、系统音频事件、取消、重连、跨页丢弃、拒绝动作、图像降级使用测试适配器。没有真实持续音视频模型或外部知识服务的联调结论 |
+| 原有能力 | 三屏隔离窗口，CLI 首次因焦点不在目标屏被拦截，复测通过。CLI 和 MCP 均通过示范、试做、移动目标后复用和遗忘。执行中外部移动触发让权，单次确认 32 毫秒。另测组合键、改键、Shift 点击和拖动。主测试 363 项，LiveClick 12 项，Python 运行时 5 项，原生双架构检查与隐藏面板测试通过 |
+
+```sh
+node scripts/test-floating-intent.mjs
+openskydive models probe qwen3-vl:4b-instruct
+# 使用已装本机模型，并实际激活计算器。去掉 FLOAT_CONTROL_TEST 只验证两张卡片。
+FLOAT_MODEL_TEST=1 FLOAT_CONTROL_TEST=1 bash scripts/display-test/float-question.sh
+```
+
+### P5 真机补验
+
+测试宿主负责引导、发送语音事件和核对预期。应用联动从原始终稿出发，只允许本轮列出的操作。未匹配、前台错误和人工接管均不计通过。真实应用会切换前台，iTerm2 会留下新会话。请先暂停其他工作。默认用文件输入，不开麦。真人模式需要明确选择并按倒计时朗读，不保存录音。
+
+| 验收 | 结果和边界 |
+| --- | --- |
+| 历史真人麦克风打断 | CLI 与 MCP 在等待动作中收到「取消当前任务」。从语音起点到核对回执分别为 85、29 毫秒，其中原生 RPC 为 3、6 毫秒。终稿在 3167、3486 毫秒后到达。均拒绝旧票据。两次样本不能推算延迟分位数 |
+| 真人控制应用 | 首轮 6/7。核验 Chrome、画板显示与关闭、飞书、访达 → 计算器、飞书 → Chrome。画板关闭重念一次。真人 iTerm2 直通未通过。补测发现应用名和进入动作同时误听。修复后将经同意查看的同一句真人转写原样传给 CLI，核验新会话前台与下载目录，并独立读取进程 cwd 确认。未重新开麦，未计入首轮成绩。首轮真人三步不完整，后续专项结果另列 |
+| 真人连续开麦 · CLI 浮窗 | HUAWEI FreeClip 2，一次开麦、四项任务共六次尝试。计算器一次通过，访达第二次通过。「打开计算器，不对，打开谷歌浏览器」只执行一次，Chrome 到前台。iTerm2 两次未核准，均零动作。关麦后同一会话打字询问能力并收到回答，最后点停止。四项过三项。测试宿主限制了每张卡可执行的目标，不能推断自由口令准确率 |
+| 真人目录专项 · CLI | 单独重新开麦，用原始终稿和本机模型核准 iTerm2。应用名前后有中英文混读，实际只创建一次会话，回执为 `opened`、`completed=1`、`new-shell-downloads`。不计入上一轮连续开麦 |
+| 真人三步 · MCP | 独立一轮「点击保存，然后点击设置，最后打开下载页」。20 次中间转写，起音事件到确认 7 ms，终稿 9247 ms。测试宿主按原话规划，逐步重新观察并核验两个原生点击和 ⌘⇧J，各触发一次。这里没有在途动作，7 ms 不能当作打断耗时 |
+| 真人键鼠后打断 · MCP | 先创建同一测试任务，再请人操作鼠标和 Shift。本机实测发生过物理让权，重新观察后同一节点仍在执行、计划版本未变、零提前派发。随后开麦，等待动作被语音起点撤销，44 ms 收到回执。6 次中间转写后，终稿未识别为停止命令。没有提交取消。更早一次也未核准停止终稿。不可把起音停手算作取消成功 |
+| 真人短口令 · 待补 | 测试程序原先仅使用单次听写规则，现已和浮窗共用 `VoiceIntent.live`，识别上下文加入两条停止短语。真人「停止」专项启动时未拿到焦点，未开麦。修复测试窗就绪判断后只有合成回归。未查看失败轮次原文，不能判断具体误听内容 |
+| 合成语音与键鼠 · CLI 和 MCP | 单独的 CLI 回归曾遇到焦点切屏。测试宿主改为等待原窗口恢复，重新观察并核对窗口。加入鼠标与方向键事件后复测，两端均先保留原任务，再在等待中听到合成取消命令，核对撤权回执、旧票拒绝和三步各一次。此轮回执分别 95 ms、47 ms。对齐短口令判断后再跑，两端分别 79 ms、8 ms。独立 MCP 回归故意让第二个测试窗口先获得 6 秒焦点，恢复后完整通过 |
+| 听写期间让权 · CLI 与 MCP | `HANDOFF_TEST=1` 在模拟语音起点和终稿之间插入系统鼠标移动和方向键，核对语音轮次、收音开关和会话。终稿后等待空闲，执行中再分别插入两次让权。两端均重新取票、只点击一次保存并从只读检查点核对。输入来自测试窗注入，未测真人持续打字和鼠标长拖动 |
+| 合成口令控制应用 | 本机普通话听写、Qwen3-VL 4B 与实际进程联动。飞书到前台，改口后只激活 Chrome，误听的 iTerm2 最终由新 shell 工作目录核验。合成口令 3/3。用户在测试期间接管时有中止记录 |
+| 连续操作和改派 | 合成音频经过本机识别，CLI 和 MCP 真实执行两个点击及 ⌘⇧J。三个独立状态均核对通过。首次第三步失败，修复改派后重读菜单。最终两端打断到核对回执分别 63、34 毫秒。焦点错屏和过期轮次均曾被拒绝 |
+| 连续画面与系统声音 | 三屏测试窗与真实系统音频，观察端是慢速测试适配器。收到 20 帧，消费 16 帧，并发重叠 0 次。7 个 440 Hz 事件与帧相差 0–250 毫秒，打断后关闭适配器并清空历史。未向模型发送原始声音 |
+| 本次回归 | 主测试 374 项、LiveClick 12 项、Python 5 项。默认 Python 缺少 Ansible，改用带依赖的项目运行时复测。原生助手双架构构建、签名检查和原生自检通过 |
+| 早期回归 | 主测试 368 项、LiveClick 12 项、Python 5 项。真实本机模型 16 条文字和 10 条转写样本。双架构构建、签名检查、原生自检和隐藏浮窗测试通过。没有在 Intel 机器运行 |
+
+```sh
+d=$(mktemp -d)
+bash scripts/display-test/build-command-speech.sh "$d/commands"
+bash scripts/display-test/build-command-speech.sh "$d/apps" AppSpeech
+for mode in cli mcp; do
+  COMMAND_SPEECH_BINARY="$d/commands" SESSION_TEST="$mode" NAVIGATION_TEST=1 bash scripts/display-test/run.sh
+done
+# 合成口令前插入外部键鼠事件。多屏下可加 DELAY_FOCUS_TEST=1 测焦点迟到
+HANDOFF_TEST=1 COMMAND_SPEECH_BINARY="$d/commands" SESSION_TEST=mcp NAVIGATION_TEST=1 bash scripts/display-test/run.sh
+# 以下两项真人模式均需点准备好了，浮窗测试会切换应用和新开终端
+COMMAND_HUMAN=1 bash scripts/display-test/continuous-float.sh
+# 可加 COMMAND_STOP_ONLY=1 或 COMMAND_CHAIN_ONLY=1 单测打断或三步
+COMMAND_HUMAN=1 COMMAND_SPEECH_BINARY="$d/commands" SESSION_TEST=mcp NAVIGATION_TEST=1 bash scripts/display-test/run.sh
+# 真实应用联动，改口和目录专项
+APP_SPEECH_BINARY="$d/apps" APP_SPEECH_FOCUS=repair node scripts/display-test/voice-apps.mjs
+# 仅在用户准备好时运行。去掉 APP_SPEECH_FOCUS 可测全部七句
+COMMAND_HUMAN=1 APP_SPEECH_BINARY="$d/apps" APP_SPEECH_FOCUS=terminal node scripts/display-test/voice-apps.mjs
+# 只有 MEDIA_AUDIO=1 会播放测试音并采集系统输出事件
+MEDIA_TEST=1 MEDIA_AUDIO=1 bash scripts/display-test/run.sh
+```
+
+<a id="cli-mcp-p4"></a>
+
+## P4 回归 · CLI 和 MCP
+
+[施工与接入](live-refactor.md#p4-手把手教-ai-与本机复用) · [三屏真机脚本](../scripts/display-test/session.mjs) · [策略与故障用例](../tests/teaching.test.mjs)
+
+| 路径 | 已核对结果 |
+| --- | --- |
+| P3 补验 | 先完成下方麦克风回环，再做 P4。最终包重测出现一次未命中单个指定词，测试宿主改为匹配同一合成语句中的五个固定词之一。CLI、MCP 停播通知分别为 68、59 毫秒，旧音频均被拒绝。不能由此推算真人识别率 |
+| 浮窗和键鼠 | macOS 三屏，系统辅助功能实际按下仓库助手的「手把手教 AI」和「教完了」。兼容机器上不提供教学图标的旧常驻浮窗。CLI socket、MCP stdio 各跑三次独立会话，第一次示范 Shift 点击与 ⌘⇧J，第二次提供独立动作，第三次从已验证策略取单步。每次移动按钮后重新定位。目标窗口每轮各收到一次组合点击和一次快捷键，第一步后计数不变，第二步后才加一。最后忘记并回读空列表 |
+| 异常与原能力 | MCP 真机变更释放时的修饰键，暂停期间再操作，均未留下步骤。开启快捷键监听时拒绝封口，打断后监听关闭。8 条自动暂停后丢弃，无策略库。复测 Shift 拖动中断、外来移动禁止远程交回、SIGTERM 释放、菜单改键、两段按键、实时 OCR 和同窗换页 |
+| 回归 | Node 最终两轮各 344/344，无跳过，逐名比对旧 317 项无遗漏。新增 27 项含旧助手拒绝、迟到回执、取消、版本回退、过期、目标重名、环境漂移、隐私开关和级联删除。LiveClick 计量 12/12，Python 5/5，云端使用替身。通用包双架构、签名、原生自测通过 |
+
+**P4 补验**
+
+| 项目 | 实测 |
+| --- | --- |
+| 空闲浮窗（P4 历史行为，P5 已改为宿主问答） | 原先能力咨询进入 guide，曾误标和规划失败。隔离启动真实 CLI 浮窗，通过辅助功能提交「你会干什么。」和「什么是二分查找？」，分别显示内置说明和 Qwen3-VL 4B 文字回答。无观察或键鼠步骤。另用空目录连续提交两次能力问题，没装模型也可显示回答 |
+| IDEA 2026.2.3 | 三个临时安全预览项目各含 long、String 两个同名重载。CLI 用独立系统输入示范 Cmd 点击 locateAlpha(String)，MCP 在 Bravo 独立提供动作，CLI 在 Cedar 省略 actions。调用点从 [913,249] 移到 [913,292]。三次光标偏移分别为 101、101、160，独立核对均为 String 声明。命中计数从 0 到 2，forget 后列表为空。首次 Cedar 识别将大写 C 当成小写，修正后仍要求源码大小写精确且无歧义 |
+| 连续讲解 | 外置耳机和外置麦克风未通过整条声学回环。CLI 与 MCP 分别验证真实开麦、关麦、重新开启、静音后无迟到记录。另将两句合成普通话直接送入 LocalDictation，经宿主 note 写入临时复述并丢弃。分段测试不能证明真人连续口述识别 |
+| 原能力 | 两个入口都重测了三屏教学、改位置复用、忘记。MCP 另测修饰键变化、暂停、纠正与打断。复测改键、组合拖动和物理接管。Node 354/354，逐名核对保留旧 344 项。LiveClick 12/12，Python 5/5 |
+
+**验证边界**　输入由测试程序生成。未做真人连续口述、Intel 真机或第三方宿主实测。教学使用可访问性控件前后帧，纯像素区域、拖动、普通打字和任意自然语言规则不能转成自动执行模板。未测出实际业务耗时收益，保持显式开启。
+
+**测试隔离**　首轮 Node 用例替换整个 process.env 导致 homedir 未切换，14 条合成记录落入登录用户的导航库。按测试来源和时间精确清除并移除空的新表，前后核对 routes 数量相同。现按键修改环境变量，每例开始前断言临时主目录生效。
+
+在已解锁的测试机上复跑，确保显示器 1 可用，运行期间让测试窗口保持前台。
+
+```sh
+bash scripts/display-test/float-question.sh
+# 以下语音测试需已授权的麦克风和本机普通话听写。使用合成音频文件，开麦只测启停。
+d=$(mktemp -d)
+xcrun swiftc native/LocalDictation.swift scripts/display-test/SpeechFixture.swift -o "$d/speech"
+TEACH_SPEECH_BINARY="$d/speech" SESSION_TEST=cli bash scripts/display-test/run.sh
+TEACH_SPEECH_BINARY="$d/speech" SESSION_TEST=mcp bash scripts/display-test/run.sh
+# 仅在可外放环境用 TEACH_VOICE=1 代替 TEACH_SPEECH_BINARY 做声学回环
+TEACH_TEST=1 TEACH_KEYS=1 TEACH_BUTTONS=1 SESSION_TEST=cli bash scripts/display-test/run.sh
+TEACH_TEST=1 TEACH_KEYS=1 TEACH_BUTTONS=1 SESSION_TEST=mcp bash scripts/display-test/run.sh
+TEACH_TEST=1 TEACH_BOUNDARY=1 SESSION_TEST=mcp bash scripts/display-test/run.sh
+```
+
+<a id="cli-mcp-p3"></a>
+
+## P3 回归 · CLI 和 MCP
+
+基线为 P2，真机补验修复在 `6ad5bd6` 和 `3e918d7`。本次重新构建了仓库内 CLI/MCP 助手，未替换已安装的独立应用。
+
+| 测试 | 结果与边界 |
+| --- | --- |
+| Node | 三轮 `node --test tests/*.test.mjs` 各 317/317，0 跳过。逐项比对原有 301 个测试名称，无缺失。此前一轮文件原子替换通知测试 5 秒超时，定向重跑 10/10，通过后再跑上述三轮。未定位单次波动原因，没有调整超时 |
+| [会话与故障](../tests/live-session.test.mjs) | 新增 16 项。覆盖插队、依赖、取消、重放、过期、回声、停麦、物理接管、迟到回执、未知释放、旧助手、错配确认及超时。独立进程分别在派发前、登记意向后、结算后 SIGKILL，再经 CLI 重复读取，依次为挂起、待核对、已验证。故障用例的输入和声音来自测试替身 |
+| [真实传输](../scripts/display-test/session.mjs) | 三屏隔离窗口，打包助手通过 CLI 守护进程与 MCP stdio 各连续三轮，仓库内重建后两入口再各一轮。每轮注入语音起点、重复终稿、明确交回、读取新帧，窗口只收到一次真实点击，随后恢复只读记录 |
+| [手势与打断](../scripts/display-test/keyboard.mjs) | 源码调试助手和打包助手均在 Shift 拖动中收到宿主中断，提前释放，拒绝旧帧。测试期间控制消息往返实测 7～39 毫秒，样本少，不作为性能承诺。暂停后注入外来鼠标移动，宿主交回被拒，测试窗口模拟本机继续。另以进程参数关闭键帽复测。拖动只走原生测试驱动，公开 act 仍受限 |
+| P1、P2 与构建 | 重跑浮窗、同窗换页、菜单与改键、物理事件打断、SIGTERM 释放、Chrome 和 Finder。arm64 / x86_64 通用包、签名、原生自测通过，x86_64 未上机。LiveClick 计量 12 项、项目 Python 5 项通过，云端为模拟 |
+
+**P3 真机补验**　[测试宿主](../scripts/display-test/VoiceHost.swift) 用内置扬声器播放合成中文，麦克风经 AVAudioEngine 输入项目 LocalDictation，实机识别到指定词时打断仍在进行的 say。CLI 和 MCP 各通过一轮，回声没有新任务，静音再开后令牌更换。收到 onset 到宿主通知停播分别为 56 和 77 毫秒，未计识别时间。后续改派仍用脚本终稿。仅检验声学回环和测试宿主，未验证真人插话的识别率或第三方宿主。复测需已授权的麦克风和本机中文听写，执行以下命令会短暂发声，不保留录音和转写。
+
+```sh
+d=$(mktemp -d)
+xcrun swiftc native/LocalDictation.swift scripts/display-test/VoiceHost.swift -o "$d/voice"
+VOICE_TEST_BINARY="$d/voice" SESSION_TEST=cli bash scripts/display-test/run.sh
+VOICE_TEST_BINARY="$d/voice" SESSION_TEST=mcp bash scripts/display-test/run.sh
+```
+
+**未覆盖**　独立 Desktop、系统全局减少动态效果、IDEA 真实改键与索引中等未纳入通过数。应用侧独立核对与自动验证差异见下方 P2 记录。
+
+```sh
+bash scripts/build.sh
+node scripts/check-native.mjs
+node --test tests/*.test.mjs
+SESSION_TEST=cli bash scripts/display-test/run.sh
+SESSION_TEST=mcp bash scripts/display-test/run.sh
+export KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive"
+INTERRUPT_TEST=1 bash scripts/display-test/run.sh
+KEY_FEEDBACK_OFF=1 INTERRUPT_TEST=physical bash scripts/display-test/run.sh
+```
+
+<a id="cli-mcp-p2"></a>
+
+## P2 回归 · CLI 和 MCP
+
+基线为 `c957e3e`。构建和数据目录隔离，未更新已安装助手。公开 CLI 和 MCP 请求参数保持不变。
+
+| 范围 | 结果与限制 |
+| --- | --- |
+| Node | `node --test tests/*.test.mjs` 通过 301 项，0 跳过。原有 286 个用例均在，历史复用正例补充页面和视图版本，另测身份缺失拒绝复用 |
+| [页面与声音](../tests/page-state.test.mjs) | 同窗换页、迟到摘要、采集时间过期、同名对象及顺序、遮挡、分片 PCM、时钟断流和跨轮次拒绝。音频为合成数据，没有采集真实系统声音 |
+| [应用验证](../tests/verification.test.mjs) | 模拟 AX 观察验证重载签名、声明、旧结果、索引中、范围和数量、后台标签、离散多选、原件和副本。没有宣称 IDEA、Finder 或 Chrome 原生标签的真机操作通过 |
+| [Chrome](../tests/web-map.test.mjs) | 真实无头 Chrome 和本机测试页。横向、纵向滚动后视图更新，同网址重载换页，旧帧无法操作。桌面授权桥使用测试替身 |
+| [传输](../tests/live-protocol.test.mjs) | CLI 守护进程和 MCP stdio 实际运行，模拟原生回包核对版本协商、接管和重新观察。调试与打包助手的 `--cli`、`--mcp` 均在锁屏时拒绝开始且不返回画面 |
+| 原生 | arm64 和 x86_64 通用包、签名检查和本机 `--self-test`。合成像素验证新帧唤醒、超时、取消、停流、局部 OCR 坐标还原、删除旧行、跨行回退和换屏清理。x86_64 只校验构建和架构 |
+| 其他 | LiveClick 计量 12 项、项目自带 Python 运行 `tests/runtime_test.py` 5 项通过。云端为模拟 |
+
+**解锁后补验（macOS、三屏）**　上表是首轮记录。隔离打包助手的浮窗授权等待、同窗文档切换、实时 OCR、旧历史清除、Shift 拖动接管、改键、组合键、搜索框输入和 SIGTERM 释放通过。系统输出实际播放 440 Hz 样本，旧 PCM 与时间戳通道均识别成功。未保存系统录音，未测真人麦克风。
+
+| 应用 | 真实输入及独立证据 | 助手自动验收的边界 |
+| --- | --- | --- |
+| Chrome | 临时配置启用浏览器沙箱。⌘ 点击本机链接后，同窗增加一个标签，网址正确且原窗口标题未变。历史、下载、设置、前后切换标签通过 | 标签缺 URL 或焦点观察失败时返回未核实。不能用标题代替 URL |
+| Finder | 图标视图补识别 AXImage 和文件引用。⌘ 点选首尾两个样本，选中集合验证通过。⌥ 拖动后磁盘核对两份副本、三份原件及未选项 | 子目录内容不可见时复制仍未核实。仅原生测试驱动使用拖动，公开 act 仍禁拖动 |
+| IDEA | 隔离 Java 项目安全预览。修正全屏标题栏误选。⌘ 点击 long 声明后 AX 表给出 SkyCaller.java 第 1 行和 SkyUsageCase.java 第 5 行，String 单一引用跳至第 6 行，未使用方法显示 no usages。样本代码未改 | 弹出结果独立成窗或签名只有 OCR 时保持未核实。第一次按 OCR 估计的调用点落在方法名前，未跳转。未开放自动引用判定或学习 |
+
+IDEA 临时文件滚动后首行从 1 变为 32，2 倍采集与真实分栏均拒绝旧帧，已还原分栏。应用侧独立证据不等于端到端自动验证。G05 的真实 IDE 改键、索引中、编辑器字体缩放，G08 的系统辅助设置组合和三轮发布矩阵未全部覆盖。独立 Desktop 不在本阶段范围。以下命令使用本次源码新构建的助手，前台测试串行运行。
+
+```sh
+node scripts/test-float.mjs
+node scripts/display-test/chrome.mjs
+node scripts/display-test/finder.mjs
+PAGE_TEST=1 KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive" bash scripts/display-test/run.sh
+TAKEOVER_TEST=1 KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive" bash scripts/display-test/run.sh
+```
+
+<a id="cli-mcp-p1"></a>
+
+## P1 回归 · CLI 和 MCP
+
+基线为 `92f59de`，在临时目录编译 Core 助手，不替换已安装版本。没有改动独立 Desktop。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| Node 24.10.0 | `node --test tests/*.test.mjs` 通过 286 项，0 跳过。逐项核对原 277 个测试名称均保留。新增[输入与中断测试](../tests/input-ownership.test.mjs)和[入口校验](../tests/live-protocol.test.mjs) |
+| CLI 守护进程和 MCP stdio | 真实进程与模拟原生回包。接管后迟到的成功回包不能给旧画面续权，恢复后重新观察才能派发。保留旧助手兼容测试 |
+| 三屏原生测试窗口 | 调试版、arm64 优化版均通过。窗口在 Shift 拖动中注入未标记鼠标移动，确认拖动提前结束、鼠标先松开、回执为 `partial/posted`、旧帧被拒、恢复后版本从 1 变为 3。随后验证菜单快捷键、策略复用、改键、Shift 点击、两段组合键、正常拖动、搜索输入。再次拖动时发 SIGTERM，窗口收到松开事件且未到终点 |
+| 构建和离屏测试 | arm64 与 x86_64 通用包构建、签名校验、本机 `--self-test` 和 `test-float.mjs` 通过。自有标记、轻微漂移、重复 Esc、监听失效、持有时接管和八个截断位置的逆序释放。验证教学图标位置、按钮回调、停止按钮和旧布局 |
+| 附加回归 | LiveClick 计量 12 项通过，项目自带 Python 运行 `tests/runtime_test.py` 5 项通过，云端使用模拟环境 |
+
+复测时前台仅运行[测试窗口](../scripts/display-test/keyboard.mjs)。完成构建后，在有辅助功能与输入监控权限、桌面空闲时执行。
+
+```sh
+TAKEOVER_TEST=1 KEY_TEST_BINARY="$PWD/bin/compat/OpenSkydive.app/Contents/MacOS/OpenSkydive" bash scripts/display-test/run.sh
+```
+
+真实窗口验证使用程序生成的外部移动，未覆盖真人同键争用、切屏拔线、语音插话或完整的真人教学。`release=posted` 只说明发出了释放事件。`SIGKILL` 无法执行清理，不能将状态未知的动作自动重试。`interruptWhileBusy` 保持关闭，未声明完整 G01–G03 场景通过。
+
+<a id="cli-mcp-p0"></a>
+
+## P0 首轮回归 · CLI 和 MCP
+
+以 Core 1.4.1 `294be85` 为基线，Node 24.10.0。隔离目录构建，未替换已安装的助手。
+
+| 范围 | 结果与边界 |
+| --- | --- |
+| `node --test tests/*.test.mjs` | 原有 266 项基线通过，改后 277 项通过，0 跳过。包含原有系统音频、手势、导航学习、浏览器、画板与任务恢复测试 |
+| [新增协议测试](../tests/live-protocol.test.mjs) | 11 项已计入总数。真实 CLI 跨进程和 MCP stdio 配合模拟原生助手，覆盖能力收窄、旧助手、迟到及重复回包、敏感内容过滤和重启不重放 |
+| 原生助手 | arm64 与 x86_64 构建、`check-native.mjs`、本机 `--self-test` 和 `test-float.mjs` 通过。`--cli`、`--mcp` 各两次未开会话拒绝测试，回包编号均正确。未实测物理按键、真实点击或接管 |
+| 其他回归 | LiveClick 计量 12 项通过。项目自带 Python 执行 `tests/runtime_test.py` 5 项通过，云端使用模拟环境 |
+
+`command` 日志只增加编号、阶段、状态和相对毫秒值，沿用 `OPENSKYDIVE_NO_LOG`。本机规划可关联观察、规划、派发、核对，外部宿主规划只记录派发和回包。`lastUpMs` 表示发出释放事件的时间，`returned` 表示收到回复。实际释放与业务成功仍需独立验证。回退时可使用旧助手，缺失的原生时间不补零。
 
 ## 1. 现状基线和复测入口
 

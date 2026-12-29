@@ -18,48 +18,7 @@ enum Provider: String, Codable, CaseIterable {
 }
 
 // The queue only receives this reference. Keys and URLs stay in the native client.
-enum ModelRole: String, Codable, CaseIterable {
-    case chat = "对话", vision = "桌面视觉"
-}
-
-// Only nonsecret references are persisted in preferences.
-struct ModelAssignments: Codable {
-    private var profiles: [OnlineReference] = []
-    private var active: [String:String] = [:]
-    private static let key = "model.assignments.v2"
-
-    static func load(_ defaults: UserDefaults = .standard) -> Self {
-        var value = defaults.data(forKey:key).flatMap { try? JSONDecoder().decode(Self.self,from:$0) } ?? Self()
-        if defaults === UserDefaults.standard, let stored = try? OnlineProfile.store.read() {
-            value.profiles = stored.map { $0.reference }
-        }
-        return value
-    }
-    func save(_ defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(self),forKey:Self.key)
-    }
-    func options(_ role: ModelRole) -> [OnlineReference] {
-        profiles.filter { ($0.vision == true) == (role == .vision) }
-    }
-    func selected(_ role: ModelRole) -> OnlineReference? {
-        options(role).first { $0.fingerprint == active[role.rawValue] }
-    }
-    mutating func select(_ role: ModelRole, _ ref: OnlineReference?) {
-        if let ref {
-            guard (ref.vision == true) == (role == .vision) else { return }
-            profiles.removeAll { $0.slot == ref.slot }
-            profiles.append(ref)
-        }
-        active[role.rawValue] = ref?.fingerprint
-    }
-    mutating func remove(_ role: ModelRole, _ ref: OnlineReference) {
-        profiles.removeAll { $0 == ref }
-        if active[role.rawValue] == ref.fingerprint { active.removeValue(forKey:role.rawValue) }
-    }
-}
-
 struct OnlineReference: Codable, Equatable, Identifiable {
-    var role:ModelRole { vision == true ? .vision : .chat }
     var id:String { slot }
     let provider: Provider
     let model, fingerprint: String
@@ -120,7 +79,7 @@ struct OnlineProfile: Codable {
         if let profile = try read(provider,vision:vision,matching:ref) { try store.remove(profile.reference) }
     }
 
-    func request(system:String, prompt:String, jpeg:String?) throws -> URLRequest {
+    func request(system:String, prompt:String, jpeg:String?, think:Bool? = nil) throws -> URLRequest {
         var req = URLRequest(url:try endpoint(),timeoutInterval:90)
         req.httpMethod = "POST"
         req.setValue("Bearer " + key, forHTTPHeaderField:"Authorization")
@@ -131,7 +90,11 @@ struct OnlineProfile: Codable {
                        ["type":"image_url","image_url":["url":"data:image/jpeg;base64," + jpeg]]] as [JSON]
         }
         let messages: [JSON] = [["role":"system","content":system],["role":"user","content":content]]
-        req.httpBody = try JSONSerialization.data(withJSONObject:["model":model,"messages":messages,"stream":false])
+        var body: JSON = ["model":model,"messages":messages,"stream":false]
+        if provider == .deepseek, vision != true, think == false {
+            body["thinking"] = ["type":"disabled"]
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject:body)
         return req
     }
 
@@ -144,14 +107,14 @@ struct OnlineProfile: Codable {
         return text
     }
 
-    func complete(system:String, prompt:String, jpeg:String? = nil) async throws -> String {
+    func complete(system:String, prompt:String, jpeg:String? = nil, think:Bool? = nil) async throws -> String {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
         let session = URLSession(configuration:config,delegate:NoRedirects(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
-        let req = try request(system:system,prompt:prompt,jpeg:jpeg)
+        let req = try request(system:system,prompt:prompt,jpeg:jpeg,think:think)
         do {
             let (bytes,response) = try await session.bytes(for:req)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0

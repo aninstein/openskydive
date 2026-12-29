@@ -9,6 +9,11 @@ const promptCount = 15
 const lifetimes = [6, 5, 4, 3, 2]
 const holdGoals = [1000, 1500, 2000, 2500]
 const trackScores = { straight: 50, bend: 60, s: 70 }
+const lookupRules = {
+  scroll: { pages: 1, pageSize: 20, seconds: 8, maxPoints: 100 },
+  paged: { pages: 5, pageSize: 10, seconds: 14, maxPoints: 150 },
+}
+const isLookup = (q) => Object.hasOwn(lookupRules, q.kind)
 
 function shuffle(list, random = Math.random) {
   const result = list.slice()
@@ -20,7 +25,7 @@ function shuffle(list, random = Math.random) {
 }
 
 function questionKinds(random = Math.random) {
-  const kinds = ['drag', 'drag', 'drag', 'hold', 'hold']
+  const kinds = ['drag', 'drag', 'drag', 'hold', 'hold', 'scroll', 'paged']
   while (kinds.length < promptCount) {
     const draw = random()
     kinds.push(draw < 0.7 ? 'click' : draw < 0.85 ? 'drag' : 'hold')
@@ -36,7 +41,8 @@ function schedule(questions) {
   let elapsed = 0
   for (const q of questions) {
     q.start = elapsed
-    elapsed += !q.kind ? 6000 : q.kind === 'hold' ? 4000 : 3000
+    const seconds = lookupRules[q.kind]?.seconds ?? (!q.kind ? 6 : q.kind === 'hold' ? 4 : 3)
+    elapsed += seconds * 1000
     q.end = elapsed
   }
   return elapsed
@@ -59,6 +65,27 @@ function newQuestion(target, textOnly = false) {
     extra: 0,
     targets: [],
   }
+}
+
+function newLookup(kind, random = Math.random) {
+  const { pages, pageSize, maxPoints } = lookupRules[kind]
+  // Skip the first page for paged searches and the first five rows on every page.
+  const page = pages === 1 ? 0 : 1 + Math.floor(random() * (pages - 1))
+  const position = page * pageSize + 5 + Math.floor(random() * (pageSize - 5))
+  const entries = shuffle(Array.from({ length: 900 }, (_, i) => i + 100), random)
+    .slice(0, pages * pageSize)
+  return {
+    ...newQuestion(null), kind, maxPoints, entries, position,
+    goal: entries[position], actual: null, outcome: 'missed',
+  }
+}
+
+function gradeLookup(q, index, elapsed) {
+  if (q.outcome !== 'missed' || elapsed >= lookupRules[q.kind].seconds * 1000) return 0
+  q.actual = q.entries[index]
+  q.outcome = index === q.position ? 'hit' : 'miss'
+  q.points = q.outcome === 'hit' ? q.maxPoints : 0
+  return q.points
 }
 
 function points(seconds, hard, textOnly = false) {
@@ -150,15 +177,17 @@ function saveRun(questions, complete, score, shown = questions.length) {
     click: { count: 0, earned: 0, max: 0 },
     drag: { count: 0, earned: 0, max: 0 },
     hold: { count: 0, earned: 0, max: 0 },
+    scroll: { count: 0, earned: 0, max: 0 },
+    paged: { count: 0, earned: 0, max: 0 },
   }
   for (const q of questions) {
-    const group = totals[!q.kind ? 'click' : q.kind === 'hold' ? 'hold' : 'drag']
+    const group = totals[q.kind ?? 'click'] ?? totals.drag
     group.count++
     group.earned += q.points
     group.max += q.maxPoints
   }
-  const maxScore = totals.click.max + totals.drag.max + totals.hold.max
-  const rows = questions.slice(0, shown).map(({ target, ...data }) => ({
+  const maxScore = Object.values(totals).reduce((sum, group) => sum + group.max, 0)
+  const rows = questions.slice(0, shown).map(({ target, entries, ...data }) => ({
     sheet: target?.sheet,
     index: target?.i,
     ...data,

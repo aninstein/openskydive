@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { executable } from '../src/bridge.mjs'
-import { withModel } from '../src/ollama.mjs'
+import { withModel } from './live-client.mjs'
 import { predict, runLocal } from '../src/local.mjs'
 
 const signal = AbortSignal.timeout(150000)
-const fixture = JSON.parse(execFileSync(executable, ['--self-test', '--fixture'], {maxBuffer: 5000000}))
+const fixture = JSON.parse(execFileSync('bash', ['scripts/native-test.sh', '--fixture'], {maxBuffer: 5000000}))
 await withModel(signal, async api => {
   const app = 'Example'
   const state = { app, mode: 'guide', frame: '1', width: 900, height: 680, controls: [

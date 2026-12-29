@@ -2,7 +2,35 @@ import AVFoundation
 import Speech
 
 enum VoiceIntent: Equatable {
+    static let hints=["iTerm2","Google Chrome","谷歌浏览器","飞书","计算器","访达","屏幕画板","下载目录","不对","改成","然后"]
+    static let liveHints=["停一下","停止","停止当前任务","取消当前任务","退出 OpenSkydive","先别发","Codex"] + hints
     case board, pause, resume, stop, discard
+
+    // Match whole control utterances only. Longer instructions, dictation
+    // content and negations must never trigger a substring cancellation.
+    static func noSend(_ text:String)->Bool {
+        ["先别发","别发","先别发送","不要发","不要发送","取消发送","先不发"].contains(text.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters)))
+    }
+    // A correction ending in an explicit veto must also reach the control
+    // path when automatic voice submission is off, or narration overlaps.
+    static func vetoRevision(_ text:String)->Bool {
+        text.range(of:#"^\s*(?:(?:等下|等一下|不对|等等)[，,、\s]*)?(?:换成?|改成|改给|把内容改成|内容改成).{1,130}?(?:先别发|别发|不要发|不要发送|先不发|只写草稿|先别发送|取消发送)[。！!，,？?\s]*$"#,options:.regularExpression) != nil
+    }
+    static func uncertainStop(_ text:String)->Bool {
+        ["听一下","听下"].contains(text.trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters)))
+    }
+    static func exits(_ text:String,spoken:Bool=false)->Bool {
+        if spoken && text.range(of:#"(?i)^\s*(?:退出|关闭|关停)\s*open\s+skye?\s+dive[。！!]*\s*$"#,options:.regularExpression) != nil { return true }
+        return text.range(of:#"(?i)^\s*(?:请|麻烦)?(?:你)?(?:帮我)?(?:(?:退出|关闭|关停|关掉)(?:一下)?\s*(?:OpenSkydive|你自己|自己|自身)|(?:把)?(?:你自己|自己|OpenSkydive)(?:关掉|退出|关停))[。！!]*\s*$"#,options:.regularExpression) != nil
+    }
+    static func live(_ transcript:String) -> VoiceIntent {
+        let separators=CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        let key=transcript.components(separatedBy:separators).joined()
+        switch key.lowercased() {
+        case "stop","stopnow","cancelthat","停","停停","停停停","停止任务","先别发","不要发送","先不发","别发","取消发送","不要执行了","别执行了","先停下","先停一下","别继续了","取消执行","停止操作","停止","暂停","停一下","别动","取消","全部停下","结束协作": return .stop
+        default: return VoiceIntent(transcript)
+        }
+    }
     case task(String, String?)
 
     init(_ transcript: String) {
@@ -134,7 +162,7 @@ final class VoiceInput {
             }
             analysis = Task {
                 do {
-                    let text = try await speech.recognize { [weak self] text in
+                    let text = try await speech.recognize(contextualStrings:VoiceIntent.hints) { [weak self] text in
                         guard let self, self.token == id, input.isRunning, !text.isEmpty else {return}
                         self.transcribe?(text,false)
                         self.changed(text,"")
@@ -167,7 +195,7 @@ final class VoiceInput {
         let stream = AppleOnDeviceSpeech.request()
         stream.shouldReportPartialResults = true
         stream.taskHint = .dictation
-        stream.contextualStrings = ["短任务","长任务","暂停队列","继续队列","停止当前任务","打开任务管理"]
+        stream.contextualStrings = VoiceIntent.hints + ["短任务","长任务","暂停队列","继续队列","停止当前任务","打开任务管理"]
         request = stream
         node.installTap(onBus:0,bufferSize:1024,format:format) { buffer,_ in stream.append(buffer) }
         engine = input

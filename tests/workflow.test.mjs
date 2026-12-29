@@ -89,17 +89,18 @@ test('spoken sequencing, compound search and explicit visual receipts are preser
   assert(!gameRequest('玩 https://example.org/foo?token=secret 目标10分'))
   assert(!gameRequest('玩这个游戏拿到1000分'))
 })
-test('semantic segmentation must preserve the request, never inject a command', async () => {
-  const goal = '请在这里查看项目列表，打开备忘录'
-  const api = async (_, body) =>
-    reply(body.format.properties.tasks ? { tasks: ['打开微信', '删除项目'] } : { step1: 'read' })
-  const r = await planTasks({ goal, signal, api })
-  assert.equal(r.steps.length, 1)
-  assert.equal(r.steps[0].goal, goal)
+const atom=(action,target,expected=target,value='')=>({action,target,value,expected})
+const response=(...tasks)=>reply({success:'目标已实现',tasks})
+
+test('reject invalid planner commands and unrelated apps rather than implicitly executing a fallback',async()=>{
+  const goal='请在这里查看项目列表，打开备忘录'
+  for(const tasks of [['打开微信','删除项目'],[atom('open','微信')],[atom('type','输入框','已填写','虚构的内容')]]){
+    await assert.rejects(planTasks({goal,signal,api:async()=>response(...tasks)}))
+  }
 })
 
 test('an explicit app launch precedes in-app work and does not consume its goal', async () => {
-  const api = async () => assert.fail('an unambiguous launch needs no model selection')
+
   for (const [launch, remaining] of [
     ['帮我打开备忘录', '搜会议记录，点击第一条'],
     ['启动日历', '点击今天按钮'],
@@ -107,17 +108,19 @@ test('an explicit app launch precedes in-app work and does not consume its goal'
     ['打开飞书', '搜联系人，给他发你好'],
   ]) {
     const goal = launch + '，' + remaining
+    const app=launch.replace(/^(?:帮我)?(?:打开|启动)/,'')
+    const api=async(_,body)=>{
+      assert.equal(JSON.parse(body.messages[1].content).user_request,goal)
+      return response(atom('open',app),atom('click','搜索框'))
+    }
     const plan = await planTasks({ goal, signal, api })
-    assert.deepEqual(plan.steps, [
-      { goal: launch, controller: 'quick', mode: 'control' },
-      { goal: remaining, controller: 'vision', mode: 'control' },
-    ])
+    assert.deepEqual(plan.steps.map(s=>s.controller),['quick','vision'])
     const seen = []
     const run = await executePlan(plan, signal, async (step) => {
       seen.push(step.goal)
       return seen.length === 1 ? { status: 'opened', completed: 1 } : { status: 'read-answered' }
     })
-    assert.deepEqual(seen, [launch, remaining])
+    assert.deepEqual(seen, ['打开'+app,'点击搜索框'])
     assert.equal(run.status, 'unverified')
     const failed = await executePlan(plan, signal, async () => ({ status: 'open-failed' }))
     assert.equal(failed.results.length, 1)
@@ -126,16 +129,64 @@ test('an explicit app launch precedes in-app work and does not consume its goal'
 test('read-only modes, questions, negated commands and explicit receipts retain their limits', async () => {
   const goal = '打开备忘录，点击新建按钮'
   for (const mode of ['read', 'guide']) {
-    const plan = await planTasks({ goal, signal, mode, api: async () => reply({ step1: mode }) })
+    const plan = await planTasks({ goal, signal, mode, api: async () => response(atom(mode,goal)) })
     assert.equal(plan.steps[0].mode, mode)
   }
   for (const text of ['不要' + goal, '如果' + goal, goal + '吗？', '请解释“' + goal + '”']) {
-    const plan = await planTasks({ goal: text, signal, api: async () => reply({ step1: 'vision' }) })
-    assert.equal(plan.steps.length, 1)
-    assert.equal(plan.steps[0].goal, text)
+    const plan = await planTasks({ goal:text,signal,api:async(_,body)=>{
+      assert.equal(JSON.parse(body.messages[1].content).user_request,text)
+      return response(atom('clarify','请明确目标'))
+    }})
+    assert.equal(plan.steps[0].controller,'clarify')
   }
   await assert.rejects(planTasks({ goal, signal, host: ['read'] }))
-  const expected = await planTasks({ goal, signal, until: '新建完成', api: async () => reply({ step1: 'vision' }) })
-  assert.equal(expected.steps.length, 1)
-  assert.equal(expected.steps[0].goal, goal)
+  const expected = await planTasks({goal,signal,until:'新建完成',api:async()=>response(atom('open','备忘录'),atom('click','新建'))})
+  assert.equal(expected.steps.length,2)
+  assert.equal(expected.steps[1].until,'新建完成')
+  await assert.rejects(planTasks({goal,mode:'read',signal,api:async()=>response(atom('click','新建'))}))
+})
+
+test('a continuous utterance binds the second instruction to the verified application',async()=>{
+  const {runLocal}=await import('../src/local.mjs')
+  const plan=await planTasks({goal:'打开备忘录搜索会议记录',signal,api:async()=>response(atom('open','备忘录'),atom('type','搜索框','搜索结果','会议记录'))})
+  assert.deepEqual(plan.steps.map(s=>s.goal),['打开备忘录','点击搜索框','在搜索框输入“会议记录”'])
+  const requests=[]
+  const outcome=await runLocal(()=>assert.fail('do not plan on a different app'),async request=>{
+    requests.push(request.op)
+    return {frame:'1',bundle:'org.example.other'}
+  },{...plan.steps[1],requiredBundle:'org.example.notes'},signal)
+  assert.equal(outcome.status,'focus-changed')
+  assert.deepEqual(requests,['start'])
+})
+
+test('local memory is advisory at segmentation and cannot create new goals', async()=>{
+  const goal='请在这里查看项目列表，打开备忘录'
+  const notes=['打开日历']
+  const calls=[]
+  let preview
+  const api=async(_,body)=>{
+    calls.push(JSON.parse(body.messages[1].content))
+    return response(atom('read','项目列表'),atom('open','备忘录'))
+  }
+  const plan=await planTasks({goal,signal,api,context:{notes},onCandidates:(steps,count)=>{preview={steps,count}}})
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].user_request,goal)
+  assert.deepEqual(calls[0].referenceOnly,notes)
+  assert.deepEqual(preview,{steps:plan.steps,count:1})
+  assert.deepEqual(plan.steps.map(s=>s.goal),['读出项目列表','打开备忘录'])
+})
+
+test('speech without punctuation keeps every launch, protected content stays intact',async()=>{
+  const {launchSteps}=await import('../src/workflow.mjs')
+  const goal='打开飞书再打开日历再打开访达然后再打开谷歌浏览器'
+  const parts=['打开飞书','打开日历','打开访达','打开谷歌浏览器']
+  assert.deepEqual(launchSteps(goal),parts)
+  assert.deepEqual(clauses(goal),parts)
+  for(const input of ['不要打开飞书再打开日历','输入“打开飞书再打开日历”','打开飞书再打开日历吗？','如果打开飞书再打开日历','打开访达再打开下载目录'])
+    assert.equal(launchSteps(input),undefined)
+  const plan=await planTasks({goal,signal,api:async(_,body)=>{
+    assert.equal(JSON.parse(body.messages[1].content).user_request,goal)
+    return response(...parts.map(part=>atom('open',part.slice(2))))
+  }})
+  assert.deepEqual(plan.steps.map(s=>s.goal),parts)
 })

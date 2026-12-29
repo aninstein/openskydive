@@ -1,11 +1,12 @@
 // Optional headless, read-only continuation for hosts without an inbox.
-// No tools, no credential access, no network fallback and no stored prompt.
+// Previously local-only work must not send task metadata without explicit opt-in.
 export async function reason(t, signal) {
+  if(process.env.OPENSKYDIVE_LIVE_SCHEDULER!=='1')throw Error('需要宿主复核')
   const { selectedModel } = await import('../models.mjs')
-  const { ready } = await import('../ollama.mjs')
+  const {isRealtime,usesMotor,liveConfig}=await import('../live-config.mjs')
   const { infer } = await import('../inference.mjs')
   const model = selectedModel()
-  if (!ready(model)) throw Error('No local model')
+  if (!isRealtime(model)||usesMotor(liveConfig())) throw Error('No configured Live model')
   const schema = {
     type: 'object',
     required: ['decision', 'summary'],

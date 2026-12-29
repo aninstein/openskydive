@@ -1,3 +1,4 @@
+import { pageKey, activeLayer } from './page-state.mjs'
 import { visibleLabels } from './visual-locator.mjs'
 import { resolveActions,matched } from './actions.mjs'
 
@@ -7,7 +8,12 @@ const sensitiveApp=/terminal|iterm|scripteditor|keychainaccess|passwords/iu
 
 // IDs only live for one observation. Never resolve a guessed ID against an earlier frame.
 export function targets(state){
-  return visibleLabels(state.controls || [], state.ocr || [], state.live === true)
+  const layer=state.capabilities?.pageIdentity && activeLayer(state)
+  const controls=state.controls??[]
+  // Only native controls can prove membership of an overlay. OCR rows
+  // can come from a covered window or from the page underneath.
+  return visibleLabels(layer?controls.filter(t=>t.layer===layer):controls,
+    layer?[]:state.ocr??[], state.live === true)
 }
 
 export function prepareStep(proposal,state){
@@ -53,7 +59,7 @@ export function prepareStep(proposal,state){
   return action
 }
 
-export const verbs={click:'点击',doubleClick:'双击',rightClick:'右键',move:'定位',drag:'拖动',scroll:'滚动',
+export const verbs={release:'松开鼠键',click:'点击',doubleClick:'双击',rightClick:'右键',move:'定位',drag:'拖动',scroll:'滚动',
   type:'输入文字',key:'按键',wait:'等待',open:'打开应用',mark:'标注'}
 
 export function feedback(before,after){
@@ -65,7 +71,7 @@ export function identity(action,state){
   const labels=pointer.has(action.kind)?targets(state).filter(t=>Math.hypot(t.at[0]-action.x,t.at[1]-action.y)<5):[]
   const item=labels.find(t=>t.role!=='OCR')??labels[0]
   const unique=item && targets(state).filter(t=>t.role===item.role && t.text===item.text).length===1
-  return {...action,owner:state.bundle||state.app,page:state.page?.id,label:item?.text,role:item?.role,unique}
+  return {...action,owner:state.bundle||state.app,page:pageKey(state) ?? state.page?.id,label:item?.text,role:item?.role,unique}
 }
 
 export function sameAction(last,action){

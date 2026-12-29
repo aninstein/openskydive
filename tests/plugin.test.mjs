@@ -46,10 +46,13 @@ test('DSH extends the panel without bypassing input blocks, audio consent or coo
   for (const op of ['assistant','flow','local','play','listen','web','report'])
     assert.ok(tool.parameters.properties.op.enum.includes(op))
   const call = args => tool.execute(args, {agent,signal})
-  await assert.rejects(call({op:'play', mode:'control',url:'https://example.org'}), /DSH 已禁止/)
+  await assert.rejects(call({op:'play'}),/SOURCE_AGENT_REQUIRED/)
+  await assert.rejects(call({op:'play',sourceAgent:'codex'}),/SOURCE_AGENT_MISMATCH/)
+  await assert.rejects(call({op:'play',sourceAgent:'dsh', mode:'control',url:'https://example.org'}), /DSH 已禁止/)
   await assert.rejects(call({op:'listen'}), /audio consent/)
   turns.set(agent, {})
-  for (const op of ['memory','strategy']) assert.ok(!tool.parameters.properties.op.enum.includes(op))
+  assert.ok(tool.parameters.properties.op.enum.includes('memory'))
+  for (const op of ['strategy']) assert.ok(!tool.parameters.properties.op.enum.includes(op))
   await assert.rejects(call({op:'web'}), /assist/)
 })
 
@@ -125,7 +128,7 @@ test('bridge cancellation stops a pending helper and waits for exit', async()=>{
   assert.equal(bridge.ended,true)
 })
 test('native validation, panel transitions, coordinate conversion and OCR', {skip:!existsSync(executable)},()=>{
-  const result=JSON.parse(execFileSync(executable,['--self-test'],{timeout:60000}))
+  const result=JSON.parse(execFileSync('bash',['scripts/native-test.sh'],{timeout:180000}))
   assert.equal(result.ok,true)
 })
 test('native service cannot dispatch input before user consent', {skip:!existsSync(executable)},async()=>{

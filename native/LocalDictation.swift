@@ -47,8 +47,16 @@ final class LocalDictation: @unchecked Sendable {
     }
     func finish() {input.continuation.finish()}
 
-    func recognize(partial:@escaping @MainActor (String)->Void) async throws -> String {
+    func recognize(contextualStrings:[String]=[],partial:@escaping @MainActor (String)->Void) async throws -> String {
         let analyzer = SpeechAnalyzer(modules:[module])
+        if !contextualStrings.isEmpty {
+            let context=AnalysisContext()
+            context.contextualStrings[.general]=Array(contextualStrings.prefix(24))
+            // Context is optional. Keep on-device recognition available on
+            // systems without support for hints in the installed locale.
+            try? await analyzer.setContext(context)
+            try Task.checkCancellation()
+        }
         return try await withTaskCancellationHandler {
             async let analysis:Void = consume(analyzer)
             var committed = ""
