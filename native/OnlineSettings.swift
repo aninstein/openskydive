@@ -80,10 +80,14 @@ struct RealtimeSettings: View {
     private var form: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Label("接入在线模型",systemImage:"waveform").font(.headline)
+                Label("接入在线模型 · 可选",systemImage:"waveform").font(.headline)
                 Spacer()
-                Text(model.live.model.map { "当前使用 · "+$0.id } ?? "未启用")
+                Text(model.live.model.map { "当前使用 · "+$0.id } ?? "宿主模式")
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            }
+            if model.live.model == nil {
+                Text("在 Codex 或 Claude Code 使用 OpenSkydive 插件，由宿主规划和判断，本机执行并核对结果。无需单独的 API Key。启用 Live 后，浮窗也能独立规划。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:12) {
                 GridRow {

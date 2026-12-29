@@ -119,3 +119,23 @@ export async function editPlan(previous,edits,signal,{immutable=true}={}) {
   if(nodes.filter(n=>!settled(n)).length>8)throw Error('At most eight unfinished tasks')
   return nodes
 }
+
+// A host proposes checkpoints, never a batch of inputs. Each checkpoint
+// still needs a fresh frame, a one-use ticket and a separate host action.
+export const hostPlanSchema={
+  type:'array',minItems:1,maxItems:8,
+  description:'Ordered host-authored checkpoints for start in control mode. Each until is a unique new visible label expected after one action. Requires no Live API.',
+  items:{type:'object',additionalProperties:false,required:['goal','until'],properties:{
+    goal:{type:'string',minLength:1,maxLength:1500},until:{type:'string',minLength:1,maxLength:160}
+  }}
+}
+export async function hostCheckpoints(steps,signal){
+  if(!Array.isArray(steps)||!steps.length||steps.length>8)throw Error('Expected 1–8 host checkpoints')
+  const edits=steps.map((step,i)=>{
+    fields(step,['goal','until'])
+    if(typeof step.until!=='string'||!step.until.trim()||step.until.trim()!==step.until)
+      throw Error('Expected a new visible label')
+    return {...step,op:'add',nodeId:'H'+(i+1),requires:i?['H'+i]:[]}
+  })
+  return editPlan([],edits,signal)
+}

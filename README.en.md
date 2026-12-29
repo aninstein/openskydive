@@ -21,11 +21,11 @@ How do you know a shortcut actually opened project search? Follow one request as
 
 ## How does OpenSkydive differ from Skydive?
 
-Skydive uses ChatGPT’s real-time model to decide what to do next. With OpenSkydive, your agent keeps the project context and controls your Mac through the CLI or MCP. An optional local vision model can plan several steps before the engine reports back to your agent.
+Skydive uses ChatGPT’s real-time model to decide what to do next. With OpenSkydive, your agent keeps the project context and controls your Mac through the CLI or MCP. The host plans and verifies each step. Live is optional for real-time interaction.
 
 <picture>
   <source media="(max-width: 740px)" srcset="docs/media/skydive-comparison.mobile.en.svg">
-  <img src="docs/media/skydive-comparison.en.svg" alt="Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. An optional local vision model can plan multiple steps. Results return to the agent.">
+  <img src="docs/media/skydive-comparison.en.svg" alt="Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. Live is optional for real-time interaction. Results return to the agent.">
 </picture>
 
 ## Get started
@@ -33,6 +33,8 @@ Skydive uses ChatGPT’s real-time model to decide what to do next. With OpenSky
 Requires an Apple Silicon Mac with macOS 14 or later. The native executor and audio helper come prebuilt. No source checkout or Xcode required.
 
 ### Install a host plugin
+
+Already using the CLI? Register this checkout with `codex plugin marketplace add "$PWD"`, then run `codex plugin add openskydive@openskydive-local`. Select OpenSkydive in a new session for desktop guidance, screen annotations, scheduling and project memory. Enable only one integration per host.
 
 Use the [standalone plugin pack](https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-plugins-1.4.1.tar.gz) with Codex, Claude Code or TRAE CLI, or get the [native DSH plugin](https://github.com/aninstein/openskydive/releases/download/v1.4.1/dsh-openskydive-1.4.1.tgz). No separate CLI installation is needed. [**Installation commands by host →**](docs/plugins.md)
 
@@ -50,7 +52,7 @@ Alternatively, install the GitHub release with npm and Node.js 22.19+.
 npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
-Run `openskydive doctor` to check permissions and [configure a Live model](docs/cli.en.md#choose-one-live-model) by protocol, endpoint, model ID and API key. Recommendations are optional. Installation does not automatically download weights.
+Run `openskydive doctor` to check permissions. For Live tasks, [configure a Live model](docs/cli.en.md#choose-one-live-model) by protocol, endpoint, model ID and API key. Recommendations are optional. Installation does not automatically download weights.
 
 [Downloads and checksums](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · This release is ad hoc signed and has not been notarized by Apple. Verify downloads against SHA256SUMS on the release page.
 
@@ -61,7 +63,6 @@ After installing the CLI, switch to the root of the project where you use Codex.
 ```sh
 openskydive install --codex
 openskydive doctor
-openskydive config
 ```
 
 Add `--dry-run` to the first command to preview changes. For Claude Code, TRAE IDE, OpenCode or DSH, replace `--codex` with `--claude`, `--trae`, `--opencode` or `--dsh`. Other MCP clients that support stdio can launch `openskydive mcp`. [Host setup guide](docs/cli.en.md#connect-an-agent)
@@ -72,7 +73,7 @@ Reopen the project session, open a page with a search box and ask your agent to 
 
 ### Use the CLI
 
-Choose a Live model and check permissions before the first task.
+Check permissions first. Only the standalone Live example below needs a model configuration.
 
 ```sh
 openskydive config

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "openskydive": {
+      "type": "stdio",
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "export PATH=\"$HOME/.local/bin:$HOME/.local/bin/node/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; exec openskydive mcp --require-source-agent"
+      ]
+    }
+  }
+}

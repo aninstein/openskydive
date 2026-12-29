@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="790" viewBox="0 0 1160 790" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
 <title>Skydive and OpenSkydive architecture</title>
-<desc>Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. An optional local vision model can plan multiple steps. Results return to the agent.</desc>
+<desc>Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. Live is optional for real-time interaction. Results return to the agent.</desc>
 <rect x="0" y="0" width="380" height="790" rx="26" fill="#EDF2FC" stroke="none" stroke-width="2"/>
 <rect x="396" y="0" width="764" height="790" rx="26" fill="#E9F6F4" stroke="none" stroke-width="2"/>
 <text x="190" y="52" fill="#2455B3" font-size="34" font-weight="700" text-anchor="middle">Skydive</text>
@@ -65,7 +65,7 @@
 <text x="548" y="609" fill="#08716D" font-size="23" font-weight="700" text-anchor="middle">Mac controls</text>
 <text x="548" y="645" fill="#384F6A" font-size="19" font-weight="400" text-anchor="middle">Act and observe</text>
 <rect x="777" y="516" width="255" height="153" rx="14" fill="#FFF2DA" stroke="none" stroke-width="2"/>
-<text x="905" y="552" fill="#9A510A" font-size="24" font-weight="700" text-anchor="middle">Local vision model</text>
+<text x="905" y="552" fill="#9A510A" font-size="24" font-weight="700" text-anchor="middle">Online Live model</text>
 <text x="905" y="587" fill="#9A510A" font-size="20" font-weight="700" text-anchor="middle">Optional · Qwen3-VL 4B</text>
 <text x="905" y="632" fill="#384F6A" font-size="20" font-weight="400" text-anchor="middle">Plans the next steps</text>
 <path d="M655 575 L769 575" fill="none" stroke="#12837E" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>

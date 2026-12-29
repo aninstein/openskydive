@@ -102,7 +102,7 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
     const plan=op==='local' && direct({goal,mode,until,...scope})
     if (scope.dockOnly && !['application','wechat'].includes(plan?.routine)) throw Error('请指定一个可识别的应用进行程序坞点击')
     const shortcutsOnly=op==='local' && !exec.configuredVision && mode==='control' && commandFor(goal)
-    if (op === 'local' && !exec.configuredVision && !transfer && !plan && !shortcutsOnly) throw new Error('本机模型已移除。使用 vision 调用已配置的在线模型，或由宿主使用 start、observe、act。')
+    if (op === 'local' && !exec.configuredVision && !transfer && !plan && !shortcutsOnly) throw new Error('当前任务需要宿主规划，请使用 start、observe、act，完成后 stop。无需配置 Live。')
     const preference = ctx.get('cuaInputPreference')
     if (mode === 'control' && preference?.blocked.get()) throw new Error('DSH 已禁止系统键鼠操作')
     busy = true
@@ -145,7 +145,12 @@ export function createTool(ctx, makeBridge = () => new Bridge(), board = new Emb
         if (transfer) return await send(transfer,bounded)
         if (scope.dockOnly && plan) return await runRoutine(plan,send,bounded)
         if (exec.configuredVision) {
-          const choice = await send({op:'visionSelection'},bounded)
+          const choice=await send({op:'visionSelection'},bounded)
+          if(choice.selection==='host'){
+            return {status:'needs-host',planner:'host',completed:0,
+              instruction:'未选择 Live。由宿主使用 start、observe、act、stop 逐步判断和执行。新任务须携带真实 sourceAgent。',
+              next:{op:'start',goal,mode,...scope}}
+          }
           if(choice.selection==='realtime' && isRealtime(choice.model)){
             const config=publicSelection(choice)
             if(!config)throw Error('online-config')

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="380" height="726" viewBox="0 0 380 726" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
 <title>Skydive 与 OpenSkydive 的架构对比</title>
-<desc>Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选本地视觉模型规划多步操作，再把结果交还宿主。</desc>
+<desc>Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选 Live 进行实时交互，再把结果交还宿主。</desc>
 <rect x="0" y="0" width="380" height="218" rx="18" fill="#EDF2FC"/>
 <text x="190" y="34" fill="#2455B3" font-size="23" font-weight="700" text-anchor="middle">Skydive</text>
 <rect x="18" y="52" width="344" height="48" rx="12" fill="#2455B3"/>
@@ -45,7 +45,7 @@
 <text x="111" y="612" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">新画面</text>
 <text x="221" y="612" fill="#9A510A" font-size="14" font-weight="700" text-anchor="middle">动作计划</text>
 <rect x="28" y="632" width="280" height="64" rx="12" fill="#FFF2DA"/>
-<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">可选的本地视觉模型</text>
+<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">可选的在线 Live 模型</text>
 <text x="168" y="681" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">看屏并规划多步操作</text>
 <path d="M320 542 H349 V326 H326" fill="none" stroke="#08716D" stroke-width="2"/>
 <path d="M330 326 L325 326" stroke="#08716D" stroke-width="2" fill="none"/>

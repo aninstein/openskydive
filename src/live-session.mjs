@@ -54,9 +54,15 @@ export class LiveSession {
   deadline=performance.now()+limits.minutes*60000
   restrictions=new Set()
   sequence=0
-  constructor(bridge,{persist=false,voice=false,teaching=false,liveInputV2=false,method}={}) {
+  constructor(bridge,{persist=false,voice=false,teaching=false,liveInputV2=false,method}={},checkpoints) {
     if(!bridge?.capabilities?.interruptWhileBusy || !bridge.instanceID)throw Error('Native interruption unavailable')
     this.bridge=bridge
+    if(checkpoints){
+      this.hostPlanned=true
+      this.nodes=checkpoints
+      this.planRev=1
+      this.nodes[0].state='active'
+    }
     if(method && (!teaching||bridge.capabilities.methodLesson!==1))throw Error('Method teaching unavailable')
     if(liveInputV2){
       this.input=new LiveInput({logging:persist && process.env.OPENSKYDIVE_NO_MEMORY!=='1'})
@@ -110,7 +116,11 @@ export class LiveSession {
       commands:this.commands.map(c=>({...c}))}
   }
   status(){
-    return {...this.snapshot(),...(this.input && {inputRev:this.input.rev,lastInput:this.lastInput,planning:this.planning?.state??'idle'}),...(this.teaching && {lesson:this.teaching.lesson,learningSkipped:this.teaching.learningSkipped}),muted:this.muted,playing:!!this.playing,audioToken:this.audioToken,
+    const next=this.hostPlanned&&!this.ended&&!this.active&&!this.turn&&!this.pendingEffect&&!this.yielded&&
+      !this.interrupting&&!this.bridge.panelPaused&&this.nodes.find(n=>ready(this.nodes,n))
+    return {
+      ...(next&&{nextResume:{event:'resume',nodeId:next.nodeId,sessionId:this.sessionId,epoch:this.epoch,basePlanRev:this.planRev}}),
+      ...this.snapshot(),...(this.input && {inputRev:this.input.rev,lastInput:this.lastInput,planning:this.planning?.state??'idle'}),...(this.teaching && {lesson:this.teaching.lesson,learningSkipped:this.teaching.learningSkipped}),muted:this.muted,playing:!!this.playing,audioToken:this.audioToken,
       awaitingFinal:this.turn?.turnId,paused:!this.active,active:this.active?.nodeId,
       waitingForRelease:!!this.interrupting,localPause:!!this.bridge.panelPaused,
       ...(this.yielded && {yieldedNodeId:this.yielded.node.nodeId,waitingForInput:true}),
@@ -429,6 +439,8 @@ export class LiveSession {
     if(!node||this.ended||this.teaching?.blocked||this.changing||this.interrupting||!ticket||ticket!==this.ticket||
         !clean(before)||before.frame!==this.observation||this.bridge.panelPaused)throw Error('Resume and observe the current task first')
     if(performance.now()>=this.deadline||this.commands.length>=limits.steps)throw Error('Session budget exhausted')
+    if(this.hostPlanned && before.controls?.some(c=>c.text===node.step.until))
+      throw Error('Checkpoint already visible. Recheck the task before acting.')
     if(this.method && !['mark','wait'].includes(action.kind) &&
        (action.kind!=='click'||action.target!==this.method||String(action.modifiers)!=='cmd'||
         !methodGoal(node.step.goal,this.method)||!requestedGesture(node.step.goal)||node.step.until!=='已定位方法声明'))
@@ -477,10 +489,12 @@ export class LiveSession {
     const count=s=>s.controls?.filter(c=>c.text===until).length??0
     const sameWindow=valid && before.scope && before.scope===result.scope && before.bundle && before.bundle===result.bundle &&
       before.windowID && before.windowID===result.windowID
-    const matched=valid && (this.method ? sameWindow && before.displayID===result.displayID &&
+    const newLabel=until && sameWindow && Array.isArray(before.controls) && count(before)===0 && count(result)===1
+    const matched=valid && (this.hostPlanned ? newLabel && before.displayID===result.displayID &&
+      (!result.verification || result.verification.verified===true) : this.method ? sameWindow && before.displayID===result.displayID &&
       command.kind==='click' && until==='已定位方法声明' && result.methodDeclaration===this.method &&
       !result.verification && before.controls?.some(c=>c.role==='AXMethodCall'&&c.text===this.method) :
-      result.verification ? result.verification.verified===true : until && sameWindow && count(before)===0 && count(result)===1)
+      result.verification ? result.verification.verified===true : newLabel)
     const progress=command.progressUntil && !matched && sameWindow && !result.verification &&
       before.displayID===result.displayID && Array.isArray(before.controls) &&
       !before.controls.some(c=>c.text===command.progressUntil) &&

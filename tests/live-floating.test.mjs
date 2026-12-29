@@ -63,3 +63,32 @@ test('native floating protocol sends only committed input and reuses the configu
     panel.stdout.end()
   }
 })
+
+test('without Live the floating panel hands complex goals back to the host without connecting', {timeout:10000},async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sky-host-panel-'))
+  const before=process.env.HOME
+  process.env.HOME=home
+  t.after(()=>{process.env.HOME=before;rmSync(home,{recursive:true,force:true})})
+  const {launchAssistant}=await import('../src/assistant.mjs')
+  const panel=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){this.emit('close')}})
+  let connections=0
+  const response=Promise.withResolvers()
+  createInterface({input:panel.stdin}).on('line',line=>{
+    const data=JSON.parse(line)
+    if(data.error)response.reject(Error(data.error))
+    if(data.taskAnswer)response.resolve(data.taskAnswer)
+  })
+  const assistant=launchAssistant({transport:panel,connectLive:()=>{connections++;throw Error('Unexpected Live connection')}})
+  const send=data=>panel.stdout.write(JSON.stringify(data)+'\n')
+  try{
+    send({op:'ready'})
+    await assistant.started
+    send({op:'floatTask',goal:'打开计算器，然后点击按钮',mode:'guide',until:'',hostOnly:true})
+    assert.match(await response.promise,/Codex.*Claude/)
+    assert.equal(connections,0)
+  }finally{
+    await assistant.stop()
+    panel.stdin.end()
+    panel.stdout.end()
+  }
+})

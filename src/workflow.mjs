@@ -201,3 +201,17 @@ export async function executePlan(plan,signal,execute,onResult,repair){
     ...(failures.length&&{replans:failures.length})
   }
 }
+
+// Never reduce a mixed instruction to a prefix that can run independently.
+// Only complete known launch requests can be executed without a planner.
+export function hostRoute(goal,mode='guide'){
+  if(!['control','guide','read'].includes(mode))throw Error('Invalid workflow mode')
+  const parts=clauses(goal)
+  const safe=mode==='control' && parts.length<=8 &&
+    (parts.length===1 || launchSteps(goal)) &&
+    parts.every(text=>['application','wechat','iterm'].includes(direct({goal:text,mode})?.routine))
+  if(safe)return {controllers:parts.map(()=>'quick')}
+  return {status:'needs-host',planner:'host',completed:0,
+    instruction:'由当前宿主根据完整原文和最新画面规划。仅在授权范围内用 start、observe、act、stop 逐步执行。可在 control 下提交 hostPlan，每步指定 goal 和新出现的回执文字 until。',
+    next:{op:'start',goal,mode:mode==='control'?'control':'guide'}}
+}

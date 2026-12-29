@@ -96,7 +96,7 @@ export function floatingReply(decision){
     case 'help':return reply(help)
     case 'offline':if(decision.motor)return reply('SASH 动作模型只处理桌面动作。请明确说出操作，例如「点击保存」。通用问答可在 Live 模型页选择支持文字的模型。')
       return reply(help+'\n\n当前没有可用的意图模型。通用问答请交给宿主助手。')
-    case 'host':return reply('这是一个问答请求。当前浮窗没有连接宿主对话助手，请在宿主中提问。','needs-host')
+    case 'host':return reply('请在 Codex 或 Claude Code 对话中使用 OpenSkydive 规划此任务。浮窗可在允许操作模式下直接打开应用。','needs-host')
     case 'permission':return reply('还没操作电脑。请明确要操作的对象和动作，或在「设置 → 指定操作模式与验收条件」选择「允许操作」后提交。','needs-control')
     case 'unavailable':return reply('未能确认你的意图，请检查 Live 模型或宿主连接。没有操作电脑。','intent-unavailable')
     default:return reply('请说明要查看、标出还是操作哪个目标。没有操作电脑。','needs-clarification')

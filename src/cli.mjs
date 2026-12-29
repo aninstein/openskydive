@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import {liveConfig,usesMotor,liveInventory,setupLive} from './realtime-client.mjs'
+import {hostRoute} from './workflow.mjs'
+import {liveConfig,usesMotor,liveInventory} from './realtime-client.mjs'
 import { displayFields,displayIntent } from './displays.mjs'
 import pkgInfo from '../package.json' with { type: 'json' }
 import { readFileSync } from 'node:fs'
@@ -74,7 +75,7 @@ openskydive bench [review.json] | schema`)
     const {goal,scope}=displayIntent(payload.goal,payload)
     if(payload.plan!==undefined && (payload.controllers!==undefined || !payload.plan || Array.isArray(payload.plan) || typeof payload.plan!=='object'))throw Error('Expected one structured plan')
     const {mode='guide',video=true,source=''}=payload
-    const host=payload.plan??payload.controllers
+    let host=payload.plan??payload.controllers
     if(payload.planning!==undefined && (payload.planning!=='direct' || host || args[1] || mode==='read'))
       throw Error('direct 仅用于直接视觉操作或指引')
     const originalRequest=payload.goal
@@ -85,9 +86,7 @@ openskydive bench [review.json] | schema`)
     const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(900000)])
     const cancel=()=>abort.abort()
     // An explicit local-only request must never upload to the Live account.
-    if(payload.configured===false && !host)throw Error('离线模型已移除，请用 start 提供宿主动作。')
-    const config=host ? undefined : liveConfig()
-    if(!config && payload.configured!==false && !host)throw Error(setupLive)
+    const config=host||payload.configured===false ? undefined : liveConfig()
     const model=config?.model??'host'
     if(payload.configured!==undefined && typeof payload.configured!=='boolean')throw Error('Expected boolean configured')
     const {conversationAnchor}=payload
@@ -97,17 +96,26 @@ openskydive bench [review.json] | schema`)
         conversationAnchor.trim().length<10 || conversationAnchor.length>120 || /[\p{Cc}\p{Cf}]/u.test(conversationAnchor))
         throw Error('请为本人会话提供可核验的历史消息')
     }
+    if(!config && !host){
+      const plan=hostRoute(goal,mode)
+      if(!plan.controllers){
+        Object.assign(plan.next,scope,workflowOrigin&&{sourceAgent:workflowOrigin.sourceAgent})
+        return print(plan)
+      }
+      host=plan.controllers
+    }
     if(usesMotor(config) && args[1])throw Error('SASH 动作模型不生成文字计划，请直接运行桌面任务。')
     const selection=config?{liveConfig:config}:{}
     process.once('SIGINT',cancel)
     try {
       if(args[1]){
-        return print(await withTaskIndicator(host?'plan':'model',signal,async (active,phase)=>{
+        const preview=async (active,phase)=>{
           const {success,...plan}=await desktopPlan({goal,originalRequest,...scope,...selection,mode,model,host,cli:true},active,phase)
           return {status:'planned',completed:0,successCriteria:success,...plan}
-        }))
+        }
+        return print(host?await preview(signal):await withTaskIndicator('model',signal,preview))
       }
-      const result=await runDesktop({goal,originalRequest,conversationAnchor,directVision:payload.planning==='direct',...scope,...selection,mode,model,host,video,source,cli:true,kind:'conversation',limit:24},signal)
+      const result=await runDesktop({goal,originalRequest,conversationAnchor,directVision:!host && payload.planning==='direct',...scope,...selection,mode,model,host,video,source,cli:true,kind:'conversation',limit:24},signal)
       return print(workflowOrigin?{...result,origin:workflowOrigin}:result)
     } finally {process.off('SIGINT',cancel)}
   }

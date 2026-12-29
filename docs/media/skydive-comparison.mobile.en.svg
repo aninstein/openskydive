@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="380" height="726" viewBox="0 0 380 726" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
 <title>Skydive and OpenSkydive architecture</title>
-<desc>Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. An optional local vision model can plan multiple steps. Results return to the agent.</desc>
+<desc>Skydive streams the screen and voice to an OpenAI model. With OpenSkydive, a host agent calls the same engine via the CLI or MCP. Live is optional for real-time interaction. Results return to the agent.</desc>
 <rect x="0" y="0" width="380" height="218" rx="18" fill="#EDF2FC"/>
 <text x="190" y="34" fill="#2455B3" font-size="23" font-weight="700" text-anchor="middle">Skydive</text>
 <rect x="18" y="52" width="344" height="48" rx="12" fill="#2455B3"/>
@@ -45,7 +45,7 @@
 <text x="111" y="612" fill="#08716D" font-size="14" font-weight="700" text-anchor="middle">Screen</text>
 <text x="221" y="612" fill="#9A510A" font-size="14" font-weight="700" text-anchor="middle">Plan</text>
 <rect x="28" y="632" width="280" height="64" rx="12" fill="#FFF2DA"/>
-<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">Optional local vision model</text>
+<text x="168" y="657" fill="#9A510A" font-size="16" font-weight="700" text-anchor="middle">Optional Live model</text>
 <text x="168" y="681" fill="#384F6A" font-size="14" font-weight="400" text-anchor="middle">Plans steps from the screen</text>
 <path d="M320 542 H349 V326 H326" fill="none" stroke="#08716D" stroke-width="2"/>
 <path d="M330 326 L325 326" stroke="#08716D" stroke-width="2" fill="none"/>

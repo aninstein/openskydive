@@ -39,5 +39,5 @@ export function liveInventory(){
   const recommended=realtimeModels.map(id=>({id,provider:id===liveMotor?'SASH HTTPS':'OpenAI Realtime',requiresKey:true,recommended:true}))
   const available=selection && !realtimeModels.includes(selection.model)
     ? [{id:selection.model,transport,requiresKey:true,recommended:false},...recommended] : recommended
-  return {selected:selection?.model??null,transport,setup:'openskydive config',custom:true,transports,recommended,available}
+  return {selected:selection?.model??null,transport,host:{available:true,requiresKey:false,operations:['start','observe','act','session','stop','memory'],maxCheckpoints:8},setup:'openskydive config',custom:true,transports,recommended,available}
 }

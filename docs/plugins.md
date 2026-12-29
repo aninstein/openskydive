@@ -2,7 +2,23 @@
 
 **Apple Silicon · macOS 14+** · [Release & SHA256SUMS](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · [中文](../README.md) · [English](../README.en.md)
 
-每个宿主选一种入口即可。插件已包含原生执行器，无需安装全局 CLI 或 Xcode。下载包采用临时签名，尚未通过 Apple 公证。请先按发行页 SHA256SUMS 核对文件。如果系统阻止启动，请保留安全设置并检查来源。
+## 复用本机 CLI · Local plugin
+
+已安装 CLI 时，在当前仓库根目录或完整的本机插件市场目录运行以下命令。每个宿主只启用一个入口。安装后在新会话选择 OpenSkydive 并说「检查权限和当前模型，不读屏」。本机插件随 CLI 更新，无需单独的推理器、模型权重或密钥。
+
+With the CLI installed, run these commands from this checkout or the extracted local marketplace. Keep the marketplace directory in place. Open a fresh session and ask OpenSkydive to check permissions and the selected model.
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add openskydive@openskydive-local
+codex plugin list -m openskydive-local
+```
+
+运行 `npm run plugin:pack` 生成本机插件市场压缩包和单插件 ZIP，位于 `dist/plugins/`。Codex 使用解压后含有 `.agents/plugins/marketplace.json` 的目录。插件复用当前项目的 CLI 记忆范围。请勿同时配置同名的项目级 MCP。使用 `openskydive config` 在本机填写可选的在线服务凭据。
+
+## 独立发行包 · Standalone distribution
+
+独立插件包已包含原生执行器，无需安装全局 CLI 或 Xcode。下载包采用临时签名，尚未通过 Apple 公证。请先按发行页 SHA256SUMS 核对文件。如果系统阻止启动，请保留安全设置并检查来源。
 
 Choose one integration per host. The packages include the native executor. No global CLI or Xcode is required. These builds are ad hoc signed without Apple notarization. Check the SHA256SUMS file before installation. If macOS blocks a binary, keep security controls enabled and verify the source.
 

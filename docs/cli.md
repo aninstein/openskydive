@@ -2,7 +2,7 @@
 
 [English](cli.en.md)
 
-CLI 和 MCP 共用原生执行器。Live 模型提供操作建议，本机管理权限、屏幕、键鼠和任务记录。
+CLI 和 MCP 共用原生执行器。默认由宿主模型规划，可选 Live，本机管理权限、屏幕、键鼠和任务记录。
 
 [长任务、定时与事件唤醒（本地源码）](tasks.md)
 
@@ -63,6 +63,18 @@ openskydive config
 浮窗、CLI、MCP 和 DSH 收到明确的本机命令后直接开始，不再弹出「运行」或逐步确认。你可以随时暂停或停止。空白任务仍需填写目标，向外部模型共享屏幕仍需同意。敏感操作可能被拦截并转交用户。系统授权请使用「设置 → 权限检查」，需要手动添加时点击应用路径，在访达中定位 CLI 自带的 OpenSkydive.app。
 
 ### 宿主调用与本地记忆
+
+**默认使用当前宿主**。从 Codex 或 Claude Code 对话发起任务，宿主根据项目上下文规划，OpenSkydive 在本机执行并核对结果。无需单独的 Live 密钥或模型权重。控件和 OCR 内容会交给当前宿主，宿主自身计费规则仍适用。需要独立实时操作时再配置 Live。
+
+在同一窗口内，宿主可提交有先后顺序的步骤。例如：
+
+```json
+{"op":"start","sourceAgent":"codex","mode":"control","goal":"选择本周的记录","hostPlan":[{"goal":"点击筛选","until":"本周"},{"goal":"点击本周","until":"已筛选"}]}
+```
+
+每次 `act` 传最新的 `frame`、`ticket` 和一个动作。核对本步为 `verified` 后，把 `session.nextResume` 作为 `op=session` 的 `change`，再 `observe`。每步要求新出现唯一的目标文字。最多 8 步。跨窗口或回执未知时，省略 `hostPlan`，由宿主逐步判断。结束时 `stop`。允许使用相关记忆时，给 `start` 加 `recallNotes:true`，工作区和当前应用的检索结果在 `untrustedNotes`。
+
+未配置 Live 或指定 `configured:false` 时，`workflow` 可以在允许操作模式下执行明确的常用应用启动请求。其他请求返回 `needs-host`，由宿主接续。独立浮窗里的复杂任务可复制到宿主对话，不会自动唤醒聊天。
 
 宿主可直接运行 CLI，或启动 `openskydive mcp` 调用同名工具。只需要宿主自己观察和决策时，用 `start`、`observe`、`act`、`stop`。需要 Live 看图时，用 `vision`。需要 Realtime 拆解任务时，用 `workflow`。旧的 `local` 只保留本机快捷操作，不能调用在线模型。可用 `openskydive schema` 查看参数。
 

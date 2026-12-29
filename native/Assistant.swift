@@ -41,7 +41,6 @@ final class AssistantModel: ObservableObject {
   @Published var mode = "guide"
   @Published var receipt = ""
   @Published var live = RealtimeConfig.load()
-  var ready: Bool { live.model != nil }
   let voice = VoiceInput()
   @Published var transcript: String?
   @Published var notice = ""
@@ -115,7 +114,8 @@ final class AssistantModel: ObservableObject {
     guard !data.held else {return "队列已暂停，请右击浮窗选择「继续队列」"}
     guard mode != "control" || !data.blocked else {return "系统输入已禁用"}
     var payload:JSON = ["op":"floatTask","mode":mode,"goal":text,"until":"","submissionId":UUID().uuidString]
-    payload["liveRevision"]=live.revision.uuidString
+    if live.model != nil { payload["liveRevision"]=live.revision.uuidString }
+    else { payload["hostOnly"]=true }
     if dictated { payload["dictated"]=true; payload["speechSource"]=SpeechSource.input.rawValue }
     output(payload)
     return nil
@@ -128,7 +128,8 @@ final class AssistantModel: ObservableObject {
     var payload: JSON = [
       "op": spoken ? "voiceTask" : "add", "goal": goal, "mode": mode, "until": mode == "control" ? receipt : "",
     ]
-    payload["liveRevision"]=live.revision.uuidString
+    if live.model != nil { payload["liveRevision"]=live.revision.uuidString }
+    else { payload["hostOnly"]=true }
     if spoken {payload["speechSource"]=SpeechSource.input.rawValue}
     reply(payload)
     goal = ""
@@ -136,7 +137,7 @@ final class AssistantModel: ObservableObject {
     query = ""
   }
   var canAdd: Bool {
-    transcript == nil && ready && !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    transcript == nil && !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && goal.utf16.count <= 1500 && receipt.utf16.count <= 160
       && (mode != "control" || !data.blocked)
   }
@@ -166,6 +167,9 @@ struct AdvancedTaskInput: View {
       if let live = model.live.model {
         Label(live.title + " · 发送任务和相关屏幕截图",systemImage:"cloud")
           .foregroundStyle(.secondary).font(.callout)
+      } else {
+        Label("宿主模式 · 浮窗可执行打开应用等快捷操作。复杂任务请在 Codex 或 Claude 中使用 OpenSkydive。",systemImage:"desktopcomputer")
+          .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal:false,vertical:true)
       }
       HStack(spacing: 14) {
         Mic(model: model)
@@ -187,16 +191,20 @@ struct AdvancedTaskInput: View {
           Text("允许操作").tag("control")
         }.labelsHidden().frame(width: 112)
         Spacer()
-        if model.ready {
-          Button(action: model.add) {
+        if model.live.model == nil {
+          Button("复制给宿主") {
+            let clipboard = NSPasteboard.general
+            clipboard.clearContents()
+            clipboard.setString("请用 OpenSkydive " + (model.mode == "guide" ? "仅指引，不点击。" : "按授权逐步操作并核对结果。") + model.goal, forType:.string)
+            model.notice = "已复制，请粘贴到宿主对话中。"
+          }.disabled(!model.canAdd)
+        }
+        Button(action: model.add) {
             Label("加入队列", systemImage: "plus").font(.system(size: 14, weight: .medium))
               .padding(.horizontal, 15).frame(height: 34).foregroundStyle(Color.white)
               .background(
                 lime.opacity(model.canAdd ? 1 : 0.45), in: RoundedRectangle(cornerRadius: 8))
           }.buttonStyle(.plain).disabled(!model.canAdd)
-        } else {
-          Button("配置 Live 模型") { model.section = "models" }
-        }
       }
       if model.data.blocked && model.mode == "control" {
         Text("DSH 已禁用系统输入").foregroundStyle(.orange)

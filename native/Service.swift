@@ -1423,7 +1423,7 @@ final class Service {
         }
         if request.op == "visionSelection", bar == nil {
             let config = RealtimeConfig.load()
-            guard let model = config.model else { throw Failure("请运行 openskydive config 配置 Live 模型。") }
+            guard let model = config.model else { return ["selection":"host"] }
             return ["selection":"realtime","model":model.id,"revision":config.revision.uuidString,"transport":config.kind.rawValue]
         }
         if request.op == "chat" {

@@ -21,11 +21,11 @@
 
 ## Skydive 和 OpenSkydive 有什么区别？
 
-Skydive 由 ChatGPT 的实时模型直接判断下一步。OpenSkydive 让 Codex、Claude Code 等宿主 Agent 保留项目上下文，通过 CLI 或 MCP 操作 Mac。你也可以让本地视觉模型连续做几步，再把结果交回宿主。
+Skydive 由 ChatGPT 的实时模型直接判断下一步。OpenSkydive 让 Codex、Claude Code 等宿主 Agent 保留项目上下文，通过 CLI 或 MCP 操作 Mac。默认复用宿主模型规划，按步骤核验实际结果。需要实时交互时可选 Live。
 
 <picture>
   <source media="(max-width: 740px)" srcset="docs/media/skydive-comparison.mobile.zh.svg">
-  <img src="docs/media/skydive-comparison.zh.svg" alt="Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选本地视觉模型规划多步操作，再把结果交还宿主。">
+  <img src="docs/media/skydive-comparison.zh.svg" alt="Skydive 将桌面视频和语音传给 OpenAI 实时模型。OpenSkydive 让宿主 Agent 通过 CLI 或 MCP 调用同一个执行引擎，可选 Live 进行实时交互，再把结果交还宿主。">
 </picture>
 
 ## 快速开始
@@ -34,11 +34,13 @@ Skydive 由 ChatGPT 的实时模型直接判断下一步。OpenSkydive 让 Codex
 
 ### 安装宿主插件
 
+已安装 CLI 的用户可直接使用 [OpenSkydive 本机插件](plugins/openskydive/README.md)。在仓库根目录运行 `codex plugin marketplace add "$PWD"`，再运行 `codex plugin add openskydive@openskydive-local`。在新会话选择 OpenSkydive，可使用桌面指引、画板、任务调度和工作记忆。每个宿主只启用一个入口。
+
 在 Codex、Claude Code 或 TRAE CLI 中使用[独立插件包](https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-plugins-1.4.1.tar.gz)，或下载 [DSH 原生插件](https://github.com/aninstein/openskydive/releases/download/v1.4.1/dsh-openskydive-1.4.1.tgz)。无需先安装 CLI。 [**按宿主查看安装命令 →**](docs/plugins.md)
 
 ### 共享悬浮窗和设置
 
-运行 `openskydive config` 选择一个 Live 模型，`openskydive float` 打开浮窗，`openskydive settings` 调整快捷键、语音和画板。
+可选用 `openskydive config` 配置 Live 模型，`openskydive float` 打开浮窗，`openskydive settings` 调整快捷键、语音和画板。
 
 ### 安装 CLI
 
@@ -54,7 +56,7 @@ brew install aninstein/tap/openskydive
 npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1/openskydive-1.4.1.tgz
 ```
 
-安装后运行 `openskydive doctor` 检查权限，再按[配置指南](docs/cli.md#选择一个-live-模型)填写接口协议、服务地址、模型 ID 和 API Key，也可从推荐列表填入后修改。安装命令不会自动下载模型。
+安装后运行 `openskydive doctor` 检查权限。使用 Live 时再按[配置指南](docs/cli.md#选择一个-live-模型)填写接口协议、服务地址、模型 ID 和 API Key，也可从推荐列表填入后修改。安装命令不会自动下载模型。
 
 [下载与校验](https://github.com/aninstein/openskydive/releases/tag/v1.4.1) · 当前发行包采用本机临时签名，尚未通过 Apple 公证。请从官方发行页获取并核对 SHA256SUMS。
 
@@ -65,7 +67,6 @@ npm install -g https://github.com/aninstein/openskydive/releases/download/v1.4.1
 ```sh
 openskydive install --codex
 openskydive doctor
-openskydive config
 ```
 
 第一条命令可加 `--dry-run` 预览变更。使用 Claude Code、TRAE IDE、OpenCode 或 DSH 时，将 `--codex` 分别换成 `--claude`、`--trae`、`--opencode` 或 `--dsh`。其他支持标准输入输出的 MCP 客户端可直接启动 `openskydive mcp`。[查看各宿主的启动方式](docs/cli.md#主-agent-接入)
@@ -76,7 +77,7 @@ openskydive config
 
 ### 使用 CLI
 
-首次使用时选择 Live 模型并检查权限。
+宿主模式只需检查权限。以下独立视觉任务示例需要配置 Live。
 
 ```sh
 openskydive config

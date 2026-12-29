@@ -44,7 +44,7 @@ export const outcomes={
   'local-model-error':'推理失败，请检查模型是否可用',
   'changed-plan':'已按要求跳过指定步骤，其他步骤已核验',
   'needs-control':'需明确允许操作',
-  'needs-host':'需要宿主问答，未执行桌面操作','needs-clarification':'请明确要查看、标出还是操作目标',
+  'needs-host':'请在宿主对话中继续，未执行桌面操作','needs-clarification':'请明确要查看、标出还是操作目标',
   'intent-unavailable':'意图确认失败，未操作电脑','board-requested':'已交给画板，请核对画面',
   answered:'已回答问题', 'text-unavailable':'请在模型设置中选择已安装、支持文字问答的本机模型',
   'text-failed':'模型未返回完整回答，请缩短问题或切换模型',

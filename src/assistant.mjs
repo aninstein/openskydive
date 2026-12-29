@@ -18,7 +18,7 @@ import { boardConfig, boardRequest, explainBoard } from './board.mjs'
 import { classifierOf, decideFloating, floatingReply } from './floating-answer.mjs'
 import { inkIntent } from './ink.mjs'
 import { taskPanel } from './task-panel.mjs'
-import { planTasks, executePlan, gameRequest,verified } from './workflow.mjs'
+import { hostRoute, planTasks, executePlan, gameRequest,verified } from './workflow.mjs'
 import { playGame } from './motion-auto.mjs'
 import { gameReceipt } from './live-game.mjs'
 import { serveCards } from './result.mjs'
@@ -398,6 +398,12 @@ async function runStep(job,signal,progress,blocked,submitted,onAnswer,trace,capt
   const shortcutsOnly=!job.remote && job.mode==='control' && job.goal && commandFor(job.goal) && !job.liveConfig
   if (!transfer && !form && !plan && !search && !job.remote && !shortcutsOnly && !job.liveConfig) {
     log.write('error',{status:'model-unavailable'})
+    if(job.model===defaultModel){
+      const response=hostRoute(job.goal,job.mode)
+      const answer='此步骤需要宿主判断，请在 Codex 或 Claude Code 对话中使用 OpenSkydive。尚未执行此步骤。'
+      onAnswer?.(answer)
+      return {...response,status:'needs-host',answer,completed:0}
+    }
     throw Error(setupLive)
   }
   const continuing=!!job.capture?.bridge
@@ -688,7 +694,7 @@ export function launchAssistant({ origin,resolveIntent,connectLive, blocked = ()
     const plan=queue?.currentPlan
     const taskPlan=plan && {...plan,canApprove:!!approvalTarget(plan.id)}
     const config=liveConfig()
-    write({...state,taskPlan,error,ready:!!config||!!resolveIntent||!!demo,model:config?.model??'',models:[],preparing:false,blocked:blocked()})
+    write({...state,taskPlan,error,ready:true,model:config?.model??'',models:[],preparing:false,blocked:blocked()})
   }
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   const closed = new Promise(resolve => ui.once('close', async () => {
@@ -811,6 +817,17 @@ export function launchAssistant({ origin,resolveIntent,connectLive, blocked = ()
               const launch=localSubmissions.has(job)&&!job.remote&&!job.textOnly&&decision.launch
               const route=routeSubmission(launch&&decision.intent==='board'?{...job,goal:launch}:job,decision)
               trace('route',{intent:decision.intent,classifier:classifierOf(decision)})
+              if(!job.liveConfig && !resolveIntent && !job.remote){
+                const quick=hostRoute(job.goal,job.mode)
+                if(quick.controllers && !job.textOnly) {
+                  route.mode='control'
+                  delete route.reply
+                  if(quick.controllers.length>1)job={...job,host:quick.controllers}
+                }else if(!route.board || route.board.command==='explain'){
+                  delete route.board
+                  route.reply=floatingReply({intent:'host'})
+                }
+              }
               if(route.board){
                 stagedInput?.plan([job])
                 await board(route.board,undefined,signal)
@@ -845,7 +862,7 @@ export function launchAssistant({ origin,resolveIntent,connectLive, blocked = ()
               }
               if(requestsMessage(job.goal))job.noRetry=true
               trace('intent',{mode:job.mode})
-              if(stagedInput){
+              if(stagedInput && (job.liveConfig||resolveIntent)){
                 job={...job,originalRequest:goalText(stagedInput)??job.originalRequest,[live]:{use:planningRuntime(job).use,turn:stagedInput},context:{liveInput:stagedInput.history}}
                 localSubmissions.add(job)
               }
@@ -947,8 +964,12 @@ export function launchAssistant({ origin,resolveIntent,connectLive, blocked = ()
         }
         if(['floatTask','voiceTask','add'].includes(command.op) && !resolveIntent){
           const config=liveConfig()
-          if(!config)return refresh(setupLive)
-          if(command.liveRevision && command.liveRevision!==config.revision)return refresh('Live 配置已改变，请重新提交。')
+          if((command.hostOnly && config)||(command.liveRevision && command.liveRevision!==config?.revision))
+            return refresh('Live 配置已改变，请重新提交。')
+          if(!config && command.op==='add'){
+            if(command.until)return refresh('自定义验收条件请在宿主中规划。')
+            command={...command,op:'floatTask'}
+          }
           command.liveConfig=config
           delete command.planner
           delete command.remote

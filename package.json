@@ -1,7 +1,7 @@
 {
   "name": "openskydive",
   "version": "1.4.1",
-  "description": "OpenSkydive · macOS desktop control for CLI and MCP agents with online Live models and a native control panel",
+  "description": "OpenSkydive · Host-planned macOS desktop control for CLI and MCP agents with optional Live models",
   "type": "module",
   "license": "GPL-3.0-only",
   "repository": "github:aninstein/openskydive",
@@ -72,6 +72,7 @@
     "record": "node examples/OrbitLab/record.mjs",
     "build:client": "node scripts/client.mjs",
     "pretest": "npm run build:client",
+    "plugin:pack": "node scripts/pack-local-plugin.mjs",
     "pack:compat": "npm run build && node scripts/pack-compat.mjs",
     "prepack": "node scripts/check-native.mjs",
     "release:pack": "npm run build && node scripts/release.mjs",

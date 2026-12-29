@@ -1,0 +1,14 @@
+{
+  "name": "openskydive-local",
+  "owner": {
+    "name": "aninstein"
+  },
+  "plugins": [
+    {
+      "name": "openskydive",
+      "version": "0.2.0",
+      "description": "在 Mac 上跨屏指引和操作，用画板讲解步骤，按项目记住工作方法，跟踪待办。当前宿主负责规划，OpenSkydive CLI 逐步执行和核验，Live 可选。",
+      "source": "./plugins/openskydive"
+    }
+  ]
+}

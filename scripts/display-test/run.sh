@@ -30,6 +30,7 @@ if [[ "${COMMAND_HUMAN:-}" == 1 && -n "${COMMAND_SPEECH_BINARY:-}" ]]; then
     bash scripts/display-test/voice-ready.sh $'第一句  取消当前任务。\n第二句  先点击保存，然后点击设置，最后打开下载内容。'
   fi
 fi
+if [[ "${HOST_PLAN_TEST:-}" == 1 ]]; then export TEACH_TEST=1; fi
 FIXTURE_SIGNAL="$dir/input" "$app/MacOS/Fixture" >"$dir/hits" &
 pid=$!
 attempts=50
@@ -45,6 +46,10 @@ if ! grep '^ready ' "$dir/hits";then
 fi
 if [[ "${DELAY_FOCUS_TEST:-}" == 1 ]];then grep '^restored fixture focus' "$dir/hits";fi
 sleep 1
+if [[ "${HOST_PLAN_TEST:-}" == 1 ]]; then
+  node scripts/display-test/host-plan.mjs "$dir/hits"
+  exit
+fi
 if [[ "${MEDIA_TEST:-}" == 1 ]]; then
   node scripts/display-test/live-media.mjs "$dir/hits"
 elif [[ "${SESSION_TEST:-}" == cli || "${SESSION_TEST:-}" == mcp ]]; then

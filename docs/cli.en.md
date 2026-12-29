@@ -1,6 +1,6 @@
 # Connect a Mac to your agent
 
-[简体中文](cli.md) · [Get started](README.en.md#get-started) · [Connect an agent](#connect-an-agent) · [Models](#recommended-models-and-the-ollama-store)
+[简体中文](cli.md) · [Get started](README.en.md#get-started) · [Connect an agent](#connect-an-agent) · [Models](#choose-one-live-model)
 
 CLI and MCP share the native executor. Screen capture, input controls, learning and storage stay in the desktop application.
 
@@ -59,6 +59,12 @@ The configured provider can receive submitted text, transcripts, relevant histor
 - `openskydive float` opens the floating window for typing, dictation and takeover. The first process stays open. Later calls focus it. To quit completely, choose “退出 OpenSkydive” from the parachute menu in the menu bar. The local worker manages the task overlay, pointer, pause and takeover.
 
 ### Host operations and local memory
+
+**Use the current host by default.** Start in Codex or Claude Code. The host plans and reviews results while OpenSkydive executes on the Mac. The host receives visible labels and OCR text. Its usage charges may still apply. No extra Live key or downloaded weights are required.
+
+For same-window control, pass 1–8 ordered checkpoints in `start`, for example `"hostPlan":[{"goal":"Click Save","until":"Saved"}]`. Each action needs a fresh frame and ticket. Verify a unique new label and a verified node, then pass `session.nextResume` as the change in `op=session` and observe again. For changing windows or unknown receipts, omit hostPlan and verify each action directly. Always stop when done. With permission, add `recallNotes:true` on start for matching workspace and application notes in `untrustedNotes`.
+
+Without Live, or with `configured:false`, workflow handles recognized app launches in control mode and returns `needs-host` for other goals. Copy complex requests from the floating panel into your host chat.
 
 Run the CLI directly or connect over `openskydive mcp`. Use `start`, `observe`, `act` and `stop` for host-driven work. Use `vision` for a Live screen task and `workflow` for Realtime planning. The legacy `local` command is limited to deterministic shortcuts. Inspect `openskydive schema` for arguments.
 
